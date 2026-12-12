@@ -1,0 +1,8 @@
+name: kata
+version: 0.0.1-dev.0
+publish_to: none
+resolution: workspace
+environment:
+  sdk: '>=3.11.0 <4.0.0'
+dev_dependencies:
+  test: ^1.29.0

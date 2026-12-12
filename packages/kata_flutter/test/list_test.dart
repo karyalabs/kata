@@ -1,0 +1,92 @@
+import 'dart:ui' show SemanticsAction;
+import 'package:flutter/services.dart';
+import 'package:flutter/widgets.dart';
+import 'package:flutter_test/flutter_test.dart';
+import 'package:kata/kata.dart';
+import 'package:kata_flutter/kata_flutter.dart';
+
+SelectionController make() => SelectionController(const [
+  Choice('a', 'First'),
+  Choice('b', 'Locked', enabled: false),
+  Choice('c', 'Last'),
+]);
+
+Widget host(SelectionController controller) => Directionality(
+  textDirection: TextDirection.ltr,
+  child: KataList(
+    controller: controller,
+    autofocus: true,
+    itemBuilder: (_, item, {required active, required selected}) => Text(
+      '${item.label} ${active ? "active" : ""} ${selected ? "chosen" : ""}',
+    ),
+  ),
+);
+
+void main() {
+  testWidgets('pointer and keyboard share selection and skip disabled items', (
+    tester,
+  ) async {
+    final c = make();
+    addTearDown(c.dispose);
+    final origins = <Origin>[];
+    c.events.listen((e) => origins.add(e.origin));
+    await tester.pumpWidget(host(c));
+    await tester.pumpAndSettle();
+    await tester.tap(find.textContaining('Locked'));
+    expect(c.state.revision, 0);
+    await tester.tap(find.textContaining('First'));
+    await tester.pump();
+    await tester.sendKeyEvent(LogicalKeyboardKey.arrowDown);
+    await tester.pump();
+    expect(c.state.selected, {'a'});
+    expect(find.textContaining('Last active'), findsOneWidget);
+    await tester.sendKeyEvent(LogicalKeyboardKey.space);
+    await tester.pump();
+    expect(c.state.selected, {'a', 'c'});
+    expect(origins, [Origin.pointer, Origin.keyboard, Origin.keyboard]);
+  });
+  testWidgets('Shift+End extends through the enabled rows', (tester) async {
+    final c = make();
+    addTearDown(c.dispose);
+    await tester.pumpWidget(host(c));
+    await tester.pumpAndSettle();
+    await tester.sendKeyDownEvent(LogicalKeyboardKey.shiftLeft);
+    await tester.sendKeyEvent(LogicalKeyboardKey.end);
+    await tester.sendKeyUpEvent(LogicalKeyboardKey.shiftLeft);
+    await tester.pump();
+    expect(c.state.selected, {'a', 'c'});
+  });
+  testWidgets('a semantic tap yields one accessibility event', (tester) async {
+    final c = make();
+    addTearDown(c.dispose);
+    final events = <Transition>[];
+    c.events.listen(events.add);
+    await tester.pumpWidget(host(c));
+    await tester.pumpAndSettle();
+    final node = tester.getSemantics(find.bySemanticsLabel('Last'));
+    node.owner!.performAction(node.id, SemanticsAction.tap);
+    await tester.pump();
+    expect(events.single.origin, Origin.accessibility);
+    expect(c.state.selected, {'c'});
+  });
+  testWidgets('agent updates render and old controllers detach', (
+    tester,
+  ) async {
+    final a = make(), b = make();
+    addTearDown(a.dispose);
+    addTearDown(b.dispose);
+    await tester.pumpWidget(host(a));
+    await tester.pumpWidget(host(b));
+    await tester.pumpAndSettle();
+    a.move(1);
+    expect(tester.binding.hasScheduledFrame, isFalse);
+    SelectionPort(
+      b,
+      visible: ['c'],
+      writable: ['c'],
+    ).setSelected('c', selected: true, revision: 0);
+    await tester.pump();
+    expect(find.textContaining('Last  chosen'), findsOneWidget);
+    expect(b.state.active, 'a');
+  });
+}

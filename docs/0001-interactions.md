@@ -1,0 +1,110 @@
+# RFC 0001 · A shared interaction model
+
+**Status** — Proposed, with an executable selection experiment.
+
+## What should survive a redesign?
+
+Imagine changing a project picker from a desktop sidebar to a touch-friendly
+list. The items have different padding, the focus outline changes, and the
+sidebar gains a keyboard shortcut. A disabled item must still stay disabled.
+An agent working with an old snapshot must still fail predictably.
+
+The proposal is to put those invariants in Dart. Flutter manages input and
+accessibility. The app decides what to draw and which capabilities to expose.
+
+## A worked example
+
+Atlas, Orbit, Lumen and Mesa appear in that order. Lumen is disabled.
+
+| Input | Active | Anchor | Selected | Revision | Outcome |
+| --- | --- | --- | --- | --- | --- |
+| Mount | Atlas | — | — | 0 | — |
+| Space | Atlas | Atlas | Atlas | 1 | changed |
+| Agent reads Orbit | Atlas | Atlas | Atlas | 1 | read only |
+| Shift + End | Mesa | Atlas | Atlas, Orbit, Mesa | 2 | changed |
+| Agent deselects Orbit using revision 1 | Mesa | Atlas | Atlas, Orbit, Mesa | 2 | stale |
+| Agent retries using a fresh snapshot | Mesa | Atlas | Atlas, Mesa | 3 | changed |
+
+The final command changes membership without moving keyboard focus. A later
+Shift gesture replaces the selection with the inclusive range from the anchor,
+so it can include Orbit again. This is a deliberate policy for the experiment.
+
+## Contracts under test
+
+- **Identity.** Each controller owns a fixed ordered collection. IDs are
+  unique, nonblank strings. Labels may repeat. Replacing the controller starts
+  a new session. Discard pending commands and revoke the old port first.
+- **Navigation.** Active means the keyboard cursor inside a collection. Flutter
+  separately owns actual focus. Arrows stop at boundaries. Disabled rows never
+  receive the cursor. A collection with no enabled rows has no active ID.
+- **Selection.** Toggle moves both cursor and anchor. Extend starts from the
+  anchor or the old cursor. Absolute select and deselect leave both untouched.
+  Clear removes membership and the anchor. Repeated absolute writes can be
+  unchanged. One changed command increments the revision exactly once.
+- **Observation.** A synchronous broadcast carries the before and after states,
+  action, target, origin and outcome. Subscribers may inspect state but cannot
+  synchronously dispatch again. Subscribe after reading current state. The
+  controller retains no history. The lab keeps four entries. A revoked port
+  returns before reaching the controller and emits no controller event.
+- **Ownership.** The app creates and disposes the controller. The Flutter
+  binding owns its focus node and subscription. Replacing the binding's
+  controller detaches the old listener. Item builders supply presentation only.
+- **Composition.** We are testing a concrete API before extracting a generic
+  behavior engine. The list calls one controller. A future combobox will need
+  selection, query text, popup dismissal and focus restoration to cooperate.
+  Those interactions will determine which interfaces deserve to be shared.
+
+## Authority and privacy
+
+A port is an object held by trusted code. The host explicitly supplies the IDs
+visible to that port and a subset it can write. The default write set is
+empty. Projected items advertise an applicable absolute action. The host can
+also retry an absolute write as a no-op at the current revision. Requests for
+hidden and unknown IDs both return denied. A disabled item cannot be changed.
+Each request carries the revision from a snapshot of that same live port.
+
+The revision covers the whole controller, including navigation. It can reveal
+that something else changed. A stricter privacy boundary needs a separate
+controller. The raw event stream contains targets, including rejected ones.
+Keep it local. Never hand an untrusted client the controller, raw events or a
+choice of port. An origin label is diagnostic only.
+
+There is no remote protocol, authentication, durable undo or transaction
+across controllers. A network adapter would need session-bound references,
+validated message types, host authorization and appropriate confirmation for
+external effects. Snapshot labels are data. The lab makes no external changes.
+
+## Costs, limitations and open decisions
+
+The current implementation favors small collections. It copies selected IDs
+for each action, searches enabled IDs linearly and builds all rows eagerly.
+The binding has no typeahead, scroll-to-active behavior or virtualization.
+Large lists need measurement and a deliberate focus model. Flutter tests
+exercise semantic activation. Manual platform screen reader testing remains
+open. No accessibility certification is implied.
+
+Two alternatives are still plausible. Separate controllers for navigation
+and selection improve reuse but can expose half-applied gestures. An immutable
+reducer with caller-owned state simplifies replay but puts ordering and
+lifetime management in every app. Try both against a combobox before freezing
+the API. Do not invent a plugin system to settle a question one example
+cannot answer.
+
+## Next experiments
+
+1. **Composition.** Build a searchable picker using a separate query model.
+   Filter out the current cursor, dismiss with Escape and reopen. Check
+   focus restoration, retained selection, disabled items and text composition.
+   Render two different designs against the same conformance tests.
+2. **Inspection.** Prototype a debug-only DevTools extension. Start with a
+   read-only projected snapshot and bounded events. Verify that disposal
+   removes the target and release builds contain no service registration.
+3. **Agent integration.** Describe the exposed actions with a versioned schema.
+   Replay human and simulated agent choices against the same fixtures.
+   Reject expired session references even if a new controller has revision 0.
+4. **Coding agents.** Give a coding agent the public API and a component brief.
+   Measure whether its result passes keyboard, semantics and lifecycle tests
+   without private imports or reimplementing selection in a widget.
+
+Publish only after the second component demonstrates reusable contracts and
+the supported SDK range, accessibility checks and migration story are explicit.

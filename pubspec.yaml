@@ -1,0 +1,10 @@
+name: kata_workspace
+publish_to: none
+environment:
+  sdk: '>=3.11.0 <4.0.0'
+workspace:
+  - packages/kata
+  - packages/kata_flutter
+  - example
+dev_dependencies:
+  lints: ^6.0.0
