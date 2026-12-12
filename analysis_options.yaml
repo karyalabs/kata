@@ -4,3 +4,12 @@ analyzer:
     strict-casts: true
     strict-inference: true
     strict-raw-types: true
+
+linter:
+  rules:
+    - avoid_redundant_argument_values
+    - directives_ordering
+    - parameter_assignments
+    - prefer_final_locals
+    - unnecessary_lambdas
+    - use_named_constants

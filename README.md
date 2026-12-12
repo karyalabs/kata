@@ -93,6 +93,13 @@ agent access only to the operations and projects it needs.
 | [kata_flutter](packages/kata_flutter/lib/kata_flutter.dart) | Keyboard, pointer, focus and accessibility bindings. Supply a row builder without importing Material or Cupertino. |
 | [example](example/lib/main.dart) | The selection lab, its visual design and an inspector showing the last four events. |
 
+## Roadmap
+
+Follow the [milestones](https://github.com/karyalabs/kata/milestones) or
+[browse the issues](https://github.com/karyalabs/kata/issues). The current
+[composition experiment](docs/0002-picker-composition.md) tests one picker
+model against a dropdown, a command palette and a tag picker.
+
 ## Development
 
 Run the same checks as CI from the repository root.
