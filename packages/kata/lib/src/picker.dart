@@ -112,6 +112,10 @@ final class PickerController {
 
   PickerState get state => _state;
 
+  /// Committed choices in selection order, independent of the current query.
+  List<Choice> get selectedItems =>
+      List.unmodifiable(state.selected.map((id) => _byId[id]!));
+
   /// Synchronous observers can read the new state but cannot change it.
   Stream<PickerTransition> get events => _events.stream;
 

@@ -7,6 +7,7 @@ import 'package:kata_lab/identity.dart';
 import 'package:kata_lab/lab_button.dart';
 import 'package:kata_lab/project_picker.dart';
 import 'package:kata_lab/selection_lab.dart';
+import 'package:kata_lab/tag_picker.dart';
 
 void main() {
   LicenseRegistry.addLicense(() async* {
@@ -354,6 +355,11 @@ class _WorkbenchState extends State<Workbench> {
                           colors: colors,
                           onToggleTheme: () => setState(() => dark = !isDark),
                           onClearEvents: () => setState(lab.clearHistory),
+                        ),
+                        const SizedBox(height: 40),
+                        TagPicker(
+                          colors: colors,
+                          items: lab.controller.state.items,
                         ),
                       ],
                     );

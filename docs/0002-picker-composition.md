@@ -83,6 +83,13 @@ focus policy. The dialog owns a closed focus scope, a close button and a
 modal barrier. It dispatches local actions from `event.command` alone.
 An unavailable command never emits an invocation.
 
+The [tag picker](../example/lib/tag_picker.dart) supplies a `PickerTags`
+builder and a localized removal label. Place `parts.tags` outside the popup
+so that they survive filtering and dismissal. Each tag is a separate action.
+Shift+Tab from the field reaches the preceding tag. Delete, Backspace, Enter
+and Space remove it and return focus to the field, or to the trigger when
+closed. Leaving the group dismisses the popup without reclaiming focus.
+
 ## What one gesture means
 
 - Opening starts an empty query on the first enabled selected row in display
@@ -95,7 +102,7 @@ An unavailable command never emits an invocation.
 - Enter commits the cursor. Pointer and semantic activation name a visible ID.
   Single selection replaces and closes. Multiple selection toggles and stays
   open. Command activation emits one ID and closes. The host runs the command.
-- Escape dismisses and returns focus to the opener. The inline picker occupies one
+- Escape dismisses and returns focus to the opener. The single-select picker occupies one
   Tab stop. The editor replaces the trigger while open. Tab and Shift+Tab
   dismiss and continue to the next or previous control in host order.
   Outside taps preserve the tapped destination. Closing clears

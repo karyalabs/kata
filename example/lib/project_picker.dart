@@ -34,13 +34,8 @@ class _ProjectPickerState extends State<ProjectPicker> {
     super.dispose();
   }
 
-  String get selection {
-    final id = picker.state.selected.firstOrNull;
-    if (id == null) {
-      return 'Choose a project';
-    }
-    return picker.items.firstWhere((item) => item.id == id).label;
-  }
+  String get selection =>
+      picker.selectedItems.firstOrNull?.label ?? 'Choose a project';
 
   Widget _layout(BuildContext context, PickerParts parts) {
     return Column(
