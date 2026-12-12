@@ -1,0 +1,15 @@
+{
+  "name": "kata-selection-lab",
+  "compatibility_date": "2026-11-01",
+  "workers_dev": false,
+  "preview_urls": false,
+  "routes": [
+    { "pattern": "karyalabs.dev/kata/app", "zone_name": "karyalabs.dev" },
+    { "pattern": "karyalabs.dev/kata/app/*", "zone_name": "karyalabs.dev" }
+  ],
+  "assets": {
+    "directory": "./build/site",
+    "html_handling": "force-trailing-slash",
+    "not_found_handling": "none"
+  }
+}

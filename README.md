@@ -10,7 +10,8 @@
 </p>
 
 <p align="center">
-  <a href="#quick-start"><b>Quick start</b></a> ·
+  <a href="https://karyalabs.dev/kata/app/"><b>Try the selection lab</b></a> ·
+  <a href="#quick-start">Quick start</a> ·
   <a href="#usage">Usage</a> ·
   <a href="docs/0001-interactions.md">Design RFC</a> ·
   <a href="docs/brand/README.md">Brand</a> ·
@@ -31,7 +32,8 @@ are unpublished and their APIs will change.
 
 ## Quick start
 
-With Flutter and Chrome installed, run the selection lab from the repository root.
+[Open the selection lab](https://karyalabs.dev/kata/app/) in your browser.
+To run it locally, install Flutter and Chrome and run these commands from the repository root.
 
 ```sh
 flutter pub get
@@ -101,6 +103,9 @@ bash tool/check.sh
 
 This resolves dependencies, checks formatting, runs static analysis and
 tests, and builds the web example. CI covers Flutter 3.47.9 and 3.50.3.
+After both checks pass on `main`, CI deploys the 3.50.3 build to
+`/kata/app/`. Preview the same paths locally by serving `build/site` as
+the web root and opening `/kata/app/`.
 
 See [RFC 0001](docs/0001-interactions.md) for design decisions and limitations,
 [prior art](docs/research.md) for the research behind them and the

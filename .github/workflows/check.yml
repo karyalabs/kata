@@ -23,3 +23,35 @@ jobs:
           channel: stable
           cache: true
       - run: bash tool/check.sh
+      - uses: actions/upload-artifact@v4
+        if: matrix.flutter == '3.50.3' && github.event_name == 'push'
+        with:
+          name: selection-lab
+          path: build/site/
+          if-no-files-found: error
+          retention-days: 3
+
+  deploy:
+    needs: verify
+    if: github.event_name == 'push' && github.ref == 'refs/heads/main' && github.repository == 'karyalabs/kata'
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    concurrency:
+      group: selection-lab-production
+      cancel-in-progress: false
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803
+        with:
+          persist-credentials: false
+      - uses: actions/download-artifact@v4
+        with:
+          name: selection-lab
+          path: build/site
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+      - name: Deploy the selection lab
+        env:
+          CLOUDFLARE_ACCOUNT_ID: ${{ vars.CLOUDFLARE_ACCOUNT_ID }}
+          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+        run: npx --yes wrangler@4.156.2 deploy
