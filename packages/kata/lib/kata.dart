@@ -1,5 +1,7 @@
 import 'dart:async';
 
+part 'src/picker.dart';
+
 /// A stable identity and its display label. Labels may repeat.
 final class Choice {
   const Choice(this.id, this.label, {this.enabled = true});
@@ -7,6 +9,17 @@ final class Choice {
   final String id;
   final String label;
   final bool enabled;
+}
+
+Map<String, Choice> _indexChoices(Iterable<Choice> items) {
+  final byId = <String, Choice>{};
+  for (final item in items) {
+    if (item.id.trim().isEmpty || byId.containsKey(item.id)) {
+      throw ArgumentError.value(item.id, 'id', 'Expected a unique nonempty ID');
+    }
+    byId[item.id] = item;
+  }
+  return byId;
 }
 
 /// The origin is diagnostic metadata, never an authorization credential.
@@ -58,25 +71,21 @@ final class Transition {
 /// The owner disposes the controller. Observers are synchronous and read-only.
 final class SelectionController {
   SelectionController(Iterable<Choice> items) {
-    final ordered = List<Choice>.unmodifiable(items);
-    for (final item in ordered) {
-      if (item.id.trim().isEmpty || _byId.containsKey(item.id)) {
-        throw ArgumentError.value(
-          item.id,
-          'id',
-          'Expected a unique nonempty ID',
-        );
-      }
-      _byId[item.id] = item;
-    }
+    _byId = _indexChoices(items);
     _enabled = [
-      for (final item in ordered)
+      for (final item in _byId.values)
         if (item.enabled) item.id,
     ];
-    _state = SelectionState._(ordered, 0, _enabled.firstOrNull, null, const []);
+    _state = SelectionState._(
+      List.unmodifiable(_byId.values),
+      0,
+      _enabled.firstOrNull,
+      null,
+      const [],
+    );
   }
 
-  final _byId = <String, Choice>{};
+  late final Map<String, Choice> _byId;
   late final List<String> _enabled;
   late SelectionState _state;
   final _events = StreamController<Transition>.broadcast(sync: true);
