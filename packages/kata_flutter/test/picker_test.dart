@@ -18,11 +18,13 @@ PickerController projects({PickerMode mode = PickerMode.single}) {
   return picker;
 }
 
-Widget host(PickerController picker, {FocusNode? next}) {
+Widget host(PickerController picker, {FocusNode? previous, FocusNode? next}) {
   return WidgetsApp(
     color: const Color(0xffffffff),
     builder: (context, child) => Column(
       children: [
+        if (previous != null)
+          Focus(focusNode: previous, child: const Text('Previous')),
         KataPicker(
           controller: picker,
           label: 'Projects',
@@ -165,6 +167,34 @@ void main() {
       expect(next.hasPrimaryFocus, isTrue);
     });
   }
+
+  testWidgets('Shift+Tab leaves the entire picker in one step', (tester) async {
+    final previous = FocusNode();
+    final next = FocusNode();
+    addTearDown(previous.dispose);
+    addTearDown(next.dispose);
+    final picker = projects();
+    await tester.pumpWidget(host(picker, previous: previous, next: next));
+    await tester.tap(find.text('Choose'));
+    await tester.pumpAndSettle();
+
+    await tester.sendKeyDownEvent(LogicalKeyboardKey.shiftLeft);
+    await tester.sendKeyEvent(LogicalKeyboardKey.tab);
+    await tester.sendKeyUpEvent(LogicalKeyboardKey.shiftLeft);
+    await tester.pumpAndSettle();
+
+    expect(picker.state.isOpen, isFalse);
+    expect(previous.hasPrimaryFocus, isTrue);
+
+    await tester.sendKeyEvent(LogicalKeyboardKey.tab);
+    await tester.pumpAndSettle();
+    await tester.sendKeyEvent(LogicalKeyboardKey.enter);
+    await tester.pumpAndSettle();
+    expect(
+      tester.widget<EditableText>(editor).focusNode.hasPrimaryFocus,
+      isTrue,
+    );
+  });
 
   testWidgets('keyboard navigation reveals a clipped option', (tester) async {
     final picker = projects();

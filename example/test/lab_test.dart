@@ -5,6 +5,33 @@ import 'package:kata_lab/main.dart';
 
 void main() {
   testWidgets(
+    'Tab follows the list, agent button and picker in reading order',
+    (tester) async {
+      await tester.pumpWidget(const Lab());
+      await tester.pumpAndSettle();
+
+      Future<void> press(LogicalKeyboardKey key) async {
+        await tester.sendKeyEvent(key);
+        await tester.pumpAndSettle();
+      }
+
+      await press(LogicalKeyboardKey.tab);
+      await press(LogicalKeyboardKey.enter);
+      expect(find.text('Apply · select Orbit'), findsOneWidget);
+
+      await press(LogicalKeyboardKey.tab);
+      await press(LogicalKeyboardKey.enter);
+      expect(find.byType(EditableText), findsOneWidget);
+
+      await tester.sendKeyDownEvent(LogicalKeyboardKey.shiftLeft);
+      await press(LogicalKeyboardKey.tab);
+      await tester.sendKeyUpEvent(LogicalKeyboardKey.shiftLeft);
+      await press(LogicalKeyboardKey.enter);
+      expect(find.textContaining('[orbit]'), findsOneWidget);
+    },
+  );
+
+  testWidgets(
     'dropdown keeps the chosen project after cancelling a new search',
     (tester) async {
       await tester.binding.setSurfaceSize(const Size(1080, 1450));

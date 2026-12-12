@@ -42,6 +42,10 @@
       <noscript>This demo needs JavaScript.</noscript>
     </p>
     <div id="lab" hidden>
+      <nav aria-label="Examples">
+        <a href="#projects">Multi-select list</a>
+        <a href="#picker-trigger">Searchable picker</a>
+      </nav>
       <div class="panels">
         <section>
           <div class="heading">
@@ -69,6 +73,22 @@
       </div>
       <h3>Recent events</h3>
       <div id="history"></div>
+      <section id="picker" aria-labelledby="picker-title">
+        <h2 id="picker-title">Searchable picker</h2>
+        <p id="picker-help">Type to filter. Use ↑ and ↓ to move, Enter to select or Escape to cancel.</p>
+        <button id="picker-trigger" type="button" aria-haspopup="listbox">
+          Choose a project
+        </button>
+        <div id="picker-popup" hidden>
+          <input id="picker-search" type="text" role="combobox" autocomplete="off"
+                 aria-labelledby="picker-title" aria-describedby="picker-help"
+                 aria-controls="picker-options" aria-expanded="true" aria-autocomplete="list"
+                 placeholder="Search projects">
+          <div id="picker-options" role="listbox" tabindex="-1" aria-labelledby="picker-title"></div>
+          <p id="picker-empty" role="status" hidden>No matching projects</p>
+        </div>
+        <p id="picker-event"></p>
+      </section>
     </div>
   </main>
   <footer>

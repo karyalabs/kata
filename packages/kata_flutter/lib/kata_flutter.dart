@@ -36,6 +36,7 @@ class KataList extends StatefulWidget {
 
 class _KataListState extends State<KataList> {
   final _focus = FocusNode(debugLabel: 'KataList');
+  final _rows = <String, GlobalKey>{};
   late StreamSubscription<Transition> _subscription;
 
   @override
@@ -46,7 +47,35 @@ class _KataListState extends State<KataList> {
 
   void _listen() {
     _subscription = widget.controller.events.listen((event) {
-      if (event.outcome == Outcome.changed) setState(() {});
+      if (event.outcome != Outcome.changed) {
+        return;
+      }
+      setState(() {});
+      if (event.before.active != event.after.active && _focus.hasFocus) {
+        _revealActive();
+      }
+    });
+  }
+
+  void _revealActive() {
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (!mounted || !_focus.hasFocus) {
+        return;
+      }
+
+      final row = _rows[widget.controller.state.active]?.currentContext;
+      if (row == null) {
+        return;
+      }
+
+      // Reveal only the clipped edge, preserving the host scroll position
+      // when the active row is already visible.
+      for (final policy in const [
+        ScrollPositionAlignmentPolicy.keepVisibleAtStart,
+        ScrollPositionAlignmentPolicy.keepVisibleAtEnd,
+      ]) {
+        Scrollable.ensureVisible(row, alignmentPolicy: policy);
+      }
     });
   }
 
@@ -55,6 +84,7 @@ class _KataListState extends State<KataList> {
     super.didUpdateWidget(oldWidget);
     if (oldWidget.controller != widget.controller) {
       _subscription.cancel();
+      _rows.clear();
       _listen();
     }
   }
@@ -111,14 +141,19 @@ class _KataListState extends State<KataList> {
         autofocus: widget.autofocus,
         canRequestFocus: active != null,
         includeSemantics: false,
-        onFocusChange: (_) => setState(() {}),
+        onFocusChange: (focused) {
+          setState(() {});
+          if (focused) {
+            _revealActive();
+          }
+        },
         child: Column(
           mainAxisSize: MainAxisSize.min,
           crossAxisAlignment: CrossAxisAlignment.stretch,
           children: [
             for (final item in state.items)
               Semantics(
-                key: ValueKey(item.id),
+                key: _rows.putIfAbsent(item.id, GlobalKey.new),
                 container: true,
                 excludeSemantics: true,
                 label: item.label,

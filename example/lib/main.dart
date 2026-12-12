@@ -15,16 +15,37 @@ void main() {
   runApp(const Lab());
 }
 
-class Lab extends StatelessWidget {
+class Lab extends StatefulWidget {
   const Lab({super.key});
+
+  @override
+  State<Lab> createState() => _LabState();
+}
+
+class _LabState extends State<Lab> {
+  // The full-page web demo must yield to the browser at either edge.
+  final _scope = FocusScopeNode(
+    traversalEdgeBehavior: kIsWeb
+        ? TraversalEdgeBehavior.leaveFlutterView
+        : TraversalEdgeBehavior.closedLoop,
+  );
+
+  @override
+  void dispose() {
+    _scope.dispose();
+    super.dispose();
+  }
 
   @override
   Widget build(BuildContext context) => WidgetsApp(
     color: const Color(0xfffafaf9),
     debugShowCheckedModeBanner: false,
-    builder: (_, _) => FocusTraversalGroup(
-      policy: OrderedTraversalPolicy(),
-      child: const Workbench(),
+    builder: (_, _) => FocusScope(
+      node: _scope,
+      child: FocusTraversalGroup(
+        policy: WidgetOrderTraversalPolicy(),
+        child: const Workbench(),
+      ),
     ),
   );
 }
@@ -249,10 +270,7 @@ class _WorkbenchState extends State<Workbench> {
                     final inset = EdgeInsets.all(narrow ? 20 : 32);
                     final projects = ColoredBox(
                       color: colors.surface,
-                      child: FocusTraversalOrder(
-                        order: const NumericFocusOrder(1),
-                        child: Padding(padding: inset, child: choices()),
-                      ),
+                      child: Padding(padding: inset, child: choices()),
                     );
                     final details = Padding(padding: inset, child: inspector());
                     return Column(

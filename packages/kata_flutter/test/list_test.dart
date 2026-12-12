@@ -23,6 +23,41 @@ Widget host(SelectionController controller) => Directionality(
 );
 
 void main() {
+  testWidgets('Home and End reveal the active row in a short viewport', (
+    tester,
+  ) async {
+    final controller = make();
+    addTearDown(controller.dispose);
+    await tester.pumpWidget(
+      WidgetsApp(
+        color: const Color(0xffffffff),
+        builder: (_, _) => Center(
+          child: SizedBox(
+            height: 64,
+            child: SingleChildScrollView(
+              child: KataList(
+                controller: controller,
+                autofocus: true,
+                itemBuilder: (_, item, {required active, required selected}) =>
+                    SizedBox(height: 56, child: Text(item.label)),
+              ),
+            ),
+          ),
+        ),
+      ),
+    );
+    await tester.pumpAndSettle();
+    expect(find.text('Last').hitTestable(), findsNothing);
+
+    await tester.sendKeyEvent(LogicalKeyboardKey.end);
+    await tester.pumpAndSettle();
+    expect(find.text('Last').hitTestable(), findsOneWidget);
+
+    await tester.sendKeyEvent(LogicalKeyboardKey.home);
+    await tester.pumpAndSettle();
+    expect(find.text('First').hitTestable(), findsOneWidget);
+  });
+
   testWidgets('pointer and keyboard share selection and skip disabled items', (
     tester,
   ) async {

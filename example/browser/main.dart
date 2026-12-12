@@ -1,6 +1,10 @@
+import 'dart:js_interop';
+
 import 'package:kata/kata.dart';
 import 'package:kata_lab/selection_lab.dart';
 import 'package:web/web.dart';
+
+part 'project_picker.dart';
 
 HTMLElement element(String id) => document.getElementById(id)! as HTMLElement;
 
@@ -40,6 +44,7 @@ final class BrowserLab {
       projects.append(row);
     }
 
+    ProjectPicker(lab.controller.state.items).mount();
     projects.onKeyDown.listen(_onKey);
     lab.controller.events.listen((_) => _render());
     element('request').onClick.listen((_) {
