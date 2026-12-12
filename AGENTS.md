@@ -22,3 +22,11 @@
    test clarity. Simplify anything that still takes multiple reads.
 3. Run `git diff --check` and `bash tool/check.sh` from the repository root.
    The script checks formatting and analysis, runs all tests and builds the lab.
+
+## Framework boundaries
+
+- Keep the core pure Dart. Flutter, browser and Jaspr imports belong outside it.
+- Bindings own focus, input, semantic mapping and lifecycle. Keep selection,
+  filtering and commitment rules in Dart.
+- Reuse behavior fixtures across bindings. Test platform-specific details
+  such as IME composition and hydration in their respective hosts.

@@ -6,7 +6,7 @@
 </p>
 
 <p align="center">
-  Composable interactions for Dart and Flutter.
+  Composable interaction primitives for Dart.
 </p>
 
 <p align="center">
@@ -23,12 +23,15 @@
   <img src="docs/selection-lab.png" alt="Kata’s selection lab with Atlas and Orbit selected. The inspector shows the active row, range anchor and recent events.">
 </picture>
 
-Kata lets you define interaction rules once in Dart and use them from a custom
-Flutter interface, a test or an authorized agent. You draw the rows. Kata
-tracks the active row, the selection and where a range starts.
+Kata lets you define how an interaction works once in Dart. The same
+controller handles keyboard, pointer, accessibility and scoped agent actions.
+Your interface decides how to draw each state.
 
-**Experimental.** The first primitive is a multi-select list. Both packages
-are unpublished and their APIs will change.
+**Flutter is the first framework integration.** The browser lab uses native
+HTML controls as a reference implementation. A [Jaspr experiment](https://github.com/karyalabs/kata/issues/18)
+is planned after the Flutter picker trials.
+
+Both packages are experimental and unpublished. Their APIs will change.
 
 ## Quick start
 
@@ -94,7 +97,7 @@ agent access only to the operations and projects it needs.
 
 | Directory | Responsibility |
 | --- | --- |
-| [kata](packages/kata/lib/kata.dart) | Selection rules, immutable snapshots, events and revocable ports. Pure Dart with no runtime dependencies. |
+| [kata](packages/kata/lib/kata.dart) | Selection and picker rules, immutable snapshots, events and revocable ports. Pure Dart with no runtime dependencies. |
 | [kata_flutter](packages/kata_flutter/lib/kata_flutter.dart) | Keyboard, pointer, focus and accessibility bindings. Supply a row builder without importing Material or Cupertino. |
 | [example](example/lib/main.dart) | The selection lab, its visual design and an inspector showing the last four events. |
 

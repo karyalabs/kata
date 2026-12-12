@@ -1,6 +1,6 @@
 # Kata identity
 
-![Kata by Karya Labs. Composable interactions for Dart and Flutter.](social.png)
+![Kata by Karya Labs. Composable interaction primitives for Dart.](social.png)
 
 The **Unit** mark puts one point between two brackets. In the selection lab,
 the brackets stay in place as the point appears and disappears. That small
