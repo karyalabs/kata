@@ -1,27 +1,37 @@
-<picture>
-  <source media="(prefers-color-scheme: dark)" srcset="docs/brand/unit-logo-white.svg">
-  <img src="docs/brand/unit-logo-ink.svg" width="168" alt="Kata">
-</picture>
+<p align="center">
+  <picture>
+    <source media="(prefers-color-scheme: dark)" srcset="docs/brand/unit-logo-white.svg">
+    <img src="docs/brand/unit-logo-ink.svg" width="168" alt="Kata">
+  </picture>
+</p>
 
-**Composable interactions for Dart and Flutter** · [Karya Labs](https://github.com/karyalabs)
+<p align="center">
+  Composable interactions for Dart and Flutter.
+</p>
 
-Kata is an experiment in sharing interaction rules across custom Flutter
-interfaces, tests and authorized agents. You draw the rows. Kata tracks which
-row is active, what is selected, and where a range starts.
-
-The first experiment is a multi-select list. It has one keyboard stop, accepts
-pointer and accessibility input, and exposes a limited set of actions to a
-local agent simulator. The two workspace packages are unpublished and their
-APIs will change.
+<p align="center">
+  <a href="#quick-start"><b>Quick start</b></a> ·
+  <a href="#usage">Usage</a> ·
+  <a href="docs/0001-interactions.md">Design RFC</a> ·
+  <a href="docs/brand/README.md">Brand</a> ·
+  <a href="https://github.com/karyalabs/kata/issues">Issues</a>
+</p>
 
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset="docs/selection-lab-dark.png">
-  <img src="docs/selection-lab.png" alt="Atlas and Orbit selected in the lab, with the inspector and event history showing how the range was selected.">
+  <img src="docs/selection-lab.png" alt="Kata’s selection lab with Atlas and Orbit selected. The inspector shows the active row, range anchor and recent events.">
 </picture>
 
-## Try a race between a person and an agent
+Kata lets you define interaction rules once in Dart and use them from a custom
+Flutter interface, a test or an authorized agent. You draw the rows. Kata
+tracks the active row, the selection and where a range starts.
 
-With a Flutter SDK and Chrome installed, run these commands from the repository root.
+**Experimental.** The first primitive is a multi-select list. Both packages
+are unpublished and their APIs will change.
+
+## Quick start
+
+With Flutter and Chrome installed, run the selection lab from the repository root.
 
 ```sh
 flutter pub get
@@ -29,21 +39,27 @@ cd example
 flutter run -d chrome
 ```
 
-1. Click **Queue Orbit request**. The simulator remembers the current revision.
-2. Select **Atlas**, then apply the queued request. The inspector records a
-   stale request. Your selection survives.
-3. Queue and apply again without changing anything. Orbit changes while
-   the active row stays on Atlas.
-4. Use the arrow keys to move, Space to toggle, and Shift plus an arrow to
-   select a range. Lumen is disabled and gets skipped.
+Use the arrow keys to move, Space to toggle a row and Shift with an arrow
+to select a range. The list takes one Tab stop and skips archived projects.
+The lab follows your system theme. You can switch themes in the header
+without losing your selection.
 
-The lab follows your system theme. The header toggle switches between light
-and dark while keeping the selection and history intact.
+### Try a stale request
 
-The demo uses no network model, API key or remote agent. The inspector is
-an in-app view of Dart events. A DevTools extension is a future project.
+1. Click **Queue Orbit request**. The simulator saves the current revision.
+2. Select **Atlas**, then click **Apply · select Orbit**. The inspector
+   shows why Kata rejected the request. Atlas stays selected.
+3. Queue and apply again without changing the selection. Orbit joins the
+   selection and Atlas stays active.
 
-## One state transition, several entry points
+The simulator runs locally without an API key. The inspector shows Dart
+events inside the app. A DevTools extension is planned.
+
+## Usage
+
+The same experiment works in pure Dart. Give the agent a port limited to
+Orbit. When the user selects Atlas, the revision changes and the agent's
+earlier request becomes stale.
 
 ```dart
 import 'package:kata/kata.dart';
@@ -64,20 +80,32 @@ void main() {
 }
 ```
 
-- [Dart core](packages/kata/lib/kata.dart) owns selection, immutable snapshots,
-  transition events and a revocable port. No Flutter or runtime dependencies.
-- [Flutter bindings](packages/kata_flutter/lib/kata_flutter.dart) own focus,
-  semantics and input. Supply a row builder. No Material or Cupertino imports.
-- [Selection lab](example/lib/main.dart) supplies all visuals and a four-event
-  inspector. Keep the controller and full event stream in trusted app code.
+Keep the controller and full event stream in trusted app code. Give the
+agent access only to the operations and projects it needs.
+
+## Project layout
+
+| Directory | Responsibility |
+| --- | --- |
+| [kata](packages/kata/lib/kata.dart) | Selection rules, immutable snapshots, events and revocable ports. Pure Dart with no runtime dependencies. |
+| [kata_flutter](packages/kata_flutter/lib/kata_flutter.dart) | Keyboard, pointer, focus and accessibility bindings. Supply a row builder without importing Material or Cupertino. |
+| [example](example/lib/main.dart) | The selection lab, its visual design and an inspector showing the last four events. |
 
 ## Development
 
-Run `bash tool/check.sh` from the root. It resolves the workspace, checks
-formatting and analysis, runs the Dart, Flutter and example tests, and builds
-the web example. CI targets Flutter 3.47.9 and 3.50.3.
+Run the same checks as CI from the repository root.
 
-Read [RFC 0001](docs/0001-interactions.md) for the decisions, limitations
-and next experiment, and [prior art](docs/research.md) for the design research.
+```sh
+bash tool/check.sh
+```
 
-[Brand guide and assets](docs/brand/README.md) · [MIT](LICENSE) · Karya Labs
+This resolves dependencies, checks formatting, runs static analysis and
+tests, and builds the web example. CI covers Flutter 3.47.9 and 3.50.3.
+
+See [RFC 0001](docs/0001-interactions.md) for design decisions and limitations,
+[prior art](docs/research.md) for the research behind them and the
+[brand guide](docs/brand/README.md) for artwork and design tokens.
+
+## License
+
+[MIT](LICENSE). Kata is a [Karya Labs](https://github.com/karyalabs) project.
