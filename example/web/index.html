@@ -12,8 +12,27 @@
   <meta name="twitter:card" content="summary_large_image">
   <meta name="theme-color" media="(prefers-color-scheme: light)" content="#FAFAF9">
   <meta name="theme-color" media="(prefers-color-scheme: dark)" content="#171717">
-  <style>body{background:#fafaf9}@media(prefers-color-scheme:dark){body{background:#171717}}</style>
+  <style>
+    body { margin: 0; background: #fafaf9; color: #171717; }
+    #loading { position: fixed; inset: 0; display: grid; place-content: center;
+      justify-items: center; gap: 16px; font: 15px system-ui, sans-serif; }
+    #loading a { color: inherit; text-underline-offset: 3px; }
+    @media (prefers-color-scheme: dark) {
+      body { background: #171717; color: #fafaf9; }
+    }
+  </style>
   <title>Kata · Selection lab</title>
 </head>
-<body><script src="flutter_bootstrap.js" async></script></body>
+<body>
+  <div id="loading" role="status">
+    <svg width="36" height="36" viewBox="0 0 96 96" fill="currentColor" aria-hidden="true">
+      <path d="M5 6H29V15H15V81H29V90H5ZM91 6H67V15H81V81H67V90H91Z"/>
+      <circle cx="48" cy="48" r="18"/>
+    </svg>
+    <span>Loading Kata’s selection lab…</span>
+    <a href="./" hidden>Retry</a>
+    <noscript>Enable JavaScript to run the lab.</noscript>
+  </div>
+  <script src="flutter_bootstrap.js" async></script>
+</body>
 </html>
