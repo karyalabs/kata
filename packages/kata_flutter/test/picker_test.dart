@@ -18,7 +18,12 @@ PickerController projects({PickerMode mode = PickerMode.single}) {
   return picker;
 }
 
-Widget host(PickerController picker, {FocusNode? previous, FocusNode? next}) {
+Widget host(
+  PickerController picker, {
+  FocusNode? previous,
+  FocusNode? next,
+  FocusNode? trigger,
+}) {
   return WidgetsApp(
     color: const Color(0xffffffff),
     builder: (context, child) => Column(
@@ -27,6 +32,7 @@ Widget host(PickerController picker, {FocusNode? previous, FocusNode? next}) {
           Focus(focusNode: previous, child: const Text('Previous')),
         KataPicker(
           controller: picker,
+          triggerFocusNode: trigger,
           label: 'Projects',
           triggerBuilder: (context, {required focused}) => const Text('Choose'),
           inputBuilder: (context, text, focus, submit) => EditableText(
@@ -76,6 +82,37 @@ Future<void> openPicker(
 }
 
 void main() {
+  testWidgets('a host can enter the picker and recover its trigger on Escape', (
+    tester,
+  ) async {
+    final picker = projects();
+    final trigger = FocusNode();
+    addTearDown(trigger.dispose);
+    await tester.pumpWidget(host(picker, trigger: trigger));
+    trigger.requestFocus();
+    await tester.pumpAndSettle();
+    expect(trigger.hasPrimaryFocus, isTrue);
+
+    await tester.sendKeyEvent(LogicalKeyboardKey.enter);
+    await tester.pumpAndSettle();
+    expect(trigger.skipTraversal, isTrue);
+    await tester.sendKeyEvent(LogicalKeyboardKey.escape);
+    await tester.pumpAndSettle();
+    expect(trigger.hasPrimaryFocus, isTrue);
+    expect(trigger.skipTraversal, isFalse);
+
+    picker.open();
+    await tester.pumpAndSettle();
+    await tester.pumpWidget(const SizedBox());
+    await tester.pumpWidget(
+      Focus.withExternalFocusNode(focusNode: trigger, child: const SizedBox()),
+    );
+    trigger.requestFocus();
+    await tester.pumpAndSettle();
+    expect(trigger.hasPrimaryFocus, isTrue);
+    expect(trigger.skipTraversal, isFalse);
+  });
+
   final editor = find.byType(EditableText);
 
   testWidgets('arrows skip disabled rows and Enter commits once', (

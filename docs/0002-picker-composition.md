@@ -147,3 +147,18 @@ The same [presentation helpers](../example/lib/picker_view.dart) draw text
 fields, options and empty states in all three examples. No shared helper
 executes commands, decides traversal outside the component or stores a
 second copy of the selection.
+
+## Focus from the surrounding app
+
+Pass a long-lived Flutter `FocusNode` to `KataList.focusNode` or
+`KataPicker.triggerFocusNode` to enter a control from a shortcut or a form.
+The host owns and disposes that node. When the picker opens, its editor
+replaces the trigger in the tab order. Escape returns to the same trigger.
+
+Removing a focused tag through the controller returns focus to the editor
+while open and to the trigger while closed. If the host removes the entire
+control, it should request focus on the next logical field before unmounting.
+
+When reusing a trigger node after unmounting an open picker, attach it with
+`Focus.withExternalFocusNode`. A plain `Focus` can copy the previous
+ancestor's traversal exclusion into the node during attachment.
