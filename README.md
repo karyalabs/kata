@@ -1,4 +1,7 @@
-# Kata
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="docs/brand/unit-logo-white.svg">
+  <img src="docs/brand/unit-logo-ink.svg" width="168" alt="Kata">
+</picture>
 
 **Composable interactions for Dart and Flutter** · [Karya Labs](https://github.com/karyalabs)
 
@@ -11,7 +14,10 @@ pointer and accessibility input, and exposes a limited set of actions to a
 local agent simulator. The two workspace packages are unpublished and their
 APIs will change.
 
-![The selection lab shows two selected projects alongside the events that selected them](docs/selection-lab.png)
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="docs/selection-lab-dark.png">
+  <img src="docs/selection-lab.png" alt="Atlas and Orbit selected in the lab, with the inspector and event history showing how the range was selected.">
+</picture>
 
 ## Try a race between a person and an agent
 
@@ -30,6 +36,9 @@ flutter run -d chrome
    the active row stays on Atlas.
 4. Use the arrow keys to move, Space to toggle, and Shift plus an arrow to
    select a range. Lumen is disabled and gets skipped.
+
+The lab follows your system theme. The header toggle switches between light
+and dark while keeping the selection and history intact.
 
 The demo uses no network model, API key or remote agent. The inspector is
 an in-app view of Dart events. A DevTools extension is a future project.
@@ -71,4 +80,4 @@ the web example. CI targets Flutter 3.47.9 and 3.50.3.
 Read [RFC 0001](docs/0001-interactions.md) for the decisions, limitations
 and next experiment, and [prior art](docs/research.md) for the design research.
 
-[MIT](LICENSE) · Karya Labs
+[Brand guide and assets](docs/brand/README.md) · [MIT](LICENSE) · Karya Labs

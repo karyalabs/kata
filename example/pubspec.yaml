@@ -12,3 +12,11 @@ dependencies:
 dev_dependencies:
   flutter_test:
     sdk: flutter
+flutter:
+  assets:
+    - assets/kata.png
+    - assets/OFL.txt
+  fonts:
+    - family: Geist
+      fonts:
+        - asset: assets/Geist.ttf

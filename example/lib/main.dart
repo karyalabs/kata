@@ -1,33 +1,29 @@
-import 'package:flutter/widgets.dart';
+import 'package:flutter/foundation.dart';
 import 'package:flutter/services.dart';
+import 'package:flutter/widgets.dart';
 import 'package:kata/kata.dart';
 import 'package:kata_flutter/kata_flutter.dart';
+import 'package:kata_lab/identity.dart';
 
-const ink = Color(0xff19241f);
-const muted = Color(0xff55645d);
-const paper = Color(0xfff5f5ef);
-const lime = Color(0xffc0f393);
-const white = Color(0xffffffff);
-const border = Color(0xffd9dfd7);
-const mono = TextStyle(
-  fontFamily: 'monospace',
-  fontSize: 12,
-  letterSpacing: 0.5,
-);
-
-void main() => runApp(const Lab());
+void main() {
+  LicenseRegistry.addLicense(() async* {
+    yield LicenseEntryWithLineBreaks(const [
+      'Geist',
+    ], await rootBundle.loadString('assets/OFL.txt'));
+  });
+  runApp(const Lab());
+}
 
 class Lab extends StatelessWidget {
   const Lab({super.key});
 
   @override
   Widget build(BuildContext context) => WidgetsApp(
-    color: paper,
+    color: const Color(0xfffafaf9),
     debugShowCheckedModeBanner: false,
-    textStyle: const TextStyle(color: ink, fontSize: 16, height: 1.4),
-    builder: (_, _) => const ColoredBox(
-      color: paper,
-      child: SafeArea(child: Workbench()),
+    builder: (_, _) => FocusTraversalGroup(
+      policy: OrderedTraversalPolicy(),
+      child: const Workbench(),
     ),
   );
 }
@@ -96,266 +92,322 @@ class _WorkbenchState extends State<Workbench> {
     }
   }
 
-  Widget panel({required Widget child, bool dark = false}) => Container(
-    padding: const EdgeInsets.all(22),
-    decoration: BoxDecoration(
-      color: dark ? ink : white,
-      borderRadius: BorderRadius.circular(18),
-      border: Border.all(color: dark ? ink : border),
+  bool? dark;
+  late Palette colors;
+
+  TextStyle get muted => TextStyle(color: colors.muted, fontSize: 14);
+  Widget get rule => Container(height: 1, color: colors.rule);
+
+  Widget label(String title, String value) => Padding(
+    padding: const EdgeInsets.symmetric(vertical: 10),
+    child: Row(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        Expanded(flex: 2, child: Text(title, style: muted)),
+        const SizedBox(width: 12),
+        Expanded(
+          flex: 3,
+          child: Text(
+            value,
+            textAlign: TextAlign.end,
+            style: const TextStyle(fontSize: 14),
+          ),
+        ),
+      ],
     ),
-    child: child,
   );
 
   Widget choices() {
-    final selected = controller.state.selected;
-    return panel(
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.start,
-        children: [
-          Row(
-            children: [
-              const Expanded(
-                child: Text(
-                  'Projects',
-                  style: TextStyle(fontWeight: FontWeight.w700, fontSize: 21),
-                ),
+    final state = controller.state;
+    final count = state.items.where((e) => e.enabled).length;
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        Wrap(
+          alignment: WrapAlignment.spaceBetween,
+          crossAxisAlignment: WrapCrossAlignment.center,
+          spacing: 16,
+          runSpacing: 6,
+          children: [
+            Text('Projects', style: heading(28)),
+            Text('${state.selected.length} of $count selected', style: muted),
+          ],
+        ),
+        const SizedBox(height: 22),
+        KataList(
+          controller: controller,
+          autofocus: true,
+          itemBuilder: (_, item, {required active, required selected}) {
+            final color = !item.enabled
+                ? colors.muted
+                : active || selected
+                ? colors.action
+                : colors.ink;
+            return Container(
+              foregroundDecoration: active
+                  ? BoxDecoration(
+                      border: Border.all(width: 2, color: colors.action),
+                    )
+                  : null,
+              decoration: BoxDecoration(
+                border: Border(top: BorderSide(color: colors.rule)),
               ),
-              Text('${selected.length} / 4 selected', style: mono),
-            ],
-          ),
-          const SizedBox(height: 20),
-          KataList(
-            controller: controller,
-            autofocus: true,
-            itemBuilder: (_, item, {required active, required selected}) =>
-                Container(
-                  padding: const EdgeInsets.symmetric(
-                    horizontal: 14,
-                    vertical: 13,
+              padding: const EdgeInsets.symmetric(vertical: 16, horizontal: 10),
+              child: Row(
+                children: [
+                  CustomPaint(
+                    size: const Size.square(22),
+                    painter: ChoiceMark(color, selected),
                   ),
-                  margin: const EdgeInsets.only(bottom: 6),
-                  decoration: BoxDecoration(
-                    borderRadius: BorderRadius.circular(10),
-                    color: selected ? lime : white,
-                    border: Border.all(
-                      width: 2,
-                      color: active
-                          ? ink
-                          : selected
-                          ? lime
-                          : border,
+                  const SizedBox(width: 15),
+                  Expanded(
+                    child: Text(
+                      item.label,
+                      style: TextStyle(fontSize: 19, color: color),
                     ),
                   ),
-                  child: Row(
-                    children: [
-                      Container(
-                        width: 19,
-                        height: 19,
-                        alignment: Alignment.center,
-                        decoration: BoxDecoration(
-                          color: selected ? ink : white,
-                          border: Border.all(
-                            color: item.enabled ? ink : border,
-                          ),
-                          borderRadius: BorderRadius.circular(5),
-                        ),
-                        child: selected
-                            ? const Text(
-                                '✓',
-                                style: TextStyle(color: white, fontSize: 12),
-                              )
-                            : null,
+                  if (!item.enabled || selected)
+                    Expanded(
+                      child: Text(
+                        item.enabled ? 'Selected' : 'Archived',
+                        style: muted,
+                        textAlign: TextAlign.end,
                       ),
-                      const SizedBox(width: 14),
-                      Expanded(
-                        child: Text(
-                          item.label,
-                          style: TextStyle(
-                            fontWeight: FontWeight.w600,
-                            color: item.enabled ? ink : muted,
-                          ),
-                        ),
-                      ),
-                      if (!item.enabled) const Text('Archived', style: mono),
-                    ],
-                  ),
-                ),
-          ),
-          const SizedBox(height: 12),
-          const Text(
-            '↑ ↓ to move  ·  Space to toggle  ·  Shift + ↑ ↓ for a range',
-            style: TextStyle(fontSize: 13, color: muted),
-          ),
-        ],
-      ),
+                    ),
+                ],
+              ),
+            );
+          },
+        ),
+        rule,
+        const SizedBox(height: 20),
+        Text(
+          'Move with ↑ and ↓. Press Space to toggle a row or hold Shift and use the arrows to select a range.',
+          style: muted,
+        ),
+      ],
     );
   }
 
   Widget inspector() {
     final state = controller.state;
     final last = history.firstOrNull;
-    return panel(
-      dark: true,
-      child: DefaultTextStyle.merge(
-        style: const TextStyle(color: white),
-        child: Column(
-          crossAxisAlignment: CrossAxisAlignment.stretch,
+    final queued = pending;
+    final button = queued == null
+        ? 'Queue Orbit request'
+        : queued.selected
+        ? 'Apply · select Orbit'
+        : 'Apply · deselect Orbit';
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        Wrap(
+          alignment: WrapAlignment.spaceBetween,
+          crossAxisAlignment: WrapCrossAlignment.center,
+          spacing: 12,
+          runSpacing: 6,
           children: [
-            Row(
-              children: [
-                const Expanded(
-                  child: Text(
-                    'Inspector',
-                    style: TextStyle(fontSize: 21, fontWeight: FontWeight.w700),
-                  ),
-                ),
-                Text(
-                  'REV ${state.revision}',
-                  style: mono.copyWith(color: lime),
-                ),
-              ],
-            ),
-            const SizedBox(height: 18),
-            Text(
-              'active    ${state.active}\nanchor    ${state.anchor ?? "—"}\nselected  [${state.selected.join(", ")}]',
-              style: mono.copyWith(height: 1.9, color: white),
-            ),
-            const SizedBox(height: 20),
-            Text('RECENT EVENTS', style: mono.copyWith(color: lime)),
-            const SizedBox(height: 8),
-            if (history.isEmpty) const Text('Waiting for input…', style: mono),
-            for (final event in history)
-              Padding(
-                padding: const EdgeInsets.symmetric(vertical: 3),
-                child: Text(
-                  '${event.origin.name}  /  ${event.action.name} ${event.target ?? ""}  /  ${event.outcome.name}',
-                  style: mono.copyWith(
-                    color: event.outcome == Outcome.changed
-                        ? white
-                        : const Color(0xffffbe8c),
-                  ),
+            Text('Inspector', style: heading(28)),
+            Text('Revision ${state.revision}', style: muted),
+          ],
+        ),
+        const SizedBox(height: 22),
+        rule,
+        label('Selected', '[${state.selected.join(", ")}]'),
+        rule,
+        label('Active', state.active ?? '—'),
+        rule,
+        label('Anchor', state.anchor ?? '—'),
+        rule,
+        const SizedBox(height: 22),
+        Text('Agent simulator', style: heading(21)),
+        const SizedBox(height: 8),
+        Semantics(
+          liveRegion: true,
+          child: Text(
+            queued != null
+                ? 'Queued at revision ${queued.revision}. Change a row before applying to test a stale request.'
+                : last?.outcome == Outcome.stale
+                ? 'Rejected. Your selection changed after the snapshot. Queue a new request to retry.'
+                : 'The agent can edit Orbit and read Mesa. Other projects are hidden.',
+            style: muted,
+          ),
+        ),
+        const SizedBox(height: 16),
+        _Button(
+          colors: colors,
+          onTap: request,
+          label: button,
+          filled: true,
+          child: Text(button, textAlign: TextAlign.center),
+        ),
+      ],
+    );
+  }
+
+  Widget events() => Column(
+    crossAxisAlignment: CrossAxisAlignment.stretch,
+    children: [
+      Text('Recent events', style: heading(22)),
+      const SizedBox(height: 12),
+      rule,
+      if (history.isEmpty)
+        Padding(
+          padding: const EdgeInsets.symmetric(vertical: 16),
+          child: Text(
+            'Select a project to record your first event.',
+            style: muted,
+          ),
+        ),
+      for (final e in history) ...[
+        Padding(
+          padding: const EdgeInsets.symmetric(vertical: 12),
+          child: Wrap(
+            spacing: 20,
+            runSpacing: 6,
+            alignment: WrapAlignment.spaceBetween,
+            children: [
+              Text('${e.origin.name}  /  ${e.action.name} ${e.target ?? ""}'),
+              Text(
+                '${e.outcome.name}  ·  rev ${e.after.revision}',
+                style: muted,
+              ),
+            ],
+          ),
+        ),
+        rule,
+      ],
+    ],
+  );
+
+  @override
+  Widget build(BuildContext context) {
+    final isDark =
+        dark ?? MediaQuery.platformBrightnessOf(context) == Brightness.dark;
+    colors = Palette(isDark);
+    return ColoredBox(
+      color: colors.paper,
+      child: SafeArea(
+        child: DefaultTextStyle(
+          style: TextStyle(
+            fontFamily: 'Geist',
+            color: colors.ink,
+            fontSize: 16,
+            height: 1.4,
+            letterSpacing: -.25,
+          ),
+          child: SingleChildScrollView(
+            padding: const EdgeInsets.fromLTRB(20, 0, 20, 40),
+            child: Center(
+              child: ConstrainedBox(
+                constraints: const BoxConstraints(maxWidth: 1080),
+                child: LayoutBuilder(
+                  builder: (context, box) {
+                    final narrow = box.maxWidth < 740;
+                    final inset = EdgeInsets.all(narrow ? 20 : 32);
+                    final projects = ColoredBox(
+                      color: colors.surface,
+                      child: FocusTraversalOrder(
+                        order: const NumericFocusOrder(1),
+                        child: Padding(padding: inset, child: choices()),
+                      ),
+                    );
+                    final details = Padding(padding: inset, child: inspector());
+                    return Column(
+                      crossAxisAlignment: CrossAxisAlignment.stretch,
+                      children: [
+                        SizedBox(
+                          height: 76,
+                          child: Row(
+                            children: [
+                              Image.asset(
+                                'assets/kata.png',
+                                semanticLabel: 'Kata',
+                                color: colors.ink,
+                                width: 98,
+                              ),
+                              const Spacer(),
+                              if (box.maxWidth > 340)
+                                Text('Karya Labs', style: muted),
+                              const SizedBox(width: 14),
+                              _Button(
+                                colors: colors,
+                                label: isDark
+                                    ? 'Use light theme'
+                                    : 'Use dark theme',
+                                onTap: () => setState(() => dark = !isDark),
+                                child: CustomPaint(
+                                  size: const Size.square(17),
+                                  painter: ThemeMark(colors.ink),
+                                ),
+                              ),
+                            ],
+                          ),
+                        ),
+                        rule,
+                        SizedBox(height: narrow ? 28 : 40),
+                        Text('Selection lab', style: heading(narrow ? 42 : 64)),
+                        const SizedBox(height: 10),
+                        Text(
+                          'Select projects yourself or queue an agent request. Both use the same controller.',
+                          style: TextStyle(
+                            fontSize: narrow ? 16 : 19,
+                            color: colors.muted,
+                            letterSpacing: -.42,
+                          ),
+                        ),
+                        SizedBox(height: narrow ? 24 : 34),
+                        Container(
+                          decoration: BoxDecoration(
+                            color: colors.panel,
+                            border: Border.all(color: colors.rule),
+                          ),
+                          child: narrow
+                              ? Column(
+                                  crossAxisAlignment:
+                                      CrossAxisAlignment.stretch,
+                                  children: [projects, rule, details],
+                                )
+                              : IntrinsicHeight(
+                                  child: Row(
+                                    crossAxisAlignment:
+                                        CrossAxisAlignment.stretch,
+                                    children: [
+                                      Expanded(child: projects),
+                                      Container(width: 1, color: colors.rule),
+                                      Expanded(child: details),
+                                    ],
+                                  ),
+                                ),
+                        ),
+                        const SizedBox(height: 30),
+                        events(),
+                      ],
+                    );
+                  },
                 ),
               ),
-            const SizedBox(height: 22),
-            const Text(
-              'Agent simulator',
-              style: TextStyle(fontSize: 17, fontWeight: FontWeight.w600),
             ),
-            const SizedBox(height: 5),
-            Text(
-              pending != null
-                  ? 'Snapshot at revision ${pending!.revision}. Change a row to make this request stale.'
-                  : last?.outcome == Outcome.stale
-                  ? 'Rejected. Your selection changed after the snapshot.'
-                  : 'The agent can edit Orbit and read Mesa. Other projects are hidden.',
-              style: const TextStyle(fontSize: 14, color: Color(0xffd0d9d4)),
-            ),
-            const SizedBox(height: 14),
-            _Button(
-              label: pending == null
-                  ? 'Queue Orbit request'
-                  : pending!.selected
-                  ? 'Apply · select Orbit'
-                  : 'Apply · deselect Orbit',
-              onTap: request,
-            ),
-          ],
+          ),
         ),
       ),
     );
   }
-
-  @override
-  Widget build(BuildContext context) => SingleChildScrollView(
-    padding: const EdgeInsets.symmetric(horizontal: 18, vertical: 32),
-    child: Center(
-      child: ConstrainedBox(
-        constraints: const BoxConstraints(maxWidth: 960),
-        child: Column(
-          crossAxisAlignment: CrossAxisAlignment.start,
-          children: [
-            Row(
-              children: [
-                Container(
-                  width: 32,
-                  height: 32,
-                  alignment: Alignment.center,
-                  decoration: BoxDecoration(
-                    color: ink,
-                    borderRadius: BorderRadius.circular(8),
-                  ),
-                  child: const Text(
-                    'K',
-                    style: TextStyle(
-                      fontSize: 21,
-                      fontWeight: FontWeight.w900,
-                      color: lime,
-                    ),
-                  ),
-                ),
-                const SizedBox(width: 9),
-                const Text(
-                  'Kata',
-                  style: TextStyle(
-                    fontSize: 23,
-                    fontWeight: FontWeight.w800,
-                    letterSpacing: -1,
-                  ),
-                ),
-                const SizedBox(width: 8),
-                const Expanded(
-                  child: Text(
-                    'KARYA LABS  /  01',
-                    textAlign: TextAlign.end,
-                    style: mono,
-                  ),
-                ),
-              ],
-            ),
-            const SizedBox(height: 32),
-            const Text(
-              'Selection lab',
-              style: TextStyle(
-                fontSize: 40,
-                fontWeight: FontWeight.w700,
-                letterSpacing: -1.6,
-              ),
-            ),
-            const Text(
-              'Pick projects directly or queue an agent request. Both use the same controller.',
-              style: TextStyle(color: muted),
-            ),
-            const SizedBox(height: 24),
-            LayoutBuilder(
-              builder: (_, box) => box.maxWidth < 740
-                  ? Column(
-                      crossAxisAlignment: CrossAxisAlignment.stretch,
-                      children: [
-                        choices(),
-                        const SizedBox(height: 14),
-                        inspector(),
-                      ],
-                    )
-                  : Row(
-                      crossAxisAlignment: CrossAxisAlignment.start,
-                      children: [
-                        Expanded(child: choices()),
-                        const SizedBox(width: 18),
-                        Expanded(child: inspector()),
-                      ],
-                    ),
-            ),
-          ],
-        ),
-      ),
-    ),
-  );
 }
 
 class _Button extends StatefulWidget {
-  const _Button({required this.label, required this.onTap});
+  const _Button({
+    required this.colors,
+    required this.label,
+    required this.onTap,
+    required this.child,
+    this.filled = false,
+  });
+  final Palette colors;
   final String label;
   final VoidCallback onTap;
+  final Widget child;
+  final bool filled;
   @override
   State<_Button> createState() => _ButtonState();
 }
@@ -363,39 +415,55 @@ class _Button extends StatefulWidget {
 class _ButtonState extends State<_Button> {
   bool focused = false;
   @override
-  Widget build(BuildContext context) => CallbackShortcuts(
-    bindings: {
-      for (final key in [LogicalKeyboardKey.enter, LogicalKeyboardKey.space])
-        SingleActivator(key, includeRepeats: false): widget.onTap,
-    },
-    child: Focus(
-      onFocusChange: (value) => setState(() => focused = value),
-      child: Semantics(
-        button: true,
-        child: MouseRegion(
-          cursor: SystemMouseCursors.click,
-          child: GestureDetector(
-            onTap: widget.onTap,
-            child: Container(
-              padding: const EdgeInsets.all(12),
-              alignment: Alignment.center,
-              decoration: BoxDecoration(
-                color: lime,
-                borderRadius: BorderRadius.circular(10),
-                border: Border.all(width: 3, color: focused ? white : lime),
-              ),
-              child: Text(
-                widget.label,
-                style: const TextStyle(
-                  color: ink,
-                  fontSize: 15,
-                  fontWeight: FontWeight.w700,
+  Widget build(BuildContext context) {
+    final colors = widget.colors;
+    return CallbackShortcuts(
+      bindings: {
+        for (final key in [LogicalKeyboardKey.enter, LogicalKeyboardKey.space])
+          SingleActivator(key, includeRepeats: false): widget.onTap,
+      },
+      child: Focus(
+        onFocusChange: (value) => setState(() => focused = value),
+        child: Semantics(
+          button: true,
+          label: widget.label,
+          excludeSemantics: true,
+          onTap: widget.onTap,
+          child: MouseRegion(
+            cursor: SystemMouseCursors.click,
+            child: GestureDetector(
+              behavior: HitTestBehavior.opaque,
+              onTap: widget.onTap,
+              child: Container(
+                constraints: const BoxConstraints(minHeight: 44, minWidth: 44),
+                padding: const EdgeInsets.all(3),
+                decoration: BoxDecoration(
+                  border: Border.all(
+                    width: 2,
+                    color: focused ? colors.action : const Color(0),
+                  ),
+                ),
+                child: ColoredBox(
+                  color: widget.filled ? colors.ink : const Color(0),
+                  child: Padding(
+                    padding: EdgeInsets.all(widget.filled ? 12 : 4),
+                    child: Center(
+                      widthFactor: 1,
+                      heightFactor: 1,
+                      child: DefaultTextStyle.merge(
+                        style: TextStyle(
+                          color: widget.filled ? colors.paper : colors.ink,
+                        ),
+                        child: widget.child,
+                      ),
+                    ),
+                  ),
                 ),
               ),
             ),
           ),
         ),
       ),
-    ),
-  );
+    );
+  }
 }
