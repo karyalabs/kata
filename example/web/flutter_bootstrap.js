@@ -3,7 +3,7 @@
 
 const loading = document.getElementById('loading');
 const retry = setTimeout(() => {
-  loading.querySelector('a').hidden = false;
+  loading.querySelector('a[hidden]').hidden = false;
 }, 15000);
 window.addEventListener('flutter-first-frame', () => {
   clearTimeout(retry);

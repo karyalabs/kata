@@ -1,9 +1,9 @@
 import 'package:flutter/foundation.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter/widgets.dart';
-import 'package:kata/kata.dart';
 import 'package:kata_flutter/kata_flutter.dart';
 import 'package:kata_lab/identity.dart';
+import 'package:kata_lab/selection_lab.dart';
 
 void main() {
   LicenseRegistry.addLicense(() async* {
@@ -35,61 +35,18 @@ class Workbench extends StatefulWidget {
 }
 
 class _WorkbenchState extends State<Workbench> {
-  final controller = SelectionController(const [
-    Choice('atlas', 'Atlas'),
-    Choice('orbit', 'Orbit'),
-    Choice('lumen', 'Lumen', enabled: false),
-    Choice('mesa', 'Mesa'),
-    Choice('nova', 'Nova'),
-  ]);
-  late final port = SelectionPort(
-    controller,
-    visible: ['orbit', 'mesa'],
-    writable: ['orbit'],
-  );
-  final history = <Transition>[];
-  ({int revision, bool selected})? pending;
+  final lab = SelectionLab();
 
   @override
   void initState() {
     super.initState();
-    controller.events.listen((event) {
-      setState(() {
-        history.insert(0, event);
-        if (history.length > 4) history.removeLast();
-      });
-    });
+    lab.controller.events.listen((_) => setState(() {}));
   }
 
   @override
   void dispose() {
-    port.revoke();
-    controller.dispose();
+    lab.dispose();
     super.dispose();
-  }
-
-  void request() {
-    final queued = pending;
-    if (queued == null) {
-      final snapshot = port.snapshot();
-      final items = snapshot['items']! as List<Object?>;
-      final orbit = items.cast<Map<String, Object>>().singleWhere(
-        (item) => item['id'] == 'orbit',
-      );
-      setState(
-        () => pending = (
-          revision: snapshot['revision']! as int,
-          selected: orbit['selected'] == false,
-        ),
-      );
-    } else {
-      pending = null;
-      port.setSelected(
-        'orbit',
-        selected: queued.selected,
-        revision: queued.revision,
-      );
-    }
   }
 
   bool? dark;
@@ -118,7 +75,7 @@ class _WorkbenchState extends State<Workbench> {
   );
 
   Widget choices() {
-    final state = controller.state;
+    final state = lab.controller.state;
     final count = state.items.where((e) => e.enabled).length;
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
@@ -135,7 +92,7 @@ class _WorkbenchState extends State<Workbench> {
         ),
         const SizedBox(height: 22),
         KataList(
-          controller: controller,
+          controller: lab.controller,
           autofocus: true,
           itemBuilder: (_, item, {required active, required selected}) {
             final color = !item.enabled
@@ -190,14 +147,8 @@ class _WorkbenchState extends State<Workbench> {
   }
 
   Widget inspector() {
-    final state = controller.state;
-    final last = history.firstOrNull;
-    final queued = pending;
-    final button = queued == null
-        ? 'Queue Orbit request'
-        : queued.selected
-        ? 'Apply · select Orbit'
-        : 'Apply · deselect Orbit';
+    final state = lab.controller.state;
+    final button = lab.requestLabel;
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
@@ -222,21 +173,11 @@ class _WorkbenchState extends State<Workbench> {
         const SizedBox(height: 22),
         Text('Agent simulator', style: heading(21)),
         const SizedBox(height: 8),
-        Semantics(
-          liveRegion: true,
-          child: Text(
-            queued != null
-                ? 'Queued at revision ${queued.revision}. Change a row before applying to test a stale request.'
-                : last?.outcome == Outcome.stale
-                ? 'Rejected. Your selection changed after the snapshot. Queue a new request to retry.'
-                : 'The agent can edit Orbit and read Mesa. Other projects are hidden.',
-            style: muted,
-          ),
-        ),
+        Semantics(liveRegion: true, child: Text(lab.status, style: muted)),
         const SizedBox(height: 16),
         _Button(
           colors: colors,
-          onTap: request,
+          onTap: () => setState(lab.request),
           label: button,
           filled: true,
           child: Text(button, textAlign: TextAlign.center),
@@ -251,7 +192,7 @@ class _WorkbenchState extends State<Workbench> {
       Text('Recent events', style: heading(22)),
       const SizedBox(height: 12),
       rule,
-      if (history.isEmpty)
+      if (lab.history.isEmpty)
         Padding(
           padding: const EdgeInsets.symmetric(vertical: 16),
           child: Text(
@@ -259,7 +200,7 @@ class _WorkbenchState extends State<Workbench> {
             style: muted,
           ),
         ),
-      for (final e in history) ...[
+      for (final e in lab.history) ...[
         Padding(
           padding: const EdgeInsets.symmetric(vertical: 12),
           child: Wrap(

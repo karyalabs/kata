@@ -33,7 +33,12 @@ are unpublished and their APIs will change.
 ## Quick start
 
 [Open the selection lab](https://karyalabs.dev/kata/app/) in your browser.
-To run it locally, install Flutter and Chrome and run these commands from the repository root.
+The default page runs the Dart controller with browser controls.
+The [Flutter version](https://karyalabs.dev/kata/app/flutter/) uses the same
+lab model and renders the rows with Kata's Flutter bindings.
+
+To run the Flutter version locally, install Flutter and Chrome and run
+these commands from the repository root.
 
 ```sh
 flutter pub get
@@ -102,17 +107,19 @@ model against a dropdown, a command palette and a tag picker.
 
 ## Development
 
-Run the same checks as CI from the repository root.
+With Flutter and Python 3 installed, run the CI checks from the repository root.
 
 ```sh
 bash tool/check.sh
 ```
 
 This resolves dependencies, checks formatting, runs static analysis and
-tests, and builds the web example. CI covers Flutter 3.47.9 and 3.50.3.
+tests, and builds both views of the lab. CI covers Flutter 3.47.9 and 3.50.3.
 After both checks pass on `main`, CI deploys the 3.50.3 build to
 `/kata/app/`. Preview the same paths locally by serving `build/site` as
-the web root and opening `/kata/app/`.
+the web root and opening `/kata/app/`. The default page embeds its compiled
+Dart and CSS. The build checks a 50 KiB gzip budget for this page and generates
+the script hash for its Content Security Policy. Fonts load separately.
 
 See [RFC 0001](docs/0001-interactions.md) for design decisions and limitations,
 [prior art](docs/research.md) for the research behind them and the

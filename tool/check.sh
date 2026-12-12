@@ -3,7 +3,7 @@ set -euo pipefail
 cd "$(dirname "$0")/.."
 
 flutter pub get
-dart format --output=none --set-exit-if-changed packages example/lib example/test
+dart format --output=none --set-exit-if-changed packages example/lib example/test example/browser
 dart analyze --fatal-infos
 
 (cd packages/kata && dart test)
@@ -14,11 +14,13 @@ dart analyze --fatal-infos
   flutter build web \
     --no-pub \
     --no-web-resources-cdn \
-    --base-href /kata/app/ \
-    --output ../build/site/kata/app
+    --base-href /kata/app/flutter/ \
+    --output ../build/site/kata/app/flutter
 )
 
-cp tool/lab-headers build/site/_headers
-cp docs/brand/social.png build/site/kata/app/social.png
-grep -q '<base href="/kata/app/">' build/site/kata/app/index.html
-test -s build/site/kata/app/canvaskit/canvaskit.wasm
+flutter_app=build/site/kata/app/flutter
+grep -q '<base href="/kata/app/flutter/">' "$flutter_app/index.html"
+test -s "$flutter_app/canvaskit/canvaskit.wasm"
+
+dart compile js -O2 --no-source-maps example/browser/main.dart -o build/lab.js
+python3 tool/package_lab.py

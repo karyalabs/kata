@@ -1,0 +1,158 @@
+@font-face {
+  font-family: Geist;
+  src: url(Geist.ttf);
+  font-weight: 100 900;
+  font-display: swap;
+}
+
+* { box-sizing: border-box; }
+
+body {
+  color-scheme: light;
+  --paper: #fafaf9;
+  --ink: #171717;
+  --muted: #626260;
+  --line: #ddddda;
+  --action: #125bdf;
+  --surface: white;
+  --panel: #f1f1ef;
+  margin: auto;
+  max-width: 1120px;
+  padding: 0 20px;
+  background: var(--paper);
+  color: var(--ink);
+  font: 16px/1.4 Geist, system-ui, sans-serif;
+  letter-spacing: -.015em;
+}
+
+body.dark {
+  color-scheme: dark;
+  --paper: #171717;
+  --ink: #fafaf9;
+  --muted: #b2b2b0;
+  --line: #373737;
+  --action: #86b2ff;
+  --surface: #121212;
+  --panel: #222;
+}
+
+@media (prefers-color-scheme: dark) {
+  body:has(#startup) { background: #171717; color: #fafaf9; }
+}
+
+header, footer, .heading, dl div, #history div {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+}
+
+header {
+  height: 76px;
+  border-bottom: 1px solid var(--line);
+}
+
+header a:first-child { margin-right: auto; color: inherit; }
+header svg { display: block; width: 98px; }
+a { color: var(--muted); font-size: 14px; text-underline-offset: 3px; }
+header a { text-decoration: none; }
+a:hover { color: var(--action); }
+footer { padding: 24px 0 32px; flex-wrap: wrap; }
+
+button {
+  font: inherit;
+  color: inherit;
+  border: 0;
+  background: transparent;
+  cursor: pointer;
+  min-height: 44px;
+}
+
+#theme { width: 44px; }
+#theme::before {
+  content: '';
+  display: block;
+  margin: auto;
+  width: 15px;
+  height: 15px;
+  border: 1px solid;
+  border-radius: 50%;
+  background: linear-gradient(90deg, currentColor 50%, transparent 50%);
+}
+
+h1, h2, h3 { font-weight: 450; letter-spacing: -.045em; line-height: 1.08; }
+h1 { margin: 40px 0 10px; font-size: clamp(42px, 6vw, 64px); }
+h2 { margin: 0; font-size: 28px; }
+h3 { font-size: 22px; margin: 24px 0 12px; }
+p, dl, dd { margin: 0; }
+p, span, dt, footer { color: var(--muted); font-size: 14px; }
+.intro { font-size: 19px; margin-bottom: 34px; }
+
+.panels {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 1px;
+  background: var(--line);
+  border: 1px solid var(--line);
+}
+
+section { background: var(--surface); padding: 32px; }
+.inspector { background: var(--panel); }
+.heading { margin-bottom: 22px; flex-wrap: wrap; }
+dl, #history, #projects { border-top: 1px solid var(--line); }
+dl div, #history div {
+  padding: 11px 0;
+  border-bottom: 1px solid var(--line);
+  font-size: 14px;
+  flex-wrap: wrap;
+}
+
+#projects { outline: none; }
+[role=option] {
+  display: flex;
+  align-items: center;
+  gap: 14px;
+  min-height: 60px;
+  padding: 8px 12px;
+  font-size: 20px;
+  cursor: pointer;
+  border-bottom: 1px solid var(--line);
+  user-select: none;
+}
+
+[role=option]::before {
+  content: '';
+  width: 16px;
+  height: 16px;
+  border: 2px solid;
+  clip-path: polygon(0 0, 24% 0, 24% 16%, 76% 16%, 76% 0, 100% 0,
+                     100% 100%, 76% 100%, 76% 84%, 24% 84%, 24% 100%, 0 100%);
+}
+
+[role=option]:hover { background: var(--panel); }
+[aria-selected=true] { color: var(--action); }
+[aria-selected=true]::before { background: radial-gradient(currentColor 34%, transparent 36%); }
+[aria-disabled=true] { color: var(--muted); cursor: not-allowed; }
+[role=option]::after { margin-left: auto; font-size: 14px; color: var(--muted); }
+[aria-selected=true]::after { content: 'Selected'; }
+[aria-disabled=true]::after { content: 'Archived'; }
+:focus-visible { outline: 2px solid var(--action); outline-offset: 3px; }
+#projects:focus .active { outline: 2px solid var(--action); outline-offset: -2px; }
+#help { margin-top: 20px; }
+#request {
+  margin-top: 16px;
+  width: 100%;
+  padding: 12px;
+  color: var(--paper);
+  background: var(--ink);
+}
+#request:hover { opacity: .85; }
+#history { font-size: 14px; color: var(--muted); line-height: 2; }
+#history div { color: var(--ink); line-height: 1.4; }
+
+@media (max-width: 779px) {
+  .panels { grid-template-columns: minmax(0, 1fr); }
+  section { padding: 20px; }
+  h1 { margin-top: 28px; }
+  .intro { font-size: 16px; margin-bottom: 24px; }
+}

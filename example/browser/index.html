@@ -1,0 +1,63 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Kata · Selection lab</title>
+  <meta name="description" content="Explore keyboard selection, accessibility and scoped agent actions with Kata for Dart and Flutter.">
+  <meta property="og:image" content="https://karyalabs.dev/kata/app/social.png">
+  <meta name="twitter:card" content="summary_large_image">
+  <link rel="icon" href="favicon.png">
+  <style>/* LAB_CSS */</style>
+</head>
+<body>
+  <header>
+    <a href="/kata/" aria-label="Kata project"><!-- LOGO --></a>
+    <a href="/">Karya Labs</a>
+    <button id="theme" aria-label="Switch theme" type="button"></button>
+  </header>
+  <main>
+    <h1>Selection lab</h1>
+    <p class="intro">Select projects yourself or queue an agent request. Both use the same controller.</p>
+    <p id="startup" role="status">
+      Starting the lab… If it doesn't open, <a href="./">retry</a> or
+      <a href="flutter/">open the Flutter version</a>.
+      <noscript>This demo needs JavaScript.</noscript>
+    </p>
+    <div id="lab" hidden>
+      <div class="panels">
+        <section>
+          <div class="heading">
+            <h2 id="title">Projects</h2>
+            <span id="count"></span>
+          </div>
+          <div id="projects" role="listbox" aria-multiselectable="true"
+               aria-labelledby="title" aria-describedby="help" tabindex="0"></div>
+          <p id="help">Move with ↑ and ↓. Press Space to toggle a row or hold Shift and use the arrows to select a range.</p>
+        </section>
+        <section class="inspector">
+          <div class="heading">
+            <h2>Inspector</h2>
+            <span id="revision"></span>
+          </div>
+          <dl>
+            <div><dt>Selected</dt><dd id="selected"></dd></div>
+            <div><dt>Active</dt><dd id="active"></dd></div>
+            <div><dt>Anchor</dt><dd id="anchor"></dd></div>
+          </dl>
+          <h3>Agent simulator</h3>
+          <p id="status" role="status"></p>
+          <button id="request" type="button"></button>
+        </section>
+      </div>
+      <h3>Recent events</h3>
+      <div id="history"></div>
+    </div>
+  </main>
+  <footer>
+    <a href="flutter/">Open Flutter version ↗</a>
+    <a href="https://github.com/karyalabs/kata">View source ↗</a>
+  </footer>
+  <script>/* LAB_JS */</script>
+</body>
+</html>
