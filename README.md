@@ -107,6 +107,7 @@ agent access only to the operations and projects it needs.
 | Directory | Responsibility |
 | --- | --- |
 | [kata](packages/kata/lib/kata.dart) | Selection and picker rules, immutable snapshots, events and revocable ports. Pure Dart with no runtime dependencies. |
+| [inspection](packages/kata/lib/inspection.dart) | Opt-in local diagnostics with bounded history. [Inspect a controller](docs/0003-inspection.md). |
 | [kata_flutter](packages/kata_flutter/lib/kata_flutter.dart) | Keyboard, pointer, focus and accessibility bindings. Supply a row builder without importing Material or Cupertino. |
 | [example](example/lib/main.dart) | The interaction lab, its visual design and an inspector showing the last four events. |
 

@@ -1,0 +1,281 @@
+/// Opt-in, read-only diagnostics for trusted local tools.
+///
+/// No service is registered. Never substitute these views for a scoped
+/// [SelectionPort]. Even redacted events reveal activity and item counts.
+library;
+
+import 'dart:async';
+import 'dart:collection';
+
+import 'package:kata/kata.dart';
+
+/// A supported operation and the choices it applies to in this revision.
+///
+/// An empty target list represents a component-level operation.
+final class InspectionAction {
+  InspectionAction._(this.name, Iterable<int> targets)
+    : targets = List.unmodifiable(targets);
+
+  final String name;
+  final List<int> targets;
+
+  Map<String, Object> toJson() => {'name': name, 'targets': targets};
+}
+
+/// A projected attempt. Unchanged and rejected attempts keep the same revision.
+final class InspectionEvent {
+  const InspectionEvent._({
+    required this.action,
+    required this.origin,
+    required this.outcome,
+    required this.target,
+    required this.before,
+    required this.after,
+  });
+
+  final String action;
+  final Origin origin;
+  final Outcome outcome;
+  final int? target;
+  final int before;
+  final int after;
+
+  Map<String, Object?> toJson() => {
+    'action': action,
+    'origin': origin.name,
+    'outcome': outcome.name,
+    'target': target,
+    'before': before,
+    'after': after,
+  };
+}
+
+/// An immutable local projection. Choice numbers are one-based positions
+/// in the original collection, stable across filtering within one target.
+final class InspectionSnapshot {
+  InspectionSnapshot._({
+    required this.target,
+    required this.kind,
+    required this.revision,
+    required this.active,
+    required this.anchor,
+    required this.isOpen,
+    required Iterable<int> visible,
+    required Iterable<int> selected,
+    required Iterable<InspectionAction> actions,
+    required Iterable<InspectionEvent> history,
+  }) : visible = List.unmodifiable(visible),
+       selected = List.unmodifiable(selected),
+       actions = List.unmodifiable(actions),
+       history = List.unmodifiable(history);
+
+  final int target;
+  final String kind;
+  final int revision;
+  final int? active;
+  final int? anchor;
+
+  /// Null for always-present collections.
+  final bool? isOpen;
+  final List<int> visible;
+  final List<int> selected;
+  final List<InspectionAction> actions;
+
+  /// Oldest to newest, with no raw queries, labels or caller IDs.
+  final List<InspectionEvent> history;
+
+  Map<String, Object?> toJson() => {
+    'target': target,
+    'kind': kind,
+    'revision': revision,
+    'active': active,
+    'anchor': anchor,
+    'open': isOpen,
+    'visible': visible,
+    'selected': selected,
+    'actions': [for (final action in actions) action.toJson()],
+    'history': [for (final event in history) event.toJson()],
+  };
+}
+
+/// A host-owned collection of live targets. IDs are unique for the lifetime
+/// of this registry. Detaching a target never disposes its controller.
+final class InteractionInspector {
+  InteractionInspector({this.historyLimit = 32}) {
+    RangeError.checkNotNegative(historyLimit, 'historyLimit');
+  }
+
+  final int historyLimit;
+  final _targets = <int, _Target>{};
+  int _nextId = 1;
+  bool _disposed = false;
+
+  /// Returns a copy so callers can safely iterate during detach.
+  List<int> get targets => List.unmodifiable(_targets.keys);
+
+  /// Read the current projection, or null for a detached target.
+  InspectionSnapshot? read(int id) => _targets[id]?.snapshot();
+
+  _Target _register(Iterable<Choice> choices) {
+    if (_disposed) {
+      throw StateError('Inspector disposed');
+    }
+    final target = _Target(_nextId++, choices, historyLimit);
+    _targets[target.id] = target;
+    return target;
+  }
+
+  /// Observe a fixed list from its current revision onwards.
+  int watchSelection(SelectionController controller) {
+    final target = _register(controller.state.items);
+    target.snapshot = () => target.selection(controller.state);
+    target.subscription = controller.events.listen(
+      (event) => target.record(
+        action: event.action.name,
+        origin: event.origin,
+        outcome: event.outcome,
+        id: event.target,
+        before: event.before.revision,
+        after: event.after.revision,
+      ),
+      onDone: () => _targets.remove(target.id),
+    );
+    return target.id;
+  }
+
+  /// Observe a picker without retaining transition objects or search text.
+  int watchPicker(PickerController controller) {
+    final target = _register(controller.items);
+    target.snapshot = () => target.picker(controller.mode, controller.state);
+    target.subscription = controller.events.listen(
+      (event) => target.record(
+        action: event.action.name,
+        origin: event.origin,
+        outcome: event.outcome,
+        id: event.target,
+        before: event.before.revision,
+        after: event.after.revision,
+      ),
+      onDone: () => _targets.remove(target.id),
+    );
+    return target.id;
+  }
+
+  /// Stop observing immediately. Safe to call again after stream closure.
+  void detach(int id) {
+    final target = _targets.remove(id);
+    if (target != null) {
+      unawaited(target.subscription.cancel());
+    }
+  }
+
+  /// Cancel all subscriptions and permanently close this registry.
+  void dispose() {
+    _disposed = true;
+    for (final id in targets) {
+      detach(id);
+    }
+  }
+}
+
+class _Target {
+  _Target(this.id, Iterable<Choice> items, this.limit) {
+    for (final item in items) {
+      _positions[item.id] = _positions.length + 1;
+    }
+  }
+
+  final int id;
+  final int limit;
+  final _positions = <String, int>{};
+  final _history = Queue<InspectionEvent>();
+  late final StreamSubscription<Object> subscription;
+  late final InspectionSnapshot Function() snapshot;
+
+  Iterable<int> _numbers(Iterable<Choice> rows) =>
+      rows.map((row) => _positions[row.id]!);
+
+  Iterable<int> _selected(Iterable<String> ids) =>
+      ids.map((key) => _positions[key]!);
+
+  void record({
+    required String action,
+    required Origin origin,
+    required Outcome outcome,
+    required String? id,
+    required int before,
+    required int after,
+  }) {
+    if (limit == 0) {
+      return;
+    }
+    if (_history.length == limit) {
+      _history.removeFirst();
+    }
+    _history.add(
+      InspectionEvent._(
+        action: action,
+        origin: origin,
+        outcome: outcome,
+        target: _positions[id],
+        before: before,
+        after: after,
+      ),
+    );
+  }
+
+  InspectionSnapshot selection(SelectionState state) {
+    final enabled = _numbers(state.items.where((row) => row.enabled)).toList();
+    return InspectionSnapshot._(
+      target: id,
+      kind: 'selection',
+      revision: state.revision,
+      active: _positions[state.active],
+      anchor: _positions[state.anchor],
+      isOpen: null,
+      visible: _numbers(state.items),
+      selected: _selected(state.selected),
+      actions: [
+        for (final action in SelectionAction.values)
+          if (action == SelectionAction.clear)
+            InspectionAction._(action.name, const [])
+          else if (enabled.isNotEmpty)
+            InspectionAction._(action.name, enabled),
+      ],
+      history: _history,
+    );
+  }
+
+  InspectionSnapshot picker(PickerMode mode, PickerState state) {
+    final enabled = _numbers(
+      state.visible.where((row) => row.enabled),
+    ).toList();
+    return InspectionSnapshot._(
+      target: id,
+      kind: mode.name,
+      revision: state.revision,
+      active: _positions[state.active],
+      anchor: null,
+      isOpen: state.isOpen,
+      visible: _numbers(state.visible),
+      selected: _selected(state.selected),
+      actions: [
+        if (state.isOpen) ...[
+          InspectionAction._(PickerAction.dismiss.name, const []),
+          InspectionAction._(PickerAction.search.name, const []),
+          if (enabled.isNotEmpty) ...[
+            InspectionAction._(PickerAction.move.name, const []),
+            InspectionAction._(PickerAction.commit.name, enabled),
+          ],
+        ] else
+          InspectionAction._(PickerAction.open.name, const []),
+        if (mode == PickerMode.multiple && state.selected.isNotEmpty)
+          InspectionAction._(
+            PickerAction.remove.name,
+            _selected(state.selected),
+          ),
+      ],
+      history: _history,
+    );
+  }
+}
