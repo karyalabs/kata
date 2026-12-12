@@ -38,7 +38,10 @@ Both packages are experimental and unpublished. Their APIs will change.
 [Open the selection lab](https://karyalabs.dev/kata/app/) in your browser.
 The default page runs the Dart controller with browser controls.
 The [Flutter version](https://karyalabs.dev/kata/app/flutter/) uses the same
-lab model and renders the rows with Kata's Flutter bindings.
+lab model and renders the rows with Kata's Flutter bindings. In the Flutter
+lab, scroll to **Searchable picker**, type `orb` and press Enter. Reopen
+the picker, search for Atlas and press Escape. Orbit stays selected.
+[Read the example](example/lib/project_picker.dart).
 
 To run the Flutter version locally, install Flutter and Chrome and run
 these commands from the repository root.

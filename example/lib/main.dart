@@ -3,6 +3,7 @@ import 'package:flutter/services.dart';
 import 'package:flutter/widgets.dart';
 import 'package:kata_flutter/kata_flutter.dart';
 import 'package:kata_lab/identity.dart';
+import 'package:kata_lab/project_picker.dart';
 import 'package:kata_lab/selection_lab.dart';
 
 void main() {
@@ -323,6 +324,11 @@ class _WorkbenchState extends State<Workbench> {
                         ),
                         const SizedBox(height: 30),
                         events(),
+                        const SizedBox(height: 40),
+                        ProjectPicker(
+                          colors: colors,
+                          items: lab.controller.state.items,
+                        ),
                       ],
                     );
                   },

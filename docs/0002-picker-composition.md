@@ -44,27 +44,42 @@ void main() {
 }
 ```
 
-## Flutter call sites under consideration
+## Flutter binding
 
-These sketches describe the proposed binding in [#3](https://github.com/karyalabs/kata/issues/3).
-The host supplies the named builders and chooses where to mount the popup.
+The [searchable project picker](../example/lib/project_picker.dart) is the
+first working host. The app owns the controller, trigger visuals, row visuals
+and layout. The binding supplies a trigger, editor and scrollable list.
 
 ```dart
-KataPicker(controller: dropdown, builder: (context, parts) =>
-  anchored(trigger: parts.trigger(projectButton),
-           popup: column(parts.input(searchField), parts.options(projectRow))));
-
-KataPicker(controller: palette, builder: (context, parts) =>
-  dialog(parts.input(commandField), parts.options(commandRow)));
-
-KataPicker(controller: tags, builder: (context, parts) =>
-  wrap(parts.selected(tagChip), parts.input(inlineField), parts.options(tagRow)));
+KataPicker(
+  controller: picker,
+  label: 'Project picker, $selection',
+  triggerBuilder: _trigger,
+  inputBuilder: _input,
+  itemBuilder: _row,
+  builder: (context, parts) => Column(
+    mainAxisSize: MainAxisSize.min,
+    children: [
+      parts.trigger,
+      if (parts.isOpen) ...[
+        parts.input!,
+        SizedBox(height: 200, child: parts.options),
+      ],
+    ],
+  ),
+)
 ```
 
-The binding owns one editing controller and field focus node. The input
-builder gets those objects and a label. Rows receive active, selected and
-disabled flags. The binding supplies semantic actions and keyboard handling.
-The host owns geometry and rendering. No Material or Cupertino dependency.
+Keep the trigger mounted. Use its focus flag to draw a visible outline.
+Connect the supplied editing controller, focus node and completion callback
+to one single-line `EditableText`. The cursor stays in that field while the
+active row changes. Give options a height limit and render an empty state
+when no choices match. Row builders get the choice, active and selected flags.
+
+The current experiment mounts all parts in one layout and eagerly builds
+visible rows. Separate overlay placement, a modal command palette and removable
+chips remain open design tests. See [#5](https://github.com/karyalabs/kata/issues/5)
+and [#6](https://github.com/karyalabs/kata/issues/6).
 
 ## What one gesture means
 

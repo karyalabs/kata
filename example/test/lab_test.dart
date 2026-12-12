@@ -1,8 +1,40 @@
 import 'package:flutter/services.dart';
+import 'package:flutter/widgets.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:kata_lab/main.dart';
 
 void main() {
+  testWidgets(
+    'dropdown keeps the chosen project after cancelling a new search',
+    (tester) async {
+      await tester.binding.setSurfaceSize(const Size(1080, 1450));
+      addTearDown(() => tester.binding.setSurfaceSize(null));
+      await tester.pumpWidget(const Lab());
+      await tester.pumpAndSettle();
+
+      final editor = find.byType(EditableText);
+      await tester.tap(find.text('Choose a project'));
+      await tester.pumpAndSettle();
+      await tester.enterText(editor, 'unknown');
+      await tester.pump();
+      expect(find.text('No matching projects'), findsOneWidget);
+
+      await tester.enterText(editor, 'orb');
+      await tester.sendKeyEvent(LogicalKeyboardKey.enter);
+      await tester.pumpAndSettle();
+      expect(find.textContaining('keyboard / commit'), findsOneWidget);
+
+      await tester.tap(find.bySemanticsLabel('Project picker, Orbit'));
+      await tester.pumpAndSettle();
+      await tester.enterText(editor, 'atlas');
+      await tester.sendKeyEvent(LogicalKeyboardKey.escape);
+      await tester.pumpAndSettle();
+
+      expect(find.bySemanticsLabel('Project picker, Orbit'), findsOneWidget);
+      expect(editor, findsNothing);
+    },
+  );
+
   testWidgets('Space selects the first row and switching themes preserves it', (
     tester,
   ) async {

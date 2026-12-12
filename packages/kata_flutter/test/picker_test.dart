@@ -1,0 +1,239 @@
+import 'dart:ui' show SemanticsAction;
+
+import 'package:flutter/services.dart';
+import 'package:flutter/widgets.dart';
+import 'package:flutter_test/flutter_test.dart';
+import 'package:kata/kata.dart';
+import 'package:kata_flutter/kata_flutter.dart';
+
+PickerController projects({PickerMode mode = PickerMode.single}) {
+  final picker = PickerController(const [
+    Choice('atlas', 'Atlas'),
+    Choice('lumen', 'Lumen', enabled: false),
+    Choice('orbit', 'Orbit'),
+    Choice('mesa', 'Mesa'),
+    Choice('nova', 'Nova'),
+  ], mode: mode);
+  addTearDown(picker.dispose);
+  return picker;
+}
+
+Widget host(PickerController picker, {FocusNode? next}) {
+  return WidgetsApp(
+    color: const Color(0xffffffff),
+    builder: (context, child) => Column(
+      children: [
+        KataPicker(
+          controller: picker,
+          label: 'Projects',
+          triggerBuilder: (context, {required focused}) => const Text('Choose'),
+          inputBuilder: (context, text, focus, submit) => EditableText(
+            controller: text,
+            focusNode: focus,
+            style: const TextStyle(fontSize: 16),
+            cursorColor: const Color(0xff000000),
+            backgroundCursorColor: const Color(0xffffffff),
+            onEditingComplete: submit,
+          ),
+          itemBuilder:
+              (context, choice, {required active, required selected}) =>
+                  SizedBox(height: 48, child: Text(choice.label)),
+          builder: (context, parts) => Column(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              parts.trigger,
+              if (parts.isOpen) ...[
+                parts.input!,
+                SizedBox(height: 144, child: parts.options),
+              ],
+            ],
+          ),
+        ),
+        if (next != null)
+          Focus(
+            focusNode: next,
+            child: GestureDetector(
+              onTap: next.requestFocus,
+              child: const Text('Next'),
+            ),
+          ),
+      ],
+    ),
+  );
+}
+
+Future<void> openPicker(
+  WidgetTester tester,
+  PickerController picker, {
+  FocusNode? next,
+}) async {
+  await tester.pumpWidget(host(picker, next: next));
+  await tester.tap(find.text('Choose'));
+  await tester.pumpAndSettle();
+  expect(tester.testTextInput.hasAnyClients, isTrue);
+}
+
+void main() {
+  final editor = find.byType(EditableText);
+
+  testWidgets('arrows skip disabled rows and Enter commits once', (
+    tester,
+  ) async {
+    final picker = projects();
+    await openPicker(tester, picker);
+    final events = <PickerTransition>[];
+    picker.events.listen(events.add);
+
+    await tester.sendKeyEvent(LogicalKeyboardKey.arrowDown);
+    await tester.sendKeyEvent(LogicalKeyboardKey.enter);
+    await tester.pumpAndSettle();
+
+    expect(picker.state.selected, {'orbit'});
+    expect(picker.state.isOpen, isFalse);
+    expect(events.map((event) => event.action), [
+      PickerAction.move,
+      PickerAction.commit,
+    ]);
+  });
+
+  testWidgets('Escape restores the opener and clears the filter', (
+    tester,
+  ) async {
+    final picker = projects();
+    await openPicker(tester, picker);
+    await tester.enterText(editor, 'orb');
+    await tester.pump();
+    expect(find.text('Atlas'), findsNothing);
+
+    await tester.sendKeyEvent(LogicalKeyboardKey.escape);
+    await tester.pumpAndSettle();
+    expect(editor, findsNothing);
+
+    await tester.sendKeyEvent(LogicalKeyboardKey.space);
+    await tester.pumpAndSettle();
+    expect(find.text('Atlas'), findsOneWidget);
+    expect(tester.widget<EditableText>(editor).controller.text, isEmpty);
+  });
+
+  testWidgets('IME edits reach the query only after composition ends', (
+    tester,
+  ) async {
+    final picker = projects();
+    await openPicker(tester, picker);
+
+    tester.testTextInput.updateEditingValue(
+      const TextEditingValue(
+        text: 'orb',
+        composing: TextRange(start: 0, end: 3),
+        selection: TextSelection.collapsed(offset: 3),
+      ),
+    );
+    await tester.pump();
+    await tester.sendKeyEvent(LogicalKeyboardKey.arrowDown);
+    await tester.sendKeyEvent(LogicalKeyboardKey.enter);
+    await tester.sendKeyEvent(LogicalKeyboardKey.escape);
+    await tester.pump();
+
+    expect(picker.state.query.text, isEmpty);
+    expect(picker.state.active, 'atlas');
+    expect(picker.state.isOpen, isTrue);
+    expect(picker.state.selected, isEmpty);
+
+    await tester.enterText(editor, 'orb');
+    await tester.pump();
+    expect(picker.state.active, 'orbit');
+  });
+
+  for (final outside in [true, false]) {
+    final gesture = outside ? 'Outside tap' : 'Tab';
+    testWidgets('$gesture dismisses without stealing destination focus', (
+      tester,
+    ) async {
+      final next = FocusNode();
+      addTearDown(next.dispose);
+      final picker = projects();
+      await openPicker(tester, picker, next: next);
+
+      if (outside) {
+        await tester.tap(find.text('Next'));
+      } else {
+        await tester.sendKeyEvent(LogicalKeyboardKey.tab);
+      }
+      await tester.pumpAndSettle();
+
+      expect(picker.state.isOpen, isFalse);
+      expect(next.hasPrimaryFocus, isTrue);
+    });
+  }
+
+  testWidgets('keyboard navigation reveals a clipped option', (tester) async {
+    final picker = projects();
+    await openPicker(tester, picker);
+    expect(find.text('Nova').hitTestable(), findsNothing);
+
+    for (var step = 0; step < 3; step++) {
+      await tester.sendKeyEvent(LogicalKeyboardKey.arrowDown);
+      await tester.pumpAndSettle();
+    }
+
+    expect(picker.state.active, 'nova');
+    expect(find.text('Nova').hitTestable(), findsOneWidget);
+  });
+
+  testWidgets('semantic and pointer activation keep multiple selection open', (
+    tester,
+  ) async {
+    final picker = projects(mode: PickerMode.multiple);
+    await openPicker(tester, picker);
+    final origins = <Origin>[];
+    picker.events.listen((event) => origins.add(event.origin));
+
+    await tester.tap(find.text('Lumen'));
+    await tester.tap(find.text('Atlas'));
+    await tester.pumpAndSettle();
+    final orbit = tester.getSemantics(find.bySemanticsLabel('Orbit'));
+    orbit.owner!.performAction(orbit.id, SemanticsAction.tap);
+    await tester.pumpAndSettle();
+
+    expect(origins, [Origin.pointer, Origin.accessibility]);
+    expect(picker.state.selected, {'atlas', 'orbit'});
+    expect(tester.widget<EditableText>(editor).focusNode.hasFocus, isTrue);
+  });
+
+  testWidgets('software submit invokes a filtered command once', (
+    tester,
+  ) async {
+    final picker = projects(mode: PickerMode.command);
+    await openPicker(tester, picker);
+    await tester.enterText(editor, 'orb');
+    final events = <PickerTransition>[];
+    picker.events.listen(events.add);
+
+    await tester.testTextInput.receiveAction(TextInputAction.done);
+    await tester.pumpAndSettle();
+
+    expect(events.single.command, 'orbit');
+    expect(picker.state.isOpen, isFalse);
+  });
+
+  testWidgets('replacement and disposal detach the previous controller', (
+    tester,
+  ) async {
+    final previous = projects();
+    final current = projects();
+    await openPicker(tester, previous);
+    await tester.enterText(editor, 'orb');
+
+    current.open();
+    current.search('mesa');
+    await tester.pumpWidget(host(current));
+    await tester.pumpAndSettle();
+
+    previous.dismiss();
+    expect(tester.binding.hasScheduledFrame, isFalse);
+    expect(tester.widget<EditableText>(editor).controller.text, 'mesa');
+    await tester.pumpWidget(const SizedBox());
+    current.dismiss();
+    expect(tester.takeException(), isNull);
+  });
+}
