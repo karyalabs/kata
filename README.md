@@ -102,6 +102,9 @@ void main() {
 Keep the controller and full event stream in trusted app code. Give the
 agent access only to the operations and projects it needs.
 
+For a queued or serialized action, use a [versioned selection session](docs/0004-selection-sessions.md).
+It checks both the session and the revision when applying a request.
+
 ## Project layout
 
 | Directory | Responsibility |
