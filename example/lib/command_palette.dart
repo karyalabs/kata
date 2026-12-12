@@ -131,15 +131,9 @@ class _CommandPaletteState extends State<CommandPalette> {
         ),
         ColoredBox(color: colors.panel, child: parts.input!),
         Flexible(
-          child: ConstrainedBox(
-            constraints: const BoxConstraints(maxHeight: 220),
-            child: _picker.state.visible.isEmpty
-                ? const Padding(
-                    padding: EdgeInsets.all(16),
-                    child: Text('No matching commands'),
-                  )
-                : parts.options!,
-          ),
+          child: PickerView(
+            colors,
+          ).results(parts, empty: 'No matching commands'),
         ),
       ],
     );

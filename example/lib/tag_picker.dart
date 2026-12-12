@@ -55,16 +55,7 @@ class _TagPickerState extends State<TagPicker> {
           ),
         if (parts.isOpen) ...[
           ColoredBox(color: widget.colors.panel, child: parts.input!),
-          if (_picker.state.visible.isEmpty)
-            const Padding(
-              padding: EdgeInsets.all(16),
-              child: Text('No matching projects'),
-            )
-          else
-            ConstrainedBox(
-              constraints: const BoxConstraints(maxHeight: 200),
-              child: parts.options,
-            ),
+          PickerView(widget.colors).results(parts),
         ],
       ],
     );

@@ -27,11 +27,15 @@ final class PickerParts {
     required this.input,
     required this.options,
     required this.tags,
+    required this.hasResults,
   });
 
   final Widget trigger;
   final Widget? input;
   final Widget? options;
+
+  /// True when the open popup contains matches, including disabled choices.
+  final bool hasResults;
 
   /// Removal buttons in selection order, including filtered-out choices.
   /// Place them outside the conditional that hides the options on close.
@@ -359,6 +363,7 @@ class _KataPickerState extends State<KataPicker> {
       input: open ? _buildInput() : null,
       options: open ? _buildOptions() : null,
       tags: _buildTags(),
+      hasResults: _picker.state.visible.isNotEmpty,
     );
 
     // Keep the editor at the trigger's position even though Flutter attaches

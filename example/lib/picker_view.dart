@@ -1,5 +1,6 @@
 import 'package:flutter/widgets.dart';
 import 'package:kata/kata.dart';
+import 'package:kata_flutter/kata_flutter.dart';
 import 'package:kata_lab/identity.dart';
 
 /// Presentation shared by the lab examples. The binding supplies behavior.
@@ -46,6 +47,17 @@ class PickerView {
         onEditingComplete: submit,
         autocorrect: false,
       ),
+    );
+  }
+
+  Widget results(PickerParts parts, {String empty = 'No matching projects'}) {
+    if (!parts.hasResults) {
+      return Padding(padding: const EdgeInsets.all(16), child: Text(empty));
+    }
+
+    return ConstrainedBox(
+      constraints: const BoxConstraints(maxHeight: 200),
+      child: parts.options,
     );
   }
 

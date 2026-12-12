@@ -128,7 +128,22 @@ Events are trusted, local diagnostics. Query text can be private. Never expose
 the raw stream as an agent tool or persist it by default. A command ID carries
 no authority. Agent requests need their own scoped capability in milestone 03.
 
-This experiment scans small, fixed collections. Should a host provide ranking
-or async results? Should multiple selection clear the query on commit? Can a
-builder move a popup into an overlay without losing focus or semantics?
-Use the same behavioral fixtures across all three designs before deciding.
+## Results from three Flutter hosts
+
+[The shared suite](../example/test/picker_contract_test.dart) mounts the
+dropdown, modal palette and tag picker. Each runs the same disabled-only
+filter, navigation, empty result, Escape, semantic activation and disposal
+checks. The suite reads a real controller and invokes the rendered controls.
+
+| Decision | Evidence |
+| --- | --- |
+| Keep the controller atomic | All three use the same cursor and filtering. Only commitment differs. |
+| Expose `hasResults` on the parts | Each layout repeated the same empty check. Disabled matches must remain visible even when there is no cursor. |
+| Keep layout in the host | The dialog uses a portal and a closed focus scope. Inline controls yield to surrounding fields. |
+| Keep the filter on a tag toggle | A second choice and removal of a filtered-out tag both work without retyping. |
+| Keep the API experimental | The examples use small, fixed collections. Ranking, async loading, virtualization and platform screen-reader checks remain open. |
+
+The same [presentation helpers](../example/lib/picker_view.dart) draw text
+fields, options and empty states in all three examples. No shared helper
+executes commands, decides traversal outside the component or stores a
+second copy of the selection.
