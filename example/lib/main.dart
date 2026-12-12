@@ -196,7 +196,9 @@ class _WorkbenchState extends State<Workbench> {
         label('Anchor', state.anchor ?? '—'),
         rule,
         const SizedBox(height: 22),
-        Text('Agent simulator', style: heading(21)),
+        Text(lab.agentLabel, style: heading(21)),
+        for (final item in lab.agentView.items)
+          label(item.label, item.description),
         const SizedBox(height: 8),
         Semantics(liveRegion: true, child: Text(lab.status, style: muted)),
         const SizedBox(height: 16),
@@ -206,6 +208,12 @@ class _WorkbenchState extends State<Workbench> {
           label: button,
           filled: true,
           child: Text(button, textAlign: TextAlign.center),
+        ),
+        LabButton(
+          colors: colors,
+          label: 'New agent session',
+          onTap: () => setState(lab.replaceSession),
+          child: const Text('New agent session'),
         ),
       ],
     );

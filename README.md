@@ -71,6 +71,11 @@ without losing your selection.
 3. Queue and apply again without changing the selection. Orbit joins the
    selection and Atlas stays active.
 
+To test a different failure, queue a request and choose **New agent session**
+before applying it. The list revision stays the same, but the old session
+no longer matches. The agent view shows only Orbit and Mesa. Compare it
+with the local list and event history to see what stays private.
+
 The simulator runs locally without an API key. The inspector shows Dart
 events inside the app. A DevTools extension is planned.
 

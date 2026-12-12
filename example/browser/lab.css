@@ -166,9 +166,20 @@ dd[id$="-focus"] { color: var(--action); }
 .event { margin-top: 12px; }
 .result:not(:empty) { margin-bottom: 12px; color: var(--action); }
 .result:not(:empty)::before { content: 'Ran · '; color: var(--muted); }
-.readout + .between, #request + h3 { margin: 26px 0 10px; }
+.readout + .between, #new-session + h3 { margin: 26px 0 10px; }
 #history { color: var(--muted); }
 #history div { flex-wrap: wrap; padding: 8px 0; border-top: 1px solid var(--line); color: var(--ink); }
+#agent-items div {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: space-between;
+  align-items: center;
+  gap: 4px 12px;
+  padding: 8px 0;
+  border-bottom: 1px solid var(--line);
+}
+#agent-items dd { font: inherit; font-size: 14px; }
+#new-session { width: 100%; font-size: 14px; }
 #request {
   margin-top: 14px;
   width: 100%;

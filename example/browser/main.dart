@@ -81,6 +81,11 @@ final class BrowserLab {
       _renderRequest();
     });
 
+    element('new-session').onClick.listen((_) {
+      lab.replaceSession();
+      _renderRequest();
+    });
+
     _setTheme(systemDark.matches);
     theme.onClick.listen(
       (_) => _setTheme(!document.body!.classList.contains('dark')),
@@ -175,6 +180,14 @@ final class BrowserLab {
   }
 
   void _renderRequest() {
+    element('agent-label').textContent = lab.agentLabel;
+    final rows = element('agent-items')..textContent = '';
+    for (final item in lab.agentView.items) {
+      final row = HTMLDivElement();
+      row.append(document.createElement('dt')..textContent = item.label);
+      row.append(document.createElement('dd')..textContent = item.description);
+      rows.append(row);
+    }
     element('status').textContent = lab.status;
     element('request').textContent = lab.requestLabel;
   }
