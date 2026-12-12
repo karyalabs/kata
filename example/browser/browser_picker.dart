@@ -1,0 +1,243 @@
+part of 'main.dart';
+
+/// One browser adapter for inline choice, modal command and multi-select.
+final class BrowserPicker {
+  BrowserPicker(this.id, this.controller, {this.onCommand});
+
+  final String id;
+  final PickerController controller;
+  final void Function(String command)? onCommand;
+
+  late final root = element(id);
+  late final trigger = element('$id-trigger');
+  late final input = element('$id-search') as HTMLInputElement;
+  late final popup = element('$id-popup');
+  late final options = element('$id-options');
+
+  bool get _modal => controller.mode == PickerMode.command;
+  bool get _multiple => controller.mode == PickerMode.multiple;
+  HTMLDialogElement get _dialog => popup as HTMLDialogElement;
+
+  void mount() {
+    controller.events.listen(_render);
+    for (final choice in controller.items) {
+      _mountOption(choice);
+    }
+
+    trigger.onClick.listen((event) {
+      controller.open(
+        origin: event.detail == 0 ? Origin.keyboard : Origin.pointer,
+      );
+    });
+
+    root.onKeyDown.listen(_onKey);
+    input.onInput.listen((event) {
+      if (event.isA<InputEvent>() && (event as InputEvent).isComposing) {
+        return;
+      }
+      controller.search(input.value, origin: Origin.keyboard);
+    });
+
+    if (_modal) {
+      element('$id-close').onClick.listen((_) => controller.dismiss());
+      _dialog.addEventListener(
+        'cancel',
+        ((Event event) {
+          event.preventDefault();
+          controller.dismiss(origin: Origin.keyboard);
+        }).toJS,
+      );
+      _dialog.onClick.listen((event) {
+        if (event.target == _dialog) {
+          controller.dismiss(origin: Origin.pointer);
+        }
+      });
+    } else {
+      root.addEventListener('focusout', _onExit.toJS);
+    }
+  }
+
+  void _onExit(FocusEvent event) {
+    if (!controller.state.isOpen) {
+      return;
+    }
+    final destination = event.relatedTarget;
+    if (destination != null &&
+        destination.isA<Node>() &&
+        root.contains(destination as Node)) {
+      return;
+    }
+    controller.dismiss();
+  }
+
+  void _mountOption(Choice item) {
+    final row = HTMLDivElement()
+      ..id = '$id-option-${item.id}'
+      ..textContent = item.label
+      ..setAttribute('role', 'option')
+      ..setAttribute('aria-disabled', '${!item.enabled}');
+
+    // Preserve editor focus through the click, including disabled options.
+    row.onMouseDown.listen((event) => event.preventDefault());
+    if (item.enabled) {
+      row.onClick.listen((event) {
+        controller.commit(
+          target: item.id,
+          origin: event.detail == 0 ? Origin.accessibility : Origin.pointer,
+        );
+        if (_multiple) {
+          input.focus();
+        }
+      });
+    }
+    options.append(row);
+  }
+
+  void _onKey(KeyboardEvent event) {
+    if (!controller.state.isOpen ||
+        event.isComposing ||
+        event.ctrlKey ||
+        event.altKey ||
+        event.metaKey) {
+      return;
+    }
+
+    // Native dialogs can send Tab to browser chrome between the last and
+    // first controls. Mirror the Flutter dialog's two-control focus cycle.
+    if (_modal && event.key == 'Tab') {
+      event.preventDefault();
+      final close = element('$id-close');
+      final next = event.target == input ? close : input;
+      next.focus();
+      return;
+    }
+    if (event.shiftKey) {
+      return;
+    }
+
+    if (event.key == 'Escape') {
+      event.preventDefault();
+      controller.dismiss(origin: Origin.keyboard);
+      trigger.focus();
+      return;
+    }
+    if (event.target != input) {
+      return;
+    }
+
+    switch (event.key) {
+      case 'ArrowDown':
+      case 'ArrowUp':
+        event.preventDefault();
+        controller.move(
+          event.key == 'ArrowDown' ? 1 : -1,
+          origin: Origin.keyboard,
+        );
+      case 'Enter':
+        event.preventDefault();
+        if (!event.repeat && controller.state.active != null) {
+          controller.commit(origin: Origin.keyboard);
+        }
+    }
+  }
+
+  void _render(PickerTransition event) {
+    final state = event.after;
+    element('$id-event').textContent =
+        '${event.origin.name} / ${event.action.name} · ${event.outcome.name} · rev ${state.revision}';
+    element('$id-active').textContent = state.active ?? '—';
+    element('$id-selected').textContent = state.selected.isEmpty
+        ? '—'
+        : state.selected.join(', ');
+
+    if (event.before.isOpen != state.isOpen) {
+      _showPopup(state.isOpen);
+    }
+    if (_multiple && event.before.selected != state.selected) {
+      _renderTags();
+    }
+    if (event.command case final command?) {
+      onCommand!(command);
+      element('$id-result').textContent = controller.items
+          .firstWhere((item) => item.id == command)
+          .label;
+    }
+    if (state.isOpen) {
+      _renderOptions(state);
+    } else if (event.before.isOpen) {
+      input.value = '';
+      input.removeAttribute('aria-activedescendant');
+      if (!_multiple && !_modal) {
+        trigger.textContent =
+            controller.selectedItems.firstOrNull?.label ?? 'Choose a project';
+      }
+      if (event.action == PickerAction.commit) {
+        trigger.focus();
+      }
+    }
+  }
+
+  void _showPopup(bool open) {
+    if (_modal) {
+      if (open) {
+        _dialog.showModal();
+        input.focus();
+      } else {
+        _dialog.close();
+      }
+    } else {
+      // Move the input into the tab order before hiding the focused opener.
+      popup.toggleAttribute('hidden', !open);
+      if (open) {
+        input.focus();
+      }
+      trigger.toggleAttribute('hidden', open);
+    }
+  }
+
+  void _renderTags() {
+    final tags = element('$id-chips');
+    tags.textContent = '';
+    for (final item in controller.selectedItems) {
+      void remove(Origin origin) {
+        final destination = controller.state.isOpen ? input : trigger;
+        destination.focus();
+        controller.remove(item.id, origin: origin);
+      }
+
+      final button = HTMLButtonElement()
+        ..type = 'button'
+        ..textContent = '${item.label}  ×'
+        ..setAttribute('aria-label', 'Remove ${item.label}');
+      button.onClick.listen(
+        (event) =>
+            remove(event.detail == 0 ? Origin.accessibility : Origin.pointer),
+      );
+      button.onKeyDown.listen((event) {
+        if (event.key == 'Delete' || event.key == 'Backspace') {
+          event.preventDefault();
+          remove(Origin.keyboard);
+        }
+      });
+      tags.append(button);
+    }
+  }
+
+  void _renderOptions(PickerState state) {
+    element('$id-empty').toggleAttribute('hidden', state.visible.isNotEmpty);
+    for (final item in controller.items) {
+      final row = element('$id-option-${item.id}');
+      row.toggleAttribute('hidden', !state.visible.contains(item));
+      row.classList.toggle('active', state.active == item.id);
+      row.setAttribute('aria-selected', '${state.selected.contains(item.id)}');
+    }
+
+    if (state.active == null) {
+      input.removeAttribute('aria-activedescendant');
+    } else {
+      final row = element('$id-option-${state.active}');
+      input.setAttribute('aria-activedescendant', row.id);
+      row.scrollIntoView(ScrollIntoViewOptions(block: 'nearest'));
+    }
+  }
+}

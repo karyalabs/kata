@@ -2,6 +2,7 @@ import 'package:flutter/services.dart';
 import 'package:flutter/widgets.dart';
 import 'package:kata/kata.dart';
 import 'package:kata_flutter/kata_flutter.dart';
+import 'package:kata_lab/commands.dart';
 import 'package:kata_lab/identity.dart';
 import 'package:kata_lab/lab_button.dart';
 import 'package:kata_lab/picker_view.dart';
@@ -25,11 +26,7 @@ class CommandPalette extends StatefulWidget {
 
 class _CommandPaletteState extends State<CommandPalette> {
   final _portal = OverlayPortalController();
-  final _picker = PickerController(const [
-    Choice('theme', 'Toggle theme'),
-    Choice('export', 'Export events', enabled: false),
-    Choice('clear', 'Clear recent events'),
-  ], mode: PickerMode.command);
+  final _picker = PickerController(labCommands, mode: PickerMode.command);
 
   @override
   void initState() {

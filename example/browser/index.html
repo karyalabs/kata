@@ -3,15 +3,15 @@
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
-  <title>Kata · Selection lab</title>
-  <meta name="description" content="Try keyboard and pointer selection in Dart. Queue an agent request and see why Kata accepts or rejects it.">
+  <title>Kata · Interaction lab</title>
+  <meta name="description" content="Explore selection, search, commands and tags. Follow focus and inspect each interaction in Dart.">
   <link rel="canonical" href="https://karyalabs.dev/kata/app/">
 
   <meta property="og:type" content="website">
   <meta property="og:site_name" content="Karya Labs">
   <meta property="og:url" content="https://karyalabs.dev/kata/app/">
-  <meta property="og:title" content="Kata · Selection lab">
-  <meta property="og:description" content="Try keyboard and pointer selection in Dart. Queue an agent request and see why Kata accepts or rejects it.">
+  <meta property="og:title" content="Kata · Interaction lab">
+  <meta property="og:description" content="Explore selection, search, commands and tags. Follow focus and inspect each interaction in Dart.">
   <meta property="og:image" content="https://karyalabs.dev/kata/app/social.png?v=620f567f">
   <meta property="og:image:type" content="image/png">
   <meta property="og:image:width" content="1280">
@@ -19,8 +19,8 @@
   <meta property="og:image:alt" content="Kata by Karya Labs. Composable interaction primitives for Dart.">
 
   <meta name="twitter:card" content="summary_large_image">
-  <meta name="twitter:title" content="Kata · Selection lab">
-  <meta name="twitter:description" content="Try keyboard and pointer selection in Dart. Queue an agent request and see why Kata accepts or rejects it.">
+  <meta name="twitter:title" content="Kata · Interaction lab">
+  <meta name="twitter:description" content="Explore selection, search, commands and tags. Follow focus and inspect each interaction in Dart.">
   <meta name="twitter:image" content="https://karyalabs.dev/kata/app/social.png?v=620f567f">
   <meta name="twitter:image:alt" content="Kata by Karya Labs. Composable interaction primitives for Dart.">
 
@@ -30,70 +30,107 @@
 <body>
   <header>
     <a href="/kata/" aria-label="Kata project"><!-- LOGO --></a>
-    <a href="/">Karya Labs</a>
+    <a href="flutter/">Open Flutter lab ↗</a>
     <button id="theme" aria-label="Switch theme" type="button"></button>
   </header>
   <main>
-    <h1>Selection lab</h1>
-    <p class="intro">Select projects yourself or queue an agent request. Both use the same controller.</p>
+    <h1>Interaction lab</h1>
+    <p class="intro">Try the controls. Follow focus, inspect state and copy the Dart behind each example.</p>
     <p id="startup" role="status">
-      Starting the lab… If it doesn't open, <a href="./">retry</a> or
-      <a href="flutter/">open the Flutter version</a>.
+      Starting the lab… <a href="./">Retry</a> or <a href="flutter/">open Flutter</a>.
       <noscript>This demo needs JavaScript.</noscript>
     </p>
     <div id="lab" hidden>
       <nav aria-label="Examples">
-        <a href="#projects">Multi-select list</a>
-        <a href="#picker-trigger">Searchable picker</a>
+        <a href="#list">Multi-select</a>
+        <a href="#picker">Searchable picker</a>
+        <a href="#commands">Command palette</a>
+        <a href="#tags">Project tags</a>
       </nav>
-      <div class="panels">
-        <section>
-          <div class="heading">
-            <h2 id="title">Projects</h2>
+      <div class="examples">
+        <section aria-labelledby="title">
+          <div class="between">
+            <h2 id="title"><a href="#list">Multi-select</a></h2>
             <span id="count"></span>
           </div>
-          <div id="projects" role="listbox" aria-multiselectable="true"
-               aria-labelledby="title" aria-describedby="help" tabindex="0"></div>
-          <p id="help">Move with ↑ and ↓. Press Space to toggle a row or hold Shift and use the arrows to select a range.</p>
-        </section>
-        <section class="inspector">
-          <div class="heading">
-            <h2>Inspector</h2>
-            <span id="revision"></span>
+          <p id="help">Move with ↑ and ↓. Space toggles a row. Hold Shift to extend the range.</p>
+          <div id="list" class="demo">
+            <div id="projects" data-focus="list" role="listbox" aria-multiselectable="true"
+                 aria-labelledby="title" aria-describedby="help" tabindex="0"></div>
           </div>
-          <dl>
-            <div><dt>Selected</dt><dd id="selected"></dd></div>
+          <dl class="readout">
+            <div><dt>Focus</dt><dd id="list-focus">—</dd></div>
             <div><dt>Active</dt><dd id="active"></dd></div>
             <div><dt>Anchor</dt><dd id="anchor"></dd></div>
+            <div><dt>Selected</dt><dd id="selected"></dd></div>
           </dl>
-          <h3>Agent simulator</h3>
+          <div class="between">
+            <h3>Agent simulator</h3>
+            <span id="revision"></span>
+          </div>
           <p id="status" role="status"></p>
           <button id="request" type="button"></button>
+          <h3>Recent events</h3>
+          <div id="history"></div>
+          <!-- SOURCE list -->
+        </section>
+
+        <section aria-labelledby="picker-title">
+          <h2 id="picker-title"><a href="#picker">Searchable picker</a></h2>
+          <p id="picker-help">Type to filter. Enter selects a project. Escape cancels.</p>
+          <div id="picker" class="demo">
+            <button id="picker-trigger" class="trigger" data-focus="trigger" type="button"
+                    aria-haspopup="listbox">Choose a project</button>
+            <div id="picker-popup" hidden>
+              <!-- RESULTS picker -->
+            </div>
+          </div>
+          <!-- INSPECT picker -->
+          <!-- SOURCE picker -->
+        </section>
+
+        <section aria-labelledby="commands-title">
+          <h2 id="commands-title"><a href="#commands">Command palette</a></h2>
+          <p id="commands-help">Run an action once. Tab stays inside the dialog until you close it.</p>
+          <div id="commands" class="demo">
+            <button id="commands-trigger" class="trigger" data-focus="trigger" type="button"
+                    aria-haspopup="dialog">Open commands</button>
+            <dialog id="commands-popup" aria-labelledby="dialog-title">
+              <div class="dialog-body">
+                <div class="between">
+                  <h3 id="dialog-title">Run a command</h3>
+                  <button id="commands-close" type="button" data-focus="close">Close</button>
+                </div>
+                <!-- RESULTS commands -->
+              </div>
+            </dialog>
+          </div>
+          <p class="result" id="commands-result" role="status"></p>
+          <!-- INSPECT commands -->
+          <!-- SOURCE commands -->
+        </section>
+
+        <section aria-labelledby="tags-title">
+          <h2 id="tags-title"><a href="#tags">Project tags</a></h2>
+          <p id="tags-help">Enter toggles a project. Shift+Tab to a tag and press Delete to remove it.</p>
+          <div id="tags" class="demo">
+            <button id="tags-trigger" class="trigger" data-focus="trigger" type="button"
+                    aria-haspopup="listbox">Edit tags</button>
+            <div id="tags-chips"></div>
+            <div id="tags-popup" hidden>
+              <!-- RESULTS tags -->
+            </div>
+          </div>
+          <!-- INSPECT tags -->
+          <!-- SOURCE tags -->
         </section>
       </div>
-      <h3>Recent events</h3>
-      <div id="history"></div>
-      <section id="picker" aria-labelledby="picker-title">
-        <h2 id="picker-title">Searchable picker</h2>
-        <p id="picker-help">Type to filter. Use ↑ and ↓ to move, Enter to select or Escape to cancel.</p>
-        <button id="picker-trigger" type="button" aria-haspopup="listbox">
-          Choose a project
-        </button>
-        <div id="picker-popup" hidden>
-          <input id="picker-search" type="text" role="combobox" autocomplete="off"
-                 aria-labelledby="picker-title" aria-describedby="picker-help"
-                 aria-controls="picker-options" aria-expanded="true" aria-autocomplete="list"
-                 placeholder="Search projects">
-          <div id="picker-options" role="listbox" tabindex="-1" aria-labelledby="picker-title"></div>
-          <p id="picker-empty" role="status" hidden>No matching projects</p>
-        </div>
-        <p id="picker-event"></p>
-      </section>
     </div>
   </main>
   <footer>
-    <a href="flutter/">Open Flutter version ↗</a>
-    <a href="https://github.com/karyalabs/kata">View source ↗</a>
+    <a href="/kata/">About Kata</a>
+    <a href="https://github.com/karyalabs/kata#quick-start">Get started ↗</a>
+    <a href="/">Karya Labs</a>
   </footer>
   <script>/* LAB_JS */</script>
 </body>

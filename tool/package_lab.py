@@ -4,7 +4,9 @@ import base64
 import gzip
 import hashlib
 import shutil
+from html import escape
 from pathlib import Path
+from string import Template
 
 source = Path("example/browser")
 site = Path("build/site")
@@ -17,6 +19,31 @@ if "</script" in script.lower():
 # Use the page's current text color for the monochrome mark.
 logo = Path("docs/brand/unit-logo-ink.svg").read_text().replace(' color="#171717"', "")
 page = (source / "index.html").read_text()
+
+# These examples are also compiled and executed by the lab tests.
+details = Template((source / "details.html").read_text())
+results = Template((source / "results.html").read_text())
+inspector = Template((source / "inspector.html").read_text())
+for name, host in [
+    ("list", "main"),
+    ("picker", "project_picker"),
+    ("commands", "command_palette"),
+    ("tags", "tag_picker"),
+]:
+    snippet = (source / "snippets" / f"{name}.dart").read_text()
+    panel = details.substitute(id=name, code=escape(snippet), file=host)
+    page = page.replace(f"<!-- SOURCE {name} -->", panel)
+    if name == "list":
+        continue
+
+    fields = results.substitute(
+        id=name,
+        multiple="true" if name == "tags" else "false",
+        placeholder="Search commands" if name == "commands" else "Search projects",
+    )
+    page = page.replace(f"<!-- RESULTS {name} -->", fields)
+    page = page.replace(f"<!-- INSPECT {name} -->", inspector.substitute(id=name))
+
 page = page.replace("<!-- LOGO -->", logo)
 page = page.replace("/* LAB_CSS */", (source / "lab.css").read_text())
 page = page.replace("/* LAB_JS */", script)
