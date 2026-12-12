@@ -93,8 +93,10 @@ and [#6](https://github.com/karyalabs/kata/issues/6).
 - Enter commits the cursor. Pointer and semantic activation name a visible ID.
   Single selection replaces and closes. Multiple selection toggles and stays
   open. Command activation emits one ID and closes. The host runs the command.
-- Escape dismisses and returns focus to the opener. Outside taps and Tab
-  dismiss without taking focus away from the destination. Closing clears
+- Escape dismisses and returns focus to the opener. The picker occupies one
+  Tab stop. The editor replaces the trigger while open. Tab and Shift+Tab
+  dismiss and continue to the next or previous control in host order.
+  Outside taps preserve the tapped destination. Closing clears
   query and cursor. Reopening derives a new cursor from the retained choices.
 
 ## Why one controller?

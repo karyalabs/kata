@@ -239,6 +239,9 @@ class _KataPickerState extends State<KataPicker> {
       },
       child: Focus(
         focusNode: _trigger,
+        // The editor replaces the trigger in traversal while open. Escape
+        // and commit can still request focus on the trigger directly.
+        skipTraversal: _picker.state.isOpen,
         onFocusChange: (_) => setState(() {}),
         child: Semantics(
           button: true,
