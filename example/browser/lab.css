@@ -108,7 +108,7 @@ dl div, #history div {
 }
 
 #projects { outline: none; }
-[role=option] {
+[role=option]:not([hidden]) {
   display: flex;
   align-items: center;
   gap: 14px;
@@ -149,6 +149,24 @@ dl div, #history div {
 #request:hover { opacity: .85; }
 #history { font-size: 14px; color: var(--muted); line-height: 2; }
 #history div { color: var(--ink); line-height: 1.4; }
+
+nav { display: flex; gap: 20px; margin: -10px 0 20px; }
+#picker { margin-top: 32px; border: 1px solid var(--line); }
+#picker-help { margin: 10px 0 18px; }
+#picker-trigger, #picker-search {
+  width: 100%;
+  padding: 14px 16px;
+  border: 1px solid var(--line);
+  background: var(--paper);
+  color: inherit;
+  font: inherit;
+  text-align: left;
+}
+#picker-trigger::after { content: 'Search'; float: right; color: var(--muted); }
+#picker-options { max-height: 216px; overflow: auto; }
+#picker-options [role=option] { min-height: 48px; font-size: 16px; }
+#picker-options .active { outline: 2px solid var(--action); outline-offset: -2px; }
+#picker-event:not(:empty), #picker-empty { margin-top: 14px; }
 
 @media (max-width: 779px) {
   .panels { grid-template-columns: minmax(0, 1fr); }
