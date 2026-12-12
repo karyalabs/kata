@@ -39,6 +39,7 @@ class KataPicker extends StatefulWidget {
     required this.label,
     required this.inputBuilder,
     required this.itemBuilder,
+    this.dismissOnExit = true,
   });
 
   final PickerController controller;
@@ -47,6 +48,10 @@ class KataPicker extends StatefulWidget {
   final String label;
   final PickerInputBuilder inputBuilder;
   final ChoiceBuilder itemBuilder;
+
+  /// Dismiss on Tab and outside taps for inline pickers. Set this to false
+  /// when a surrounding dialog owns traversal and barrier dismissal.
+  final bool dismissOnExit;
 
   @override
   State<KataPicker> createState() => _KataPickerState();
@@ -196,7 +201,9 @@ class _KataPickerState extends State<KataPicker> {
 
     final key = event.logicalKey;
     if (key == LogicalKeyboardKey.tab) {
-      _leave(Origin.keyboard);
+      if (widget.dismissOnExit) {
+        _leave(Origin.keyboard);
+      }
       return KeyEventResult.ignored;
     }
     if (keyboard.isShiftPressed) {
@@ -318,10 +325,17 @@ class _KataPickerState extends State<KataPicker> {
       options: open ? _buildOptions() : null,
     );
 
+    // Keep the editor at the trigger's position even though Flutter attaches
+    // its focus node after the controls that follow this picker.
+    final child = FocusTraversalGroup(child: widget.builder(context, parts));
+    if (!widget.dismissOnExit) {
+      return child;
+    }
+
     return TextFieldTapRegion(
       child: TapRegion(
         onTapOutside: open ? (_) => _leave(Origin.pointer) : null,
-        child: widget.builder(context, parts),
+        child: child,
       ),
     );
   }

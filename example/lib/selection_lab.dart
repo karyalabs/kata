@@ -30,6 +30,9 @@ final class SelectionLab {
 
   Iterable<Transition> get history => _history;
 
+  /// Clear the visible event log without resetting selection or permissions.
+  void clearHistory() => _history.clear();
+
   String get requestLabel {
     final queued = _pending;
     if (queued == null) {

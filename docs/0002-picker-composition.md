@@ -76,10 +76,12 @@ to one single-line `EditableText`. The cursor stays in that field while the
 active row changes. Give options a height limit and render an empty state
 when no choices match. Row builders get the choice, active and selected flags.
 
-The current experiment mounts all parts in one layout and eagerly builds
-visible rows. Separate overlay placement, a modal command palette and removable
-chips remain open design tests. See [#5](https://github.com/karyalabs/kata/issues/5)
-and [#6](https://github.com/karyalabs/kata/issues/6).
+The [command palette](../example/lib/command_palette.dart) keeps the
+trigger in place and puts the editor and results in an `OverlayPortal`.
+Set `dismissOnExit: false` only when a host supplies its own dismissal and
+focus policy. The dialog owns a closed focus scope, a close button and a
+modal barrier. It dispatches local actions from `event.command` alone.
+An unavailable command never emits an invocation.
 
 ## What one gesture means
 
@@ -93,7 +95,7 @@ and [#6](https://github.com/karyalabs/kata/issues/6).
 - Enter commits the cursor. Pointer and semantic activation name a visible ID.
   Single selection replaces and closes. Multiple selection toggles and stays
   open. Command activation emits one ID and closes. The host runs the command.
-- Escape dismisses and returns focus to the opener. The picker occupies one
+- Escape dismisses and returns focus to the opener. The inline picker occupies one
   Tab stop. The editor replaces the trigger while open. Tab and Shift+Tab
   dismiss and continue to the next or previous control in host order.
   Outside taps preserve the tapped destination. Closing clears

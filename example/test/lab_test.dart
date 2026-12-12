@@ -4,6 +4,22 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:kata_lab/main.dart';
 
 void main() {
+  testWidgets('Tab from an open dropdown reaches the following palette', (
+    tester,
+  ) async {
+    await tester.pumpWidget(const Lab());
+    await tester.pumpAndSettle();
+    await tester.ensureVisible(find.text('Choose a project'));
+    await tester.tap(find.text('Choose a project'));
+    await tester.pumpAndSettle();
+
+    await tester.sendKeyEvent(LogicalKeyboardKey.tab);
+    await tester.pumpAndSettle();
+    expect(find.byType(EditableText), findsNothing);
+    final opener = tester.element(find.text('Open commands'));
+    expect(Focus.of(opener).hasPrimaryFocus, isTrue);
+  });
+
   testWidgets(
     'Tab follows the list, agent button and picker in reading order',
     (tester) async {
