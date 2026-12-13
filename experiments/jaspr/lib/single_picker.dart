@@ -133,7 +133,9 @@ class _SinglePickerState extends State<SinglePicker> {
 
   void _onKey(web.Event event) {
     final key = event as web.KeyboardEvent;
+    // At composition boundaries only the legacy IME key code may be set.
     if (key.isComposing ||
+        key.keyCode == 229 ||
         key.ctrlKey ||
         key.altKey ||
         key.metaKey ||
