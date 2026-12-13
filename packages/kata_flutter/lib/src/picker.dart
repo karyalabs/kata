@@ -270,7 +270,7 @@ class _KataPickerState extends State<KataPicker> {
   Widget _buildTrigger() {
     return CallbackShortcuts(
       bindings: {
-        for (final key in [LogicalKeyboardKey.enter, LogicalKeyboardKey.space])
+        for (final key in _activationKeys)
           SingleActivator(key, includeRepeats: false): () =>
               _toggle(Origin.keyboard),
       },
@@ -459,8 +459,7 @@ class _RemovalButtonState extends State<_RemovalButton> {
     return CallbackShortcuts(
       bindings: {
         for (final key in const [
-          LogicalKeyboardKey.enter,
-          LogicalKeyboardKey.space,
+          ..._activationKeys,
           LogicalKeyboardKey.delete,
           LogicalKeyboardKey.backspace,
         ])

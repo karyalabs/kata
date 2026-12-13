@@ -6,6 +6,45 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:kata_flutter/kata_flutter.dart';
 
 void main() {
+  testWidgets('modified activation keys reach surrounding shortcuts', (
+    tester,
+  ) async {
+    final actions = <String>[];
+    await tester.pumpWidget(
+      Directionality(
+        textDirection: TextDirection.ltr,
+        child: CallbackShortcuts(
+          bindings: {
+            const SingleActivator(
+              LogicalKeyboardKey.enter,
+              control: true,
+            ): () =>
+                actions.add('submit'),
+            const SingleActivator(LogicalKeyboardKey.space, shift: true): () =>
+                actions.add('extend'),
+          },
+          child: KataFocusTarget(
+            label: 'Open',
+            onActivate: () => actions.add('open'),
+            builder: (_, {required focused}) => const Text('Open'),
+          ),
+        ),
+      ),
+    );
+    await tester.tap(find.text('Open'));
+    await tester.pumpAndSettle();
+    actions.clear();
+
+    await tester.sendKeyDownEvent(LogicalKeyboardKey.controlLeft);
+    await tester.sendKeyEvent(LogicalKeyboardKey.enter);
+    await tester.sendKeyUpEvent(LogicalKeyboardKey.controlLeft);
+    await tester.sendKeyDownEvent(LogicalKeyboardKey.shiftLeft);
+    await tester.sendKeyEvent(LogicalKeyboardKey.space);
+    await tester.sendKeyUpEvent(LogicalKeyboardKey.shiftLeft);
+    await tester.sendKeyEvent(LogicalKeyboardKey.numpadEnter);
+    expect(actions, ['submit', 'extend', 'open']);
+  });
+
   testWidgets('pointer, Select and semantic tap share one action', (
     tester,
   ) async {

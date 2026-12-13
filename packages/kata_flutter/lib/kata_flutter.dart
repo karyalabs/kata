@@ -318,12 +318,7 @@ class _KataListState extends State<KataList> {
               }
             },
         if (active != null) ...{
-          for (final key in const [
-            LogicalKeyboardKey.space,
-            LogicalKeyboardKey.enter,
-            LogicalKeyboardKey.numpadEnter,
-            LogicalKeyboardKey.select,
-          ])
+          for (final key in _activationKeys)
             SingleActivator(key, includeRepeats: false): activateCurrent,
           if (!opensItem)
             const SingleActivator(

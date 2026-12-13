@@ -115,6 +115,32 @@ void main() {
     expectFilteredEditor(tester);
   });
 
+  for (final key in [
+    LogicalKeyboardKey.numpadEnter,
+    LogicalKeyboardKey.select,
+  ]) {
+    testWidgets('${key.keyLabel} opens the picker and activates a tag once', (
+      tester,
+    ) async {
+      await filterOutSelectedTag(tester);
+      await focusTag(tester);
+      await tester.sendKeyEvent(key);
+      await tester.pumpAndSettle();
+      expectFilteredEditor(tester);
+
+      await tester.sendKeyEvent(LogicalKeyboardKey.escape);
+      await tester.pumpAndSettle();
+      await tester.sendKeyDownEvent(key);
+      await tester.sendKeyRepeatEvent(key);
+      await tester.sendKeyUpEvent(key);
+      await tester.pumpAndSettle();
+      expect(
+        tester.widget<EditableText>(editor).focusNode.hasPrimaryFocus,
+        isTrue,
+      );
+    });
+  }
+
   testWidgets('semantic removal preserves other tags after dismissal', (
     tester,
   ) async {
