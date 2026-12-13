@@ -64,6 +64,29 @@ to select a range. The list takes one Tab stop and skips archived projects.
 The lab follows your system theme. You can switch themes in the header
 without losing your selection.
 
+### Use Kata in another Flutter app
+
+Clone this repository beside your app as `kata`. Merge these entries into
+your app's `pubspec.yaml`. The override makes `kata_flutter` resolve its
+unpublished core dependency from the same checkout.
+
+```yaml
+dependencies:
+  kata:
+    path: ../kata/packages/kata
+  kata_flutter:
+    path: ../kata/packages/kata_flutter
+dependency_overrides:
+  kata:
+    path: ../kata/packages/kata
+```
+
+Run `flutter pub get` in your app. Copy the standalone
+[project switcher](example/lib/project_switcher.dart) into `lib/project_switcher.dart`
+and run `flutter run -t lib/project_switcher.dart`. It uses Flutter widgets
+without Material or Cupertino. See the [public API trial](docs/public-api-trial.md)
+for the keyboard, semantics and disposal checks.
+
 ### Try TV navigation
 
 Open [Kata TV](https://karyalabs.dev/kata/app/flutter/#/tv) and use the arrows
