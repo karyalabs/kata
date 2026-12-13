@@ -85,7 +85,7 @@ test('the active descendant follows committed composition text', async (t) => {
     page,
     page.locator('#picker-trigger'),
     page.locator('#picker-search'),
-    'picker-option-',
+    { initial: 'picker-option-0', match: 'picker-option-1' },
   );
 });
 
@@ -103,7 +103,7 @@ test('composing a disabled command cannot run the previous command', async (t) =
     selectionStart: 6,
     selectionEnd: 6,
   });
-  assert.equal(await active(), 'commands-option-theme');
+  assert.equal(await active(), 'commands-option-0');
   await session.send('Input.insertText', { text: 'export' });
   assert.equal(await active(), null);
 

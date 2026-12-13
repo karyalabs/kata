@@ -28,8 +28,9 @@ controller handles keyboard, pointer, accessibility and scoped agent actions.
 Your interface decides how to draw each state.
 
 **Flutter is the first framework integration.** The browser lab uses native
-HTML controls as a reference implementation. A [Jaspr experiment](https://github.com/karyalabs/kata/issues/18)
-is planned after the Flutter picker trials.
+HTML controls as a reference implementation. The [Jaspr trial](experiments/jaspr/README.md)
+runs the same Dart picker controller in two server-rendered fields and
+checks focus through hydration and keyboard navigation afterwards.
 
 Both packages are experimental and unpublished. Their APIs will change.
 
