@@ -1,17 +1,17 @@
 part of '../kata.dart';
 
-/// A row of choices in a two-dimensional catalog.
+/// A named group of choices.
 ///
-/// Shelf IDs are unique across the catalog. Choice IDs are local to a shelf.
-/// Reuse unchanged shelves across updates to retain their lookup tables.
-final class KataShelf {
-  KataShelf({
+/// Group IDs are unique across the collection. Choice IDs are local to a group.
+/// Reuse unchanged groups across updates to retain their lookup tables.
+final class ChoiceGroup {
+  ChoiceGroup({
     required this.id,
     required this.label,
     required Iterable<Choice> items,
   }) : items = List.unmodifiable(_indexChoices(items).values) {
     if (id.trim().isEmpty) {
-      throw ArgumentError.value(id, 'id', 'Expected a nonempty shelf ID');
+      throw ArgumentError.value(id, 'id', 'Expected a nonempty group ID');
     }
   }
 
@@ -19,7 +19,7 @@ final class KataShelf {
   final String label;
   final List<Choice> items;
 
-  // Navigation tables are only needed for shelves the user enters.
+  // Navigation tables are only needed for groups the user enters.
   late final bool _available = items.any((item) => item.enabled);
   late final _order = KataFocusOrder([
     for (final item in items)
@@ -29,43 +29,43 @@ final class KataShelf {
     for (final (index, item) in items.indexed) item.id: index,
   };
 
-  /// Physical list index, including disabled choices.
+  /// List index, including disabled choices.
   int? indexOf(String itemId) => _positions[itemId];
 }
 
 /// A destination independent of scroll offsets and mounted widgets.
-typedef ShelfLocation = ({String shelfId, String itemId});
+typedef GroupedLocation = ({String groupId, String itemId});
 
-/// One logical cursor with a remembered choice per visited shelf.
+/// One logical cursor with a remembered choice per visited group.
 ///
 /// Movement is synchronous. A renderer can read [active] after a burst of
 /// inputs even when no frame was drawn between them. The owner calls [dispose].
-final class ShelfCursor {
-  ShelfCursor(Iterable<KataShelf> shelves) {
-    _replace(shelves);
+final class GroupedCursor {
+  GroupedCursor(Iterable<ChoiceGroup> groups) {
+    _replace(groups);
   }
 
-  List<KataShelf> _shelves = const [];
+  List<ChoiceGroup> _groups = const [];
   Map<String, int> _positions = const {};
   KataFocusOrder<String> _order = KataFocusOrder(const []);
   final _remembered = <String, String>{};
-  ShelfLocation? _active;
+  GroupedLocation? _active;
   final _changes = StreamController<void>.broadcast(sync: true);
 
-  List<KataShelf> get shelves => _shelves;
-  ShelfLocation? get active => _active;
+  List<ChoiceGroup> get groups => _groups;
+  GroupedLocation? get active => _active;
 
-  /// Read-only observers receive one notification per move or catalog update.
+  /// Read-only observers receive one notification per move or collection update.
   Stream<void> get changes => _changes.stream;
 
-  /// Physical list index, including empty and disabled shelves.
-  int? indexOf(String shelfId) => _positions[shelfId];
+  /// List index, including empty and disabled groups.
+  int? indexOf(String groupId) => _positions[groupId];
 
-  KataShelf _shelf(String id) => _shelves[_positions[id]!];
+  ChoiceGroup _group(String id) => _groups[_positions[id]!];
 
   void _checkWritable() {
     if (_changes.isClosed || _notifying) {
-      throw StateError('Shelf cursor is disposed or notifying observers');
+      throw StateError('Group cursor is disposed or notifying observers');
     }
   }
 
@@ -81,35 +81,35 @@ final class ShelfCursor {
   }
 
   /// Keep stable IDs, then prefer the next survivor in the previous order.
-  /// Removing a shelf also forgets its horizontal position.
-  void replaceShelves(Iterable<KataShelf> shelves) {
+  /// Removing a group clears its remembered choice.
+  void replaceGroups(Iterable<ChoiceGroup> groups) {
     _checkWritable();
-    _replace(shelves);
+    _replace(groups);
     _notify();
   }
 
-  void _replace(Iterable<KataShelf> shelves) {
-    final next = List<KataShelf>.unmodifiable(shelves);
+  void _replace(Iterable<ChoiceGroup> groups) {
+    final next = List<ChoiceGroup>.unmodifiable(groups);
     final positions = <String, int>{};
-    for (final (index, shelf) in next.indexed) {
-      if (positions.containsKey(shelf.id)) {
-        throw ArgumentError.value(shelf.id, 'shelves', 'Duplicate shelf ID');
+    for (final (index, group) in next.indexed) {
+      if (positions.containsKey(group.id)) {
+        throw ArgumentError.value(group.id, 'groups', 'Duplicate group ID');
       }
-      positions[shelf.id] = index;
+      positions[group.id] = index;
     }
 
     final order = KataFocusOrder([
-      for (final shelf in next)
-        if (shelf._available) shelf.id,
+      for (final group in next)
+        if (group._available) group.id,
     ]);
-    final destination = order.restore(_active?.shelfId, previous: _order);
+    final destination = order.restore(_active?.groupId, previous: _order);
     for (final id in _remembered.keys.toList()) {
       final index = positions[id];
       if (index == null || !next[index]._available) {
         _remembered.remove(id);
         continue;
       }
-      final previous = _shelf(id);
+      final previous = _group(id);
       if (!identical(previous, next[index])) {
         _remembered[id] = next[index]._order.restore(
           _remembered[id],
@@ -118,22 +118,22 @@ final class ShelfCursor {
       }
     }
 
-    _shelves = next;
+    _groups = next;
     _positions = positions;
     _order = order;
     _active = destination == null ? null : _entry(destination);
   }
 
-  ShelfLocation _entry(String id) {
-    final item = _remembered[id] ??= _shelf(id)._order.stops.first;
-    return (shelfId: id, itemId: item);
+  GroupedLocation _entry(String id) {
+    final item = _remembered[id] ??= _group(id)._order.stops.first;
+    return (groupId: id, itemId: item);
   }
 
-  /// Positive steps move down, skipping shelves without eligible items.
-  void moveShelf(int delta) {
+  /// Positive steps advance in group order, skipping groups without eligible items.
+  void moveGroup(int delta) {
     _checkWritable();
-    final id = _order.move(_active?.shelfId, delta);
-    if (id != null && id != _active?.shelfId) {
+    final id = _order.move(_active?.groupId, delta);
+    if (id != null && id != _active?.groupId) {
       _active = _entry(id);
       _notify();
     }
@@ -146,33 +146,33 @@ final class ShelfCursor {
     if (current == null) {
       return;
     }
-    final shelf = _shelf(current.shelfId);
-    final item = shelf._order.move(current.itemId, delta)!;
-    _commit((shelfId: shelf.id, itemId: item));
+    final group = _group(current.groupId);
+    final item = group._order.move(current.itemId, delta)!;
+    _commit((groupId: group.id, itemId: item));
   }
 
   /// Highlight a specific eligible choice. Unknown or disabled IDs are ignored.
-  Outcome highlight(ShelfLocation location) {
+  Outcome highlight(GroupedLocation location) {
     _checkWritable();
-    if (!_positions.containsKey(location.shelfId)) {
+    if (!_positions.containsKey(location.groupId)) {
       return Outcome.unknown;
     }
-    final shelf = _shelf(location.shelfId);
-    final index = shelf.indexOf(location.itemId);
+    final group = _group(location.groupId);
+    final index = group.indexOf(location.itemId);
     if (index == null) {
       return Outcome.unknown;
     }
-    if (!shelf.items[index].enabled) {
+    if (!group.items[index].enabled) {
       return Outcome.disabled;
     }
     return _commit(location);
   }
 
-  Outcome _commit(ShelfLocation location) {
+  Outcome _commit(GroupedLocation location) {
     if (location == _active) {
       return Outcome.unchanged;
     }
-    _remembered[location.shelfId] = location.itemId;
+    _remembered[location.groupId] = location.itemId;
     _active = location;
     _notify();
     return Outcome.changed;

@@ -1,8 +1,8 @@
 import 'dart:async';
 
 part 'src/focus_order.dart';
+part 'src/grouped_cursor.dart';
 part 'src/picker.dart';
-part 'src/shelf_cursor.dart';
 part 'src/spatial_focus.dart';
 
 /// A stable identity and its display label. Labels may repeat.
