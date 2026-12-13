@@ -501,6 +501,28 @@ void main() {
     expect(picker.state.isOpen, isTrue);
   });
 
+  testWidgets('a boundary arrow reveals the scrolled-away first option', (
+    tester,
+  ) async {
+    final picker = projects();
+    await openPicker(tester, picker);
+    final revision = picker.state.revision;
+    await tester.drag(
+      find.byType(SingleChildScrollView),
+      const Offset(0, -300),
+    );
+    await tester.pumpAndSettle();
+    expect(find.text('Atlas').hitTestable(), findsNothing);
+
+    await tester.sendKeyEvent(LogicalKeyboardKey.arrowUp);
+    await tester.pumpAndSettle();
+
+    expect(find.text('Atlas').hitTestable(), findsOneWidget);
+    expect(picker.state.revision, revision);
+    expect(picker.state.active, 'atlas');
+    expect(tester.testTextInput.hasAnyClients, isTrue);
+  });
+
   testWidgets('keyboard navigation reveals a clipped option', (tester) async {
     final picker = projects();
     await openPicker(tester, picker);

@@ -307,8 +307,14 @@ class _KataPickerState extends State<KataPicker> with _Inspected<KataPicker> {
         origin: Origin.keyboard,
       );
       // A pointer may have scrolled the active boundary row out of view.
-      if (widget.itemExtent != null && result == Outcome.unchanged) {
-        setState(() => _viewportRevision++);
+      if (result == Outcome.unchanged && _picker.state.active != null) {
+        if (widget.itemExtent == null) {
+          _revealActive(focusInput: false);
+          // An unchanged cursor does not otherwise schedule a frame.
+          WidgetsBinding.instance.ensureVisualUpdate();
+        } else {
+          setState(() => _viewportRevision++);
+        }
       }
     } else if (key == LogicalKeyboardKey.escape) {
       _picker.dismiss(origin: Origin.keyboard);

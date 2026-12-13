@@ -135,6 +135,33 @@ test('disabled results reject clicks and commits, arrows skip them', async (t) =
   assert.equal(await editor.inputValue(), '');
 });
 
+test('arrows reveal the active option even at a scroll boundary', async (t) => {
+  const page = await load(t);
+  await page.addStyleTag({
+    content: '#source-options { height: 68px; overflow: auto; }',
+  });
+  await page.locator('#source-trigger').click();
+  const editor = page.locator('#source-editor');
+  const options = page.locator('#source-options');
+  const visible = () => options.evaluate((list) => {
+    const row = list.querySelector('.active').getBoundingClientRect();
+    const bounds = list.getBoundingClientRect();
+    return row.top >= bounds.top && row.bottom <= bounds.bottom;
+  });
+
+  await page.keyboard.press('ArrowDown');
+  assert.equal(await editor.getAttribute('aria-activedescendant'), 'source-option-2');
+  assert.ok(await visible());
+
+  await options.evaluate((list) => { list.scrollTop = 0; });
+  assert.equal(await visible(), false);
+  await page.keyboard.press('ArrowDown');
+  assert.ok(await visible());
+  assert.ok(await editor.evaluate((node) => node === document.activeElement));
+  await page.keyboard.press('Enter');
+  assert.equal(await page.locator('#source-trigger').textContent(), 'Orbit');
+});
+
 test('remounting discards the previous selection and editor', async (t) => {
   const page = await load(t);
   await page.locator('#source-trigger').click();
