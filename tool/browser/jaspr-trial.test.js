@@ -2,7 +2,7 @@ import assert from 'node:assert/strict';
 import { readFile } from 'node:fs/promises';
 import { fileURLToPath } from 'node:url';
 import { after, before, test } from 'node:test';
-import { chromium } from 'playwright-core';
+import { launchKeyboardBrowser } from './keyboard-browser.js';
 import { checkComposition } from './composition.js';
 
 const build = new URL('../../experiments/jaspr/build/', import.meta.url);
@@ -14,8 +14,9 @@ const scenarios = JSON.parse(await readFile(fixture, 'utf8'));
 const origin = 'https://trial.invalid/';
 
 let browser;
+let visitsLinks;
 before(async () => {
-  browser = await chromium.launch({ channel: 'chrome', chromiumSandbox: true });
+  ({ browser, visitsLinks } = await launchKeyboardBrowser());
 });
 after(async () => browser?.close());
 
@@ -88,7 +89,13 @@ for (const field of fields) {
           assert.equal(await trigger.textContent(), selection);
         }
         assert.equal(await editor.isVisible(), open, key);
-        assert.equal(await page.locator(':focus').getAttribute('id'), stops[focus], key);
+        if (!visitsLinks && stops[focus] === 'before') {
+          // The help link is the only earlier stop. Skipping it must leave
+          // the page, rather than merely blurring the editor inside it.
+          assert.equal(await page.evaluate(() => document.hasFocus()), false);
+        } else {
+          assert.equal(await page.locator(':focus').getAttribute('id'), stops[focus], key);
+        }
       }
     });
   }
@@ -143,6 +150,9 @@ test('remounting discards the previous selection and editor', async (t) => {
 });
 
 test('the Jaspr editor filters once composition finishes', async (t) => {
+  if (browser.browserType().name() !== 'chromium') {
+    return t.skip('Composition input uses the Chrome DevTools Protocol');
+  }
   const page = await load(t);
   await checkComposition(
     page,

@@ -52,7 +52,19 @@ in Flutter, the native browser lab and each field in this trial. [Chrome checks]
 also hold back JavaScript to check focus on each original server button,
 verify independent selections, and switch editors at a narrow viewport.
 Chrome's input protocol exercises composition. Platform IMEs, screen reader
-speech, other browsers and server-side persistence remain untested here.
+speech and server-side persistence remain untested here.
+
+After the initial build, repeat the keyboard checks in the Playwright engines
+installed for the [browser lab](../../docs/0002-picker-composition.md).
+
+```sh
+KATA_BROWSER=firefox node --test tool/browser/jaspr-trial.test.js
+KATA_BROWSER=webkit node --test tool/browser/jaspr-trial.test.js
+```
+
+These runs skip the Chromium-only composition case. When WebKit skips links,
+Shift+Tab from Source must leave the document. From Destination it must land
+on Source. The runner probes link behavior on an unrelated page.
 
 On Dart 3.14.3 with Jaspr 0.23.5, the initial HTML took 1,279 bytes and the
 standalone optimized JavaScript took 142,194 bytes (44,773 bytes gzip).

@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import { readFile } from 'node:fs/promises';
 import { after, before, test } from 'node:test';
-import { chromium, firefox, webkit } from 'playwright-core';
+import { launchKeyboardBrowser } from './keyboard-browser.js';
 
 const lab = new URL('../../build/site/kata/app/index.html', import.meta.url);
 const fixture = new URL(
@@ -11,44 +11,10 @@ const fixture = new URL(
 const scenarios = JSON.parse(await readFile(fixture, 'utf8'));
 const hosts = { dropdown: 'picker', palette: 'commands', tags: 'tags' };
 
-// WebKit can skip links during Tab traversal. Probe an unrelated page once
-// so a regression in the lab cannot change the expected destination.
-async function tabVisitsLinks(browser) {
-  const page = await browser.newPage();
-  try {
-    await page.setContent(
-      '<button>Start</button><a href="#end">Link</a><button>End</button>',
-    );
-    await page.getByText('Start').focus();
-    await page.keyboard.press('Tab');
-    const destination = await page.evaluate(
-      () => document.activeElement.textContent,
-    );
-    assert.ok(['Link', 'End'].includes(destination), 'Unexpected Tab destination');
-    return destination === 'Link';
-  } finally {
-    await page.close();
-  }
-}
-
 let browser;
-let visitsLinks = true;
+let visitsLinks;
 before(async () => {
-  const engine = process.env.KATA_BROWSER ?? 'chrome';
-  switch (engine) {
-    case 'chrome':
-      browser = await chromium.launch({ channel: 'chrome', chromiumSandbox: true });
-      break;
-    case 'firefox':
-      browser = await firefox.launch();
-      break;
-    case 'webkit':
-      browser = await webkit.launch();
-      visitsLinks = await tabVisitsLinks(browser);
-      break;
-    default:
-      throw new Error(`Unsupported KATA_BROWSER: ${engine}`);
-  }
+  ({ browser, visitsLinks } = await launchKeyboardBrowser());
 });
 after(async () => browser?.close());
 
