@@ -1,3 +1,5 @@
+import 'dart:math' show min;
+
 import 'package:material_ui/material_ui.dart';
 
 typedef InspectionEntry = ({
@@ -9,12 +11,26 @@ typedef InspectionEntry = ({
 
 String _choice(int? id) => id == null ? 'None' : '#$id';
 
-String _choices(List<int> items) {
+// Older services send every ID. A summary supplies just the displayed
+// prefix and the full count, so both formats can render the same text.
+String _choices(List<int> items, {int? total}) {
+  const limit = 5;
+  final count = total ?? items.length;
+  if (total != null && items.length != min(total, limit)) {
+    throw const FormatException('Invalid choice count');
+  }
   if (items.isEmpty) {
     return 'None';
   }
-  final prefix = items.take(5).map(_choice).join(', ');
-  return items.length <= 5 ? prefix : '$prefix +${items.length - 5}';
+  final prefix = items.take(limit).map(_choice).join(', ');
+  return count <= limit ? prefix : '$prefix +${count - limit}';
+}
+
+String _actionLabel(Map<String, dynamic> action) {
+  final name = action['name'] as String;
+  final targets = List<int>.from(action['targets'] as List);
+  final label = _choices(targets, total: action['targetCount'] as int?);
+  return targets.isEmpty ? name : '$name  $label';
 }
 
 /// Decode the whole frame before showing it. An incomplete reply is handled
@@ -35,16 +51,17 @@ class Snapshot {
         _ => 'Unknown',
       },
       active = _choice(data['active'] as int?),
-      selected = _choices(List<int>.from(data['selected'] as List)),
-      visible = (data['visible'] as List).length,
+      selected = _choices(
+        List<int>.from(data['selected'] as List),
+        total: data['selectedCount'] as int?,
+      ),
+      visible =
+          data['visibleCount'] as int? ?? (data['visible'] as List).length,
       open = data['open'] as bool?,
       actions = [
         for (final action
             in (data['actions'] as List).cast<Map<String, dynamic>>())
-          (
-            name: action['name'] as String,
-            targets: List<int>.from(action['targets'] as List),
-          ),
+          _actionLabel(action),
       ],
       history = [
         for (final event
@@ -67,7 +84,7 @@ class Snapshot {
   final String selected;
   final int visible;
   final bool? open;
-  final List<({String name, List<int> targets})> actions;
+  final List<String> actions;
   final List<InspectionEntry> history;
 }
 
@@ -142,14 +159,7 @@ class SnapshotView extends StatelessWidget {
         Wrap(
           spacing: 16,
           runSpacing: 6,
-          children: [
-            for (final action in snapshot.actions)
-              Text(
-                action.targets.isEmpty
-                    ? action.name
-                    : '${action.name}  ${_choices(action.targets)}',
-              ),
-          ],
+          children: [for (final action in snapshot.actions) Text(action)],
         ),
         const SizedBox(height: 24),
         Text('Recent activity', style: title),

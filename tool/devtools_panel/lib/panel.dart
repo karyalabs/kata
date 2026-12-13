@@ -97,7 +97,11 @@ class _InspectionPanelState extends State<InspectionPanel> {
       final id = pin ?? focused ?? previous ?? targets.firstOrNull;
       Snapshot? snapshot;
       if (session != null && id != null) {
-        final result = await _request({'session': '$session', 'target': '$id'});
+        final result = await _request({
+          'session': '$session',
+          'target': '$id',
+          if (list['supportsSummary'] == true) 'summary': 'true',
+        });
         if (!mounted) {
           return;
         }

@@ -43,6 +43,55 @@ void main() {
     return {..._header, 'snapshot': inspector.read(id)?.toJson()};
   }
 
+  testWidgets('summary reads preserve totals and fall back on older services', (
+    tester,
+  ) async {
+    final id = inspector.watchSelection(list);
+    final reads = <Map<String, String>>[];
+    var supportsSummary = true;
+    await _show(tester, (params) async {
+      final result = await request(params);
+      if (params.isEmpty) {
+        return {...result, if (supportsSummary) 'supportsSummary': true};
+      }
+      reads.add(params);
+      if (!supportsSummary) {
+        return result;
+      }
+      final snapshot = inspector.read(id)!.toJson()..remove('visible');
+      return {
+        ..._header,
+        'snapshot': {
+          ...snapshot,
+          'visibleCount': 10000,
+          'selectedCount': 12,
+          'selected': [2, 3, 4, 5, 6],
+          'actions': [
+            {
+              'name': 'select',
+              'targets': [1, 2, 3, 4, 5],
+              'targetCount': 9999,
+            },
+            {'name': 'clear', 'targets': <int>[], 'targetCount': 0},
+          ],
+        },
+      };
+    });
+
+    expect(reads.single, {'session': '7', 'target': '1', 'summary': 'true'});
+    expect(find.textContaining('10000 visible'), findsOneWidget);
+    expect(find.text('#2, #3, #4, #5, #6 +7'), findsOneWidget);
+    expect(find.text('select  #1, #2, #3, #4, #5 +9994'), findsOneWidget);
+    expect(find.text('clear'), findsOneWidget);
+
+    supportsSummary = false;
+    await tester.pump(const Duration(seconds: 2));
+    await tester.pumpAndSettle();
+    expect(reads.last, {'session': '7', 'target': '1'});
+    expect(find.textContaining('2 visible'), findsOneWidget);
+    expect(find.text('select  #1, #2'), findsOneWidget);
+  });
+
   testWidgets(
     'follow focus reads one snapshot and keeps the last target between controls',
     (tester) async {
