@@ -87,6 +87,52 @@ Their structure still reveals counts, relative positions and activity,
 including attempts on choices a scoped port cannot see. Keep them local.
 An agent receives only its own authorized port projection.
 
-This library registers no VM service and collects nothing until a host creates
-a registry and watches a controller. A debug-only DevTools adapter is tracked
-in [#9](https://github.com/karyalabs/kata/issues/9).
+## Debug VM service
+
+The core inspection library never registers a service. To let a local
+DevTools client inspect this isolate, import the optional adapter and
+connect an existing registry once during debug startup.
+
+```dart
+import 'package:kata/inspection.dart';
+import 'package:kata/inspection_service.dart';
+
+void main() {
+  final inspector = InteractionInspector();
+  final disconnect = exposeInspection(inspector);
+
+  // Register controllers as they mount and detach them as they leave.
+  // During host shutdown, disconnect before releasing the registry.
+  disconnect?.call();
+  inspector.dispose();
+}
+```
+
+Only one registry can be attached per isolate. Importing the adapter has
+no effect. Web, profile and release builds return null without registering
+an RPC. Gate creation of the inspector and watches separately if the app
+should collect no local diagnostics in those builds.
+
+### Reading the protocol
+
+Call `ext.kata.inspect` with the VM service's `isolateId`. Each result
+includes `type: KataInspection` and `version: 1`.
+
+- Send no additional parameters to get `session` and a list of numeric
+  `targets`. The list is live. A closed controller disappears when the
+  inspector receives the stream's completion.
+- Send `session` and `target` as positive decimal strings to read a
+  `snapshot` with the same JSON as `InteractionInspector.read`. A missing
+  target or an expired session yields a null snapshot. Refresh the list
+  on reconnection, even if the new target numbers look familiar.
+- Disconnecting clears the registry reference. The RPC stays registered
+  until isolate shutdown and returns a null session and no targets while
+  disconnected. Calling a previous disconnect callback again is harmless.
+
+Keep the VM service private. Any connected client can read all watched
+targets. The adapter accepts no writes and omits host exceptions from
+error details. A session identifies a registration and grants no authority.
+
+Run `dart test test/inspection_service_test.dart` from `packages/kata` to
+exercise the real service on loopback. A visual DevTools panel remains
+tracked in [#9](https://github.com/karyalabs/kata/issues/9).

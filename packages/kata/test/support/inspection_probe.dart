@@ -1,0 +1,116 @@
+import 'dart:convert';
+import 'dart:developer';
+import 'dart:io';
+import 'dart:isolate';
+
+import 'package:kata/inspection.dart';
+import 'package:kata/inspection_service.dart';
+import 'package:kata/kata.dart';
+
+const _method = 'ext.kata.inspect';
+
+Future<void> main() async {
+  final info = await Service.getInfo();
+  final vm = _VmClient(info.serverUri!, Service.getIsolateId(Isolate.current)!);
+  final inspector = InteractionInspector();
+  try {
+    final before = await vm.registered();
+    final disconnect = exposeInspection(inspector);
+    final report = <String, Object?>{
+      'before': before,
+      'after': await vm.registered(),
+      'attached': disconnect != null,
+    };
+    if (disconnect != null) {
+      await _exercise(vm, inspector, disconnect, report);
+    }
+    stdout.writeln(jsonEncode(report));
+  } finally {
+    inspector.dispose();
+    vm.close();
+  }
+}
+
+Future<void> _exercise(
+  _VmClient vm,
+  InteractionInspector inspector,
+  void Function() disconnect,
+  Map<String, Object?> report,
+) async {
+  final picker = PickerController(const [
+    Choice('private-id', 'Private label'),
+  ]);
+  var focused = true;
+  final id = inspector.watchPicker(picker, readFocus: () => focused);
+  picker.open();
+  picker.search('Private');
+
+  final listing = await vm.invoke(_method);
+  report['listing'] = listing['result'];
+  final session = (listing['result'] as Map<String, dynamic>)['session'];
+  final params = {'session': '$session', 'target': '$id'};
+  report['local'] = inspector.read(id)!.toJson();
+  report['read'] = (await vm.invoke(_method, params))['result'];
+  focused = false;
+  report['blurred'] = (await vm.invoke(_method, params))['result'];
+  report['extra'] = (await vm.invoke(_method, {
+    ...params,
+    'action': 'commit',
+  }))['error'];
+
+  final broken = inspector.watchPicker(
+    picker,
+    readFocus: () => throw StateError('Private error'),
+  );
+  report['broken'] = (await vm.invoke(_method, {
+    ...params,
+    'target': '$broken',
+  }))['error'];
+  inspector.detach(broken);
+  picker.dispose();
+  await Future<void>.delayed(Duration.zero);
+  report['disposed'] = (await vm.invoke(_method))['result'];
+
+  disconnect();
+  report['offline'] = (await vm.invoke(_method))['result'];
+  final other = InteractionInspector();
+  final selection = SelectionController(const [Choice('reuse', 'Reused')]);
+  other.watchSelection(selection);
+  final close = exposeInspection(other)!;
+  disconnect();
+  report['stale'] = (await vm.invoke(_method, params))['result'];
+  report['reconnected'] = (await vm.invoke(_method))['result'];
+  close();
+  other.dispose();
+  selection.dispose();
+}
+
+class _VmClient {
+  _VmClient(this.service, this.isolate);
+
+  final Uri service;
+  final String isolate;
+  final client = HttpClient();
+
+  void close() => client.close(force: true);
+
+  Future<Map<String, dynamic>> invoke(
+    String method, [
+    Map<String, String> params = const {},
+  ]) async {
+    final url = service
+        .resolve(method)
+        .replace(queryParameters: {'isolateId': isolate, ...params});
+    final request = await client.getUrl(url);
+    final response = await request.close();
+    final json = await utf8.decoder.bind(response).join();
+    return jsonDecode(json) as Map<String, dynamic>;
+  }
+
+  Future<bool> registered() async {
+    final response = await invoke('getIsolate');
+    final result = response['result'] as Map<String, dynamic>;
+    final methods = result['extensionRPCs'] as List<dynamic>?;
+    return methods?.contains(_method) ?? false;
+  }
+}
