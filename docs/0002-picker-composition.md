@@ -245,6 +245,10 @@ compare `event.before.items` and `event.after.items` by identity to detect
 stale actions. A custom binding should discard callbacks captured for an
 older collection and avoid overwriting an in-progress IME composition.
 
+The native HTML example keeps the editor mounted while rebuilding options.
+Surviving choices keep their DOM IDs so the active descendant still resolves
+after a reorder. A removed choice gets a fresh DOM ID if it returns.
+
 ## Overlapping requests
 
 Use `refreshItems` when two complete snapshots might arrive out of order.
