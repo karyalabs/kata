@@ -51,6 +51,35 @@ void main() {
     },
   );
 
+  test('refresh relabels a focused tag and retires its old removal action', () {
+    final picker = PickerController(
+      projects,
+      mode: PickerMode.multiple,
+      initialSelection: ['atlas'],
+    );
+    addTearDown(picker.dispose);
+    BrowserPicker('field', picker).mount();
+    final chips = element('field-chips');
+    final original = chips.firstElementChild! as HTMLButtonElement;
+    original.focus();
+
+    picker.replaceItems(const [Choice('atlas', 'Atlas East')]);
+    expect(document.activeElement, original);
+    expect(original.getAttribute('aria-label'), 'Remove Atlas East');
+
+    picker.replaceItems(const []);
+    expect(document.activeElement, element('field-trigger'));
+    picker.replaceItems(projects);
+    picker.setSelection(['atlas']);
+    final replacement = chips.firstElementChild! as HTMLButtonElement;
+    replacement.focus();
+    original.click();
+    expect(document.activeElement, replacement);
+    expect(picker.state.selected, {'atlas'});
+    replacement.click();
+    expect(picker.state.selected, isEmpty);
+  });
+
   for (final open in [false, true]) {
     final target = open ? 'field-search' : 'field-trigger';
     test('tag focus survives reorder and returns to $target on removal', () {

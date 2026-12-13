@@ -53,6 +53,93 @@ void main() {
   setUpAll(showTestFrame);
 
   test(
+    'refresh keeps the editor and reconciles filtered rows in order',
+    () async {
+      final picker = _mount('source');
+      picker.open();
+      final editor = element('source-search') as HTMLInputElement;
+      final first = _activeOption('source');
+      picker.search('dep');
+
+      await picker.refreshItems(
+        Future.value(const [
+          Choice('駅 / #2', 'Depot East'),
+          Choice('added #3', 'Depot West'),
+          Choice('north west', 'Depot North', enabled: false),
+          Choice('hidden', 'Airport'),
+        ]),
+      );
+
+      expect(document.activeElement, editor);
+      expect(editor.value, 'dep');
+      final options = element('source-options');
+      expect(options.childElementCount, 4);
+      final active = _activeOption('source');
+      expect(active, options.firstElementChild);
+      expect(active.textContent, 'Depot East');
+      final disabled = options.children.item(2)! as HTMLElement;
+      expect(disabled.id, first.id);
+      expect(disabled.getAttribute('aria-disabled'), 'true');
+      disabled.click();
+      expect(picker.state.selected, isEmpty);
+      expect(options.lastElementChild!.hasAttribute('hidden'), isTrue);
+
+      picker.move(1);
+      final added = _activeOption('source');
+      expect(added.textContent, 'Depot West');
+      added.click();
+      expect(picker.state.selected, {'added #3'});
+    },
+  );
+
+  test(
+    'a detached option cannot commit a reused ID after an empty refresh',
+    () {
+      final picker = _mount('source');
+      picker.open();
+      final original = _activeOption('source');
+
+      picker.replaceItems(const []);
+      expect(element('source-options').childElementCount, 0);
+      expect(
+        element('source-search').hasAttribute('aria-activedescendant'),
+        isFalse,
+      );
+      expect(element('source-empty').hasAttribute('hidden'), isFalse);
+
+      picker.replaceItems(const [Choice('north west', 'Replacement')]);
+      original.click();
+      expect(picker.state.isOpen, isTrue);
+      expect(picker.state.selected, isEmpty);
+      final replacement = _activeOption('source');
+      expect(replacement.id, isNot(original.id));
+      replacement.click();
+      expect(picker.state.selected, {'north west'});
+    },
+  );
+
+  test(
+    'closed refresh updates a saved label and enables a former disabled row',
+    () {
+      final picker = _mount('source');
+      picker.setSelection(['north west']);
+      picker.replaceItems(const [
+        Choice('north west', 'Updated depot'),
+        Choice('north%20west', 'Open'),
+      ]);
+      expect(element('source-trigger').textContent, 'Updated depot');
+
+      picker.open();
+      expect(_activeOption('source').textContent, 'Updated depot');
+      picker.move(1);
+      final enabled = _activeOption('source');
+      expect(enabled.getAttribute('aria-disabled'), 'false');
+      enabled.click();
+      expect(picker.state.selected, {'north%20west'});
+    },
+  );
+
+  test(
     'duplicate labels keep distinct option references through filtering',
     () {
       final picker = _mount('source');

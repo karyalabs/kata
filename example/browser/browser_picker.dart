@@ -10,7 +10,8 @@ final class BrowserPicker {
 
   // Choice IDs may contain whitespace or punctuation. Keep them in Dart and
   // give each row a stable DOM ID within this picker for ARIA references.
-  final _rows = <String, HTMLDivElement>{};
+  var _rows = <String, HTMLDivElement>{};
+  int _nextOption = 0;
 
   late final root = element(id);
   late final trigger = element('$id-trigger');
@@ -26,10 +27,7 @@ final class BrowserPicker {
 
   void mount() {
     controller.events.listen(_render);
-    for (final choice in controller.items) {
-      _mountOption(choice);
-    }
-
+    _mountOptions();
     _renderSelection();
 
     trigger.onClick.listen((event) {
@@ -88,9 +86,23 @@ final class BrowserPicker {
     controller.dismiss();
   }
 
-  void _mountOption(Choice item) {
+  void _mountOptions() {
+    // Keep the editor mounted and preserve ARIA IDs for surviving choices.
+    // A removed ID gets a fresh reference if it returns in a later refresh.
+    final previous = _rows;
+    _rows = {};
+    options.textContent = '';
+    for (final item in controller.items) {
+      final reference = previous[item.id]?.id ?? '$id-option-${_nextOption++}';
+      final row = _buildOption(item, reference);
+      _rows[item.id] = row;
+      options.append(row);
+    }
+  }
+
+  HTMLDivElement _buildOption(Choice item, String reference) {
     final row = HTMLDivElement()
-      ..id = '$id-option-${_rows.length}'
+      ..id = reference
       ..textContent = item.label
       ..setAttribute('role', 'option')
       ..setAttribute('aria-disabled', '${!item.enabled}');
@@ -99,6 +111,10 @@ final class BrowserPicker {
     row.onMouseDown.listen((event) => event.preventDefault());
     if (item.enabled) {
       row.onClick.listen((event) {
+        // A queued click can outlive the row, even when its ID is reused.
+        if (_rows[item.id] != row) {
+          return;
+        }
         controller.commit(
           target: item.id,
           origin: event.detail == 0 ? Origin.accessibility : Origin.pointer,
@@ -108,8 +124,7 @@ final class BrowserPicker {
         }
       });
     }
-    _rows[item.id] = row;
-    options.append(row);
+    return row;
   }
 
   void _onKey(KeyboardEvent event) {
@@ -166,10 +181,19 @@ final class BrowserPicker {
         '${event.origin.name} / ${event.action.name} · ${event.outcome.name} · rev ${state.revision}';
     element('$id-active').textContent = state.active ?? '—';
 
+    final replaced = !identical(event.before.items, state.items);
+    if (replaced) {
+      _mountOptions();
+    }
+    if (state.isOpen &&
+        event.before.query != state.query &&
+        input.value != state.query.text) {
+      input.value = state.query.text;
+    }
     if (event.before.isOpen != state.isOpen) {
       _showPopup(state.isOpen);
     }
-    if (event.before.selected != state.selected) {
+    if (replaced || event.before.selected != state.selected) {
       _renderSelection();
     }
     if (event.command case final command?) {
@@ -250,13 +274,16 @@ final class BrowserPicker {
   }
 
   HTMLButtonElement _tagButton(String itemId) {
+    final button = HTMLButtonElement()..type = 'button';
     void remove(Origin origin) {
+      if (_buttons[itemId] != button) {
+        return;
+      }
       final destination = controller.state.isOpen ? input : trigger;
       destination.focus();
       controller.remove(itemId, origin: origin);
     }
 
-    final button = HTMLButtonElement()..type = 'button';
     button.onClick.listen(
       (event) =>
           remove(event.detail == 0 ? Origin.accessibility : Origin.pointer),
