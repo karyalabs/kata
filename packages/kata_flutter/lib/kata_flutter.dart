@@ -1,10 +1,13 @@
 import 'dart:async';
 
+import 'package:flutter/foundation.dart' show kDebugMode;
 import 'package:flutter/rendering.dart' show RenderOffstage;
 import 'package:flutter/services.dart';
 import 'package:flutter/widgets.dart';
+import 'package:kata/inspection.dart';
 import 'package:kata/kata.dart';
 
+part 'src/debug_inspection.dart';
 part 'src/focus_region.dart';
 part 'src/focus_target.dart';
 part 'src/picker.dart';
@@ -70,7 +73,16 @@ class KataList extends StatefulWidget {
   State<KataList> createState() => _KataListState();
 }
 
-class _KataListState extends State<KataList> {
+class _KataListState extends State<KataList> with _Inspected<KataList> {
+  @override
+  SelectionController controllerOf(KataList widget) => widget.controller;
+
+  @override
+  int watch(InteractionInspector inspector) => inspector.watchSelection(
+    widget.controller,
+    readFocus: () => _focus.hasFocus,
+  );
+
   FocusNode get _focus => widget.focusNode ?? _defaultFocus;
 
   final _defaultFocus = FocusNode(debugLabel: 'KataList');

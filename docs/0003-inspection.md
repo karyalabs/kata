@@ -74,6 +74,23 @@ Keep the reader synchronous and free of side effects. Focus changes do
 not advance the controller revision or append events. Refresh the snapshot
 when the host reports a focus change, even if the revision stayed the same.
 
+## Flutter registration
+
+Wrap the subtree you want to inspect in `KataInspectionScope` from
+`package:kata_flutter/kata_flutter.dart`. Pass the caller-owned
+`InteractionInspector` as `inspector` and the subtree as `child`. Only
+debug builds register views. The nearest scope wins. Each mounted
+`KataList` and `KataPicker` gets a distinct target, even for a shared
+controller. Rebuilding keeps history. Replacing the controller or registry
+starts a new target. Unmounting detaches it without disposing the controller.
+
+A list reads its existing focus node. A picker reads its traversal group,
+including tag buttons and the command palette's overlay. Registration adds
+no focus stops. Scope registration alone stays local. See the
+[lab wrapper](../example/lib/lab_inspection.dart) for the optional VM
+connection and the [panel guide](../tool/devtools_panel/README.md) for
+the native debug launch command.
+
 ## Lifetime and privacy
 
 The registry holds the controller and optional reader until detach, stream

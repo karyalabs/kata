@@ -6,6 +6,7 @@ the application. The generated extension stays out of Git.
 
 The normal repository checks build into `build/inspector`. To install the
 panel for local use, run the commands below from the repository root.
+Set `DEVICE_ID` to a native Flutter device ID from `flutter devices`.
 The install writes to `packages/kata/extension/devtools`. Use a clean checkout
 for package dry runs because pub checks that directory even when its files
 are excluded from the archive.
@@ -14,12 +15,40 @@ are excluded from the archive.
 flutter pub get
 bash tool/build_inspector.sh
 cd example
-dart --enable-vm-service=0 tool/inspect.dart
+flutter run --debug --dart-define=KATA_INSPECT=true -d "$DEVICE_ID"
 ```
 
-Open the terminal's Dart DevTools link. In **Extensions**, enable **kata**,
+Open the terminal's DevTools link. In **Extensions**, enable **kata**,
 then open its tab. On smaller screens, check the overflow menu. If DevTools
 was already connected when you built the panel, reconnect.
+
+## Inspect the Flutter lab
+
+The selection screen registers four live targets. Choose by kind and use
+Refresh after each step if polling is paused.
+
+1. In the focused list, press Space and then Down. The selection target
+   should report selected choice 1 and active choice 2. Press Tab. Focus
+   leaves the list without changing its revision.
+2. Open the searchable picker and type a query with no matches. The single
+   picker still has focus, with no active choice. Its history reports a
+   search without revealing your query.
+3. Open the command palette and Tab to Close. The command target keeps
+   focus across the overlay. Escape returns to the trigger.
+4. Choose a project in the tag picker and press Shift+Tab. The multiple
+   picker still reports focus while you are on its removal button.
+
+The flag only applies to native debug runs. To verify the live connection
+in a headless Flutter test, run the following command from `example`.
+
+```sh
+flutter test --enable-vmservice --dart-define=KATA_INSPECT=true tool/inspect_lab_test.dart
+```
+
+## Try the standalone Dart sample
+
+From `example`, run `dart --enable-vm-service=0 tool/inspect.dart` and
+open the printed DevTools link.
 
 1. Target 1 starts with a selection, a cursor move and a rejected selection.
    Compare the active choice with the selected choice.

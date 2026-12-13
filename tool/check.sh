@@ -11,6 +11,7 @@ dart analyze --fatal-infos
 (cd packages/kata_flutter && flutter test --no-pub)
 (
   cd example
+  flutter test --no-pub --enable-vmservice --dart-define=KATA_INSPECT=true tool/inspect_lab_test.dart
   flutter test --no-pub
   flutter build web \
     --no-pub \
