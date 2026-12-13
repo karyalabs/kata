@@ -13,8 +13,7 @@ import 'package:kata/kata.dart';
 ///
 /// An empty target list represents a component-level operation.
 final class InspectionAction {
-  InspectionAction._(this.name, Iterable<int> targets)
-    : targets = List.unmodifiable(targets);
+  const InspectionAction._(this.name, this.targets);
 
   final String name;
   final List<int> targets;
@@ -61,13 +60,11 @@ final class InspectionSnapshot {
     required this.hasFocus,
     required this.anchor,
     required this.isOpen,
-    required Iterable<int> visible,
-    required Iterable<int> selected,
+    required this.visible,
+    required this.selected,
     required Iterable<InspectionAction> actions,
     required Iterable<InspectionEvent> history,
-  }) : visible = List.unmodifiable(visible),
-       selected = List.unmodifiable(selected),
-       actions = List.unmodifiable(actions),
+  }) : actions = List.unmodifiable(actions),
        history = List.unmodifiable(history);
 
   final int target;
@@ -241,6 +238,8 @@ class _Target {
       return;
     }
     _indexed = items;
+    _rows = null;
+    _selection = null;
     final current = items.map((item) => item.id).toSet();
     _positions.removeWhere((id, _) => !current.contains(id));
     for (final id in current) {
@@ -256,11 +255,27 @@ class _Target {
   late final StreamSubscription<Object> subscription;
   late final InspectionSnapshot Function() snapshot;
 
-  Iterable<int> _numbers(Iterable<Choice> rows) =>
-      rows.map((row) => _positions[row.id]!);
+  // Both controllers share immutable collections across cursor moves. Keep
+  // only the last projection of each, never a snapshot or a focus reading.
+  List<Choice>? _rows;
+  Set<String>? _selection;
+  late List<int> _visible;
+  late List<int> _enabled;
+  late List<int> _selected;
 
-  Iterable<int> _selected(Iterable<String> ids) =>
-      ids.map((key) => _positions[key]!);
+  void _project(List<Choice> rows, Set<String> selection) {
+    if (!identical(rows, _rows)) {
+      _visible = List.unmodifiable(rows.map((row) => _positions[row.id]!));
+      _enabled = List.unmodifiable(
+        rows.where((row) => row.enabled).map((row) => _positions[row.id]!),
+      );
+      _rows = rows;
+    }
+    if (!identical(selection, _selection)) {
+      _selected = List.unmodifiable(selection.map((key) => _positions[key]!));
+      _selection = selection;
+    }
+  }
 
   void record({
     required String action,
@@ -292,7 +307,7 @@ class _Target {
     // A listener registered before the inspector can read the new state
     // while the replacement event is still being delivered.
     index(state.items);
-    final enabled = _numbers(state.items.where((row) => row.enabled)).toList();
+    _project(state.items, state.selected);
     return InspectionSnapshot._(
       target: id,
       kind: 'selection',
@@ -301,8 +316,8 @@ class _Target {
       hasFocus: readFocus?.call(),
       anchor: _positions[state.anchor],
       isOpen: null,
-      visible: _numbers(state.items),
-      selected: _selected(state.selected),
+      visible: _visible,
+      selected: _selected,
       actions: [
         for (final action in SelectionAction.values.where(
           (action) =>
@@ -311,10 +326,10 @@ class _Target {
         ))
           if (action == SelectionAction.clear)
             InspectionAction._(action.name, const [])
-          else if (enabled.isNotEmpty)
+          else if (_enabled.isNotEmpty)
             InspectionAction._(
               action.name,
-              action == SelectionAction.selectAll ? const [] : enabled,
+              action == SelectionAction.selectAll ? const [] : _enabled,
             ),
       ],
       history: _history,
@@ -323,9 +338,7 @@ class _Target {
 
   InspectionSnapshot picker(PickerMode mode, PickerState state) {
     index(state.items);
-    final enabled = _numbers(
-      state.visible.where((row) => row.enabled),
-    ).toList();
+    _project(state.visible, state.selected);
     return InspectionSnapshot._(
       target: id,
       kind: mode.name,
@@ -334,23 +347,20 @@ class _Target {
       hasFocus: readFocus?.call(),
       anchor: null,
       isOpen: state.isOpen,
-      visible: _numbers(state.visible),
-      selected: _selected(state.selected),
+      visible: _visible,
+      selected: _selected,
       actions: [
         if (state.isOpen) ...[
           InspectionAction._(PickerAction.dismiss.name, const []),
           InspectionAction._(PickerAction.search.name, const []),
-          if (enabled.isNotEmpty) ...[
+          if (_enabled.isNotEmpty) ...[
             InspectionAction._(PickerAction.move.name, const []),
-            InspectionAction._(PickerAction.commit.name, enabled),
+            InspectionAction._(PickerAction.commit.name, _enabled),
           ],
         ] else
           InspectionAction._(PickerAction.open.name, const []),
         if (mode == PickerMode.multiple && state.selected.isNotEmpty)
-          InspectionAction._(
-            PickerAction.remove.name,
-            _selected(state.selected),
-          ),
+          InspectionAction._(PickerAction.remove.name, _selected),
       ],
       history: _history,
     );

@@ -154,8 +154,12 @@ includes `type: KataInspection` and `version: 1`.
   `selected` and each action's `targets`, with exact totals in
   `selectedCount` and `targetCount`. Focus, cursor and history are unchanged.
   Omit the parameter to retrieve complete lists or talk to older services.
-  This limits the data sent over the VM connection. The debug isolate
-  still constructs the local snapshot.
+  The debug isolate still builds a snapshot on each read. Each target
+  reuses immutable position lists while the visible rows and selection
+  stay the same. Moving the cursor alone does not rescan the collection.
+  The first read and reads after filtering or replacement can still visit
+  every visible row. A selection change rebuilds the selected positions.
+  Focus and recent events are sampled on every read.
 - Disconnecting clears the registry reference. The RPC stays registered
   until isolate shutdown and returns a null session and no targets while
   disconnected. Calling a previous disconnect callback again is harmless.
