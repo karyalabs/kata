@@ -50,24 +50,31 @@ Future<void> mountScrollableList(
 }
 
 void main() {
-  testWidgets('a blocked arrow reveals the cursor after a touch scroll', (
-    tester,
-  ) async {
-    final controller = make();
-    addTearDown(controller.dispose);
-    await mountScrollableList(tester, controller);
-    await tester.drag(
-      find.byType(SingleChildScrollView),
-      const Offset(0, -120),
-    );
-    await tester.pumpAndSettle();
-    expect(find.text('First').hitTestable(), findsNothing);
+  for (final (key, revision) in [
+    (LogicalKeyboardKey.arrowUp, 0),
+    (LogicalKeyboardKey.space, 1),
+  ]) {
+    testWidgets(
+      '${key.keyLabel} reveals an unmoved cursor after a touch scroll',
+      (tester) async {
+        final controller = make();
+        addTearDown(controller.dispose);
+        await mountScrollableList(tester, controller);
+        await tester.drag(
+          find.byType(SingleChildScrollView),
+          const Offset(0, -120),
+        );
+        await tester.pumpAndSettle();
+        expect(find.text('First').hitTestable(), findsNothing);
 
-    await tester.sendKeyEvent(LogicalKeyboardKey.arrowUp);
-    await tester.pumpAndSettle();
-    expect(find.text('First').hitTestable(), findsOneWidget);
-    expect(controller.state.revision, 0);
-  });
+        await tester.sendKeyEvent(key);
+        await tester.pumpAndSettle();
+        expect(find.text('First').hitTestable(), findsOneWidget);
+        expect(controller.state.active, 'a');
+        expect(controller.state.revision, revision);
+      },
+    );
+  }
 
   testWidgets('a host can focus the list and reuse its node after unmount', (
     tester,
