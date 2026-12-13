@@ -51,6 +51,14 @@ Future<void> _exercise(
   final params = {'session': '$session', 'target': '$id'};
   report['local'] = inspector.read(id)!.toJson();
   report['read'] = (await vm.invoke(_method, params))['result'];
+  report['summary'] = (await vm.invoke(_method, {
+    ...params,
+    'summary': 'true',
+  }))['result'];
+  report['invalidSummary'] = (await vm.invoke(_method, {
+    ...params,
+    'summary': 'unexpected',
+  }))['error'];
   focused = false;
   report['unfocused'] = (await vm.invoke(_method))['result'];
   report['blurred'] = (await vm.invoke(_method, params))['result'];
@@ -74,6 +82,7 @@ Future<void> _exercise(
   await Future<void>.delayed(Duration.zero);
   report['disposed'] = (await vm.invoke(_method))['result'];
 
+  report['large'] = await _measureList(vm, inspector, '$session');
   disconnect();
   report['offline'] = (await vm.invoke(_method))['result'];
   final other = InteractionInspector();
@@ -82,10 +91,40 @@ Future<void> _exercise(
   final close = exposeInspection(other)!;
   disconnect();
   report['stale'] = (await vm.invoke(_method, params))['result'];
+  report['staleSummary'] = (await vm.invoke(_method, {
+    ...params,
+    'summary': 'true',
+  }))['result'];
   report['reconnected'] = (await vm.invoke(_method))['result'];
   close();
   other.dispose();
   selection.dispose();
+}
+
+Future<Map<String, Object?>> _measureList(
+  _VmClient vm,
+  InteractionInspector inspector,
+  String session,
+) async {
+  final list = SelectionController([
+    for (var i = 0; i < 10000; i++)
+      Choice('private-$i', 'Private label', enabled: i.isEven),
+  ]);
+  final id = inspector.watchSelection(list);
+  try {
+    list.move(4999, extend: true);
+    final params = {'session': session, 'target': '$id'};
+    final full = await vm.invoke(_method, params);
+    final compact = await vm.invoke(_method, {...params, 'summary': 'true'});
+    return {
+      'fullBytes': utf8.encode(jsonEncode(full['result'])).length,
+      'summaryBytes': utf8.encode(jsonEncode(compact['result'])).length,
+      'result': compact['result'],
+    };
+  } finally {
+    inspector.detach(id);
+    list.dispose();
+  }
 }
 
 class _VmClient {

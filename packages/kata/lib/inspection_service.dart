@@ -56,19 +56,22 @@ Future<ServiceExtensionResponse> _inspect(
       'session': inspector == null ? null : _session,
       'targets': inspector?.targets ?? const <int>[],
       'focusedTarget': inspector?.focusedTarget,
+      'supportsSummary': true,
     });
   }
 
   final session = int.tryParse(args['session'] ?? '');
   final target = int.tryParse(args['target'] ?? '');
-  if (args.length != 2 ||
+  final summary = args.remove('summary');
+  if ((summary != null && summary != 'true') ||
+      args.length != 2 ||
       session == null ||
       session < 1 ||
       target == null ||
       target < 1) {
     return ServiceExtensionResponse.error(
       ServiceExtensionResponse.invalidParams,
-      'Expected a positive session and target',
+      'Expected positive session and target, optionally summary=true',
     );
   }
 
@@ -78,7 +81,13 @@ Future<ServiceExtensionResponse> _inspect(
     return _result({'snapshot': null});
   }
   try {
-    return _result({'snapshot': inspector.read(target)?.toJson()});
+    final snapshot = inspector.read(target);
+    if (snapshot == null) {
+      return _result({'snapshot': null});
+    }
+    return _result({
+      'snapshot': summary == null ? snapshot.toJson() : _summary(snapshot),
+    });
   } catch (_) {
     // Focus readers belong to the host. Their errors can contain private data.
     return ServiceExtensionResponse.error(
@@ -86,6 +95,26 @@ Future<ServiceExtensionResponse> _inspect(
       'Could not read the inspection target',
     );
   }
+}
+
+// The panel shows at most five ordinals per group. Keep the full projection
+// available to other tools without encoding thousands of IDs on every poll.
+Map<String, Object?> _summary(InspectionSnapshot snapshot) {
+  const limit = 5;
+  final data = snapshot.toJson();
+  data.remove('visible');
+  data['visibleCount'] = snapshot.visible.length;
+  data['selectedCount'] = snapshot.selected.length;
+  data['selected'] = snapshot.selected.take(limit).toList();
+  data['actions'] = [
+    for (final action in snapshot.actions)
+      {
+        'name': action.name,
+        'targetCount': action.targets.length,
+        'targets': action.targets.take(limit).toList(),
+      },
+  ];
+  return data;
 }
 
 ServiceExtensionResponse _result(Map<String, Object?> fields) {

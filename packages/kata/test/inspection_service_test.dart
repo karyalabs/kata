@@ -54,6 +54,7 @@ void main() {
         'session': 1,
         'targets': [1],
         'focusedTarget': 1,
+        'supportsSummary': true,
       };
       expect(report['listing'], listing);
       expect(report['unfocused'], {...listing, 'focusedTarget': null});
@@ -73,6 +74,17 @@ void main() {
         ...snapshot,
         'hasFocus': false,
       });
+
+      final summary = (report['summary'] as _Json)['snapshot'] as _Json;
+      expect(summary['hasFocus'], snapshot['hasFocus']);
+      expect(summary['history'], snapshot['history']);
+      expect(summary['active'], snapshot['active']);
+      expect(summary['selectedCount'], 0);
+      expect(summary['visibleCount'], 1);
+      expect(summary.containsKey('visible'), isFalse);
+      expect((report['invalidSummary'] as _Json)['code'], -32602);
+      expect((report['staleSummary'] as _Json)['snapshot'], isNull);
+      _checkLargeList(report['large'] as _Json);
 
       expect((report['extra'] as _Json)['code'], -32602);
       expect((report['broken'] as _Json)['code'], -32000);
@@ -99,4 +111,25 @@ void main() {
       });
     });
   }
+}
+
+void _checkLargeList(_Json measurement) {
+  final result = measurement['result'] as _Json;
+  final snapshot = result['snapshot'] as _Json;
+  expect(measurement['summaryBytes'], lessThan(2000));
+  expect(measurement['fullBytes'], greaterThan(100000));
+  expect(snapshot.containsKey('visible'), isFalse);
+  expect(snapshot['visibleCount'], 10000);
+  expect(snapshot['active'], 9999);
+  expect(snapshot['anchor'], 1);
+  expect(snapshot['selectedCount'], 5000);
+  expect(snapshot['selected'], [1, 3, 5, 7, 9]);
+
+  final actions = (snapshot['actions'] as List).cast<_Json>();
+  final select = actions.singleWhere((action) => action['name'] == 'select');
+  expect(select['targetCount'], 5000);
+  expect(select['targets'], [1, 3, 5, 7, 9]);
+  final clear = actions.singleWhere((action) => action['name'] == 'clear');
+  expect(clear['targetCount'], 0);
+  expect(clear['targets'], isEmpty);
 }

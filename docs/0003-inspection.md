@@ -148,6 +148,14 @@ includes `type: KataInspection` and `version: 1`.
   `snapshot` with the same JSON as `InteractionInspector.read`. A missing
   target or an expired session yields a null snapshot. Refresh the list
   on reconnection, even if the new target numbers look familiar.
+- When discovery reports `supportsSummary: true`, add `summary=true` to
+  the target request for the DevTools panel. The response replaces
+  `visible` with `visibleCount`. It includes the first five ordinals in
+  `selected` and each action's `targets`, with exact totals in
+  `selectedCount` and `targetCount`. Focus, cursor and history are unchanged.
+  Omit the parameter to retrieve complete lists or talk to older services.
+  This limits the data sent over the VM connection. The debug isolate
+  still constructs the local snapshot.
 - Disconnecting clears the registry reference. The RPC stays registered
   until isolate shutdown and returns a null session and no targets while
   disconnected. Calling a previous disconnect callback again is harmless.
