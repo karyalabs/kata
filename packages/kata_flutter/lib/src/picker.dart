@@ -247,11 +247,18 @@ class _KataPickerState extends State<KataPicker> with _Inspected<KataPicker> {
       return;
     }
     final owner = _picker;
+    final previousFocus = primaryFocus;
     WidgetsBinding.instance.addPostFrameCallback((_) {
       if (!mounted || owner != _picker || !owner.state.isOpen) {
         return;
       }
-      if (focusInput) {
+      // A modal may install a scope while the editor mounts. Yield only
+      // when another control has actually taken focus in the meantime.
+      final currentFocus = primaryFocus;
+      if (focusInput &&
+          (currentFocus == previousFocus ||
+              currentFocus == null ||
+              currentFocus is FocusScopeNode)) {
         _input.requestFocus();
       }
       final row = _rows[owner.state.active]?.currentContext;
