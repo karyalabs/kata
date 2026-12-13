@@ -11,6 +11,9 @@ dart analyze --fatal-infos
 (
   cd example
   flutter test --no-pub
+  if [[ "${GITHUB_ACTIONS:-}" == "true" ]]; then
+    dart test -p chrome browser/form_values_test.dart
+  fi
   flutter build web \
     --no-pub \
     --no-web-resources-cdn \

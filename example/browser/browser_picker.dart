@@ -14,6 +14,8 @@ final class BrowserPicker {
   late final popup = element('$id-popup');
   late final options = element('$id-options');
 
+  final _buttons = <String, HTMLButtonElement>{};
+
   bool get _modal => controller.mode == PickerMode.command;
   bool get _multiple => controller.mode == PickerMode.multiple;
   HTMLDialogElement get _dialog => popup as HTMLDialogElement;
@@ -23,6 +25,8 @@ final class BrowserPicker {
     for (final choice in controller.items) {
       _mountOption(choice);
     }
+
+    _renderSelection();
 
     trigger.onClick.listen((event) {
       controller.open(
@@ -146,15 +150,12 @@ final class BrowserPicker {
     element('$id-event').textContent =
         '${event.origin.name} / ${event.action.name} · ${event.outcome.name} · rev ${state.revision}';
     element('$id-active').textContent = state.active ?? '—';
-    element('$id-selected').textContent = state.selected.isEmpty
-        ? '—'
-        : state.selected.join(', ');
 
     if (event.before.isOpen != state.isOpen) {
       _showPopup(state.isOpen);
     }
-    if (_multiple && event.before.selected != state.selected) {
-      _renderTags();
+    if (event.before.selected != state.selected) {
+      _renderSelection();
     }
     if (event.command case final command?) {
       onCommand!(command);
@@ -167,10 +168,6 @@ final class BrowserPicker {
     } else if (event.before.isOpen) {
       input.value = '';
       input.removeAttribute('aria-activedescendant');
-      if (!_multiple && !_modal) {
-        trigger.textContent =
-            controller.selectedItems.firstOrNull?.label ?? 'Choose a project';
-      }
       if (event.action == PickerAction.commit) {
         trigger.focus();
       }
@@ -195,32 +192,67 @@ final class BrowserPicker {
     }
   }
 
+  void _renderSelection() {
+    final ids = controller.state.selected;
+    element('$id-selected').textContent = ids.isEmpty ? '—' : ids.join(', ');
+    if (_multiple) {
+      _renderTags();
+    } else if (!_modal) {
+      trigger.textContent =
+          controller.selectedItems.firstOrNull?.label ?? 'Choose a project';
+    }
+  }
+
   void _renderTags() {
     final tags = element('$id-chips');
-    tags.textContent = '';
-    for (final item in controller.selectedItems) {
-      void remove(Origin origin) {
+    final selected = controller.state.selected;
+    _buttons.removeWhere((id, button) {
+      if (selected.contains(id)) {
+        return false;
+      }
+      if (button == document.activeElement) {
         final destination = controller.state.isOpen ? input : trigger;
         destination.focus();
-        controller.remove(item.id, origin: origin);
       }
+      button.remove();
+      return true;
+    });
 
-      final button = HTMLButtonElement()
-        ..type = 'button'
-        ..textContent = '${item.label}  ×'
-        ..setAttribute('aria-label', 'Remove ${item.label}');
-      button.onClick.listen(
-        (event) =>
-            remove(event.detail == 0 ? Origin.accessibility : Origin.pointer),
-      );
-      button.onKeyDown.listen((event) {
-        if (event.key == 'Delete' || event.key == 'Backspace') {
-          event.preventDefault();
-          remove(Origin.keyboard);
-        }
-      });
-      tags.append(button);
+    // Moving the focused button, even within this container, can fire blur
+    // during synchronous dispatch. Place its siblings around it instead.
+    final focused = document.activeElement;
+    Node? anchor = focused?.parentNode == tags ? focused : null;
+    for (final item in controller.selectedItems) {
+      final button = _buttons.putIfAbsent(item.id, () => _tagButton(item.id));
+      button.textContent = '${item.label}  ×';
+      button.setAttribute('aria-label', 'Remove ${item.label}');
+      if (button == anchor) {
+        anchor = null;
+      } else {
+        tags.insertBefore(button, anchor);
+      }
     }
+  }
+
+  HTMLButtonElement _tagButton(String itemId) {
+    void remove(Origin origin) {
+      final destination = controller.state.isOpen ? input : trigger;
+      destination.focus();
+      controller.remove(itemId, origin: origin);
+    }
+
+    final button = HTMLButtonElement()..type = 'button';
+    button.onClick.listen(
+      (event) =>
+          remove(event.detail == 0 ? Origin.accessibility : Origin.pointer),
+    );
+    button.onKeyDown.listen((event) {
+      if (event.key == 'Delete' || event.key == 'Backspace') {
+        event.preventDefault();
+        remove(Origin.keyboard);
+      }
+    });
+    return button;
   }
 
   void _renderOptions(PickerState state) {
