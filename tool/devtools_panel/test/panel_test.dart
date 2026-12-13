@@ -43,6 +43,31 @@ void main() {
     return {..._header, 'snapshot': inspector.read(id)?.toJson()};
   }
 
+  testWidgets('grouped positions update when no choices remain', (
+    tester,
+  ) async {
+    final cursor = GroupedCursor([
+      ChoiceGroup(id: 'empty', label: 'Empty', items: const []),
+      ChoiceGroup(id: 'secret', label: 'Private', items: _items),
+    ]);
+    addTearDown(cursor.dispose);
+    inspector.watchGrouped(cursor);
+    await _show(tester, request);
+
+    expect(find.text('Grouped list'), findsOneWidget);
+    expect(find.textContaining('2 groups'), findsOneWidget);
+    expect(find.text('2'), findsOneWidget);
+    expect(find.text('1 of 2'), findsOneWidget);
+    expect(find.text('Selected'), findsNothing);
+    expect(find.text('Recent activity'), findsNothing);
+
+    cursor.replaceGroups([]);
+    await tester.pump(const Duration(seconds: 2));
+    await tester.pumpAndSettle();
+    expect(find.text('No enabled choices.'), findsOneWidget);
+    expect(find.text('None'), findsNWidgets(2));
+  });
+
   testWidgets('the cursor and range anchor can move independently', (
     tester,
   ) async {

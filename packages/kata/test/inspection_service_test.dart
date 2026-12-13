@@ -85,6 +85,14 @@ void main() {
       expect(summary.containsKey('visible'), isFalse);
       expect((report['invalidSummary'] as _Json)['code'], -32602);
       expect((report['staleSummary'] as _Json)['snapshot'], isNull);
+      final grouped = (report['grouped'] as _Json)['snapshot'] as _Json;
+      expect(grouped['kind'], 'grouped');
+      expect(grouped['grouped'], {
+        'groupCount': 1,
+        'group': 1,
+        'item': 1,
+        'itemCount': 1,
+      });
       _checkLargeList(report['large'] as _Json);
 
       expect((report['extra'] as _Json)['code'], -32602);

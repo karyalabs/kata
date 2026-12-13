@@ -1,6 +1,6 @@
 part of '../kata_flutter.dart';
 
-/// Registers descendant [KataList] and [KataPicker] views in debug builds.
+/// Registers [KataList], [KataGroupedList] and [KataPicker] in debug builds.
 ///
 /// The closest scope wins. The caller owns the inspector and decides whether
 /// to expose it through a VM service. This widget adds no keyboard stops.

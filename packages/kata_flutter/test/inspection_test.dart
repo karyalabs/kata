@@ -5,6 +5,54 @@ import 'package:kata/kata.dart';
 import 'package:kata_flutter/kata_flutter.dart';
 
 void main() {
+  testWidgets('grouped views follow focus and detach old cursors', (
+    tester,
+  ) async {
+    final inspector = InteractionInspector();
+    final group = ChoiceGroup(
+      id: 'a',
+      label: 'Group',
+      items: const [Choice('x', 'X')],
+    );
+    final first = GroupedCursor([group]);
+    final second = GroupedCursor([]);
+    addTearDown(inspector.dispose);
+    addTearDown(first.dispose);
+    addTearDown(second.dispose);
+
+    Future<void> mount(GroupedCursor cursor) async {
+      await tester.pumpWidget(
+        KataInspectionScope(
+          inspector: inspector,
+          child: Directionality(
+            textDirection: TextDirection.ltr,
+            child: KataGroupedList(
+              cursor: cursor,
+              autofocus: true,
+              groupExtent: 80,
+              itemExtent: 120,
+              onActivate: (_) {},
+              itemBuilder: (_, group, item, {required active}) =>
+                  Text(item.label),
+            ),
+          ),
+        ),
+      );
+      await tester.pumpAndSettle();
+    }
+
+    await mount(first);
+    final id = inspector.targets.single;
+    expect(inspector.focusedTarget, id);
+    expect(inspector.read(id)!.grouped!.groupCount, 1);
+
+    await mount(second);
+    expect(inspector.read(id), isNull);
+    expect(inspector.read(inspector.targets.single)!.grouped!.groupCount, 0);
+    await tester.pumpWidget(const SizedBox());
+    expect(inspector.targets, isEmpty);
+  });
+
   testWidgets('watches follow the nearest scope and controller lifetime', (
     tester,
   ) async {

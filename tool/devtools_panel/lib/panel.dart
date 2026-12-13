@@ -125,7 +125,7 @@ class _InspectionPanelState extends State<InspectionPanel> {
         null =>
           'No inspector attached. Call exposeInspection in your debug app.',
         _ when targets.isEmpty =>
-          'No live targets. Watch a selection or picker controller.',
+          'No live targets. Watch a list, grouped cursor or picker.',
         _ when snapshot == null => 'Target detached. Refresh the target list.',
         _ => null,
       };
