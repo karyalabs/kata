@@ -1,5 +1,8 @@
 include: package:lints/recommended.yaml
 analyzer:
+  # The standalone Jaspr fixture has its own lockfile and analysis step.
+  exclude:
+    - experiments/jaspr/**
   language:
     strict-casts: true
     strict-inference: true

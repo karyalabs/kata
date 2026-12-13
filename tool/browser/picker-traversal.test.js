@@ -38,8 +38,15 @@ for (const { name, host, steps } of scenarios) {
     // The initial focus is the only programmatic move. Chrome performs Tab
     // traversal, including the implicit focus change when a dialog closes.
     await targets.trigger.focus();
-    for (const { key, focus, open } of steps) {
-      await page.keyboard.press(key);
+    for (const { key, input, focus, open, selection } of steps) {
+      if (key) {
+        await page.keyboard.press(key);
+      } else {
+        await targets.editor.fill(input);
+      }
+      if (selection) {
+        assert.equal(await targets.trigger.textContent(), selection);
+      }
       assert.equal(
         await targets.editor.isVisible(),
         open,

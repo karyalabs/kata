@@ -94,9 +94,18 @@ void _traversalContract() {
 
       final editor = find.byType(EditableText);
       for (final step in steps.cast<Map<String, Object?>>()) {
-        final key = step['key']! as String;
+        final key = step['key'] as String?;
         final open = step['open']! as bool;
-        await _press(tester, key);
+        if (key != null) {
+          await _press(tester, key);
+        } else {
+          await tester.enterText(editor, step['input']! as String);
+          await tester.pumpAndSettle();
+        }
+        if (step['selection'] case final String label) {
+          final picker = tester.widget<KataPicker>(find.byType(KataPicker));
+          expect(picker.controller.selectedItems.single.label, label);
+        }
         expect(
           editor,
           open ? findsOneWidget : findsNothing,

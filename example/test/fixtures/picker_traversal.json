@@ -36,6 +36,17 @@
     ]
   },
   {
+    "name": "Only an enabled filtered project can be committed",
+    "host": "dropdown",
+    "steps": [
+      { "key": "Enter", "focus": "editor", "open": true },
+      { "input": "LUMEN", "focus": "editor", "open": true },
+      { "key": "Enter", "focus": "editor", "open": true },
+      { "input": " orb ", "focus": "editor", "open": true },
+      { "key": "Enter", "focus": "trigger", "open": false, "selection": "Orbit" }
+    ]
+  },
+  {
     "name": "Tab cycles in both directions until Escape on Close",
     "host": "palette",
     "steps": [

@@ -27,6 +27,8 @@ jobs:
         run: |
           npm ci --ignore-scripts
           npm test
+      - name: Verify the Jaspr trial outside the workspace
+        run: bash experiments/jaspr/check.sh
       - uses: actions/upload-artifact@v4
         if: github.event_name == 'push'
         with:
