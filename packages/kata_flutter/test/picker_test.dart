@@ -242,17 +242,45 @@ void main() {
     expect(tester.widget<EditableText>(editor).controller.text, isEmpty);
   });
 
+  for (final extent in [null, 48.0]) {
+    final layout = extent == null ? 'eager' : 'lazy';
+    testWidgets('a held press cannot run a replaced $layout command', (
+      tester,
+    ) async {
+      final picker = projects(mode: PickerMode.command);
+      await tester.pumpWidget(host(picker, itemExtent: extent));
+      picker.open();
+      await tester.pumpAndSettle();
+
+      final press = await tester.startGesture(
+        tester.getCenter(find.text('Atlas')),
+      );
+      picker.replaceItems(const [Choice('atlas', 'Replacement')]);
+      await tester.pumpAndSettle();
+      await press.up();
+      expect(picker.state.isOpen, isTrue);
+
+      await tester.tap(find.text('Replacement'));
+      expect(picker.state.isOpen, isFalse);
+    });
+  }
+
   testWidgets('a stale option cannot invoke a command with a recycled ID', (
     tester,
   ) async {
     final picker = projects(mode: PickerMode.command);
     await openPicker(tester, picker);
     final old = tester.getSemantics(find.bySemanticsLabel('Orbit'));
+    final owner = old.owner!;
     picker.replaceItems(const [Choice('orbit', 'New command')]);
-    old.owner!.performAction(old.id, SemanticsAction.tap);
+
+    owner.performAction(old.id, SemanticsAction.tap);
     await tester.pumpAndSettle();
     expect(picker.state.isOpen, isTrue);
     expect(find.text('New command'), findsOneWidget);
+
+    owner.performAction(old.id, SemanticsAction.tap);
+    expect(picker.state.isOpen, isTrue);
   });
 
   testWidgets(

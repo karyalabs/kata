@@ -51,6 +51,47 @@ void main() {
     );
   }
 
+  testWidgets('a stale removal action leaves the replacement tag focused', (
+    tester,
+  ) async {
+    await filterOutSelectedTag(tester);
+    await focusTag(tester);
+    final old = tester.getSemantics(removeAtlas);
+    final owner = old.owner!;
+    final picker = tester
+        .widget<KataPicker>(find.byType(KataPicker))
+        .controller;
+    picker.replaceItems(const [
+      Choice('atlas', 'Replacement'),
+      Choice('orbit', 'Orbit'),
+    ]);
+    await tester.pumpAndSettle();
+
+    owner.performAction(old.id, SemanticsAction.tap);
+    await tester.pumpAndSettle();
+    expect(picker.state.selected, {'atlas'});
+    expect(
+      Focus.of(tester.element(find.text('Replacement  ×'))).hasPrimaryFocus,
+      isTrue,
+    );
+
+    final current = tester.getSemantics(
+      find.bySemanticsLabel('Remove Replacement'),
+    );
+    expect(
+      current,
+      isSemantics(
+        isButton: true,
+        isFocusable: true,
+        isFocused: true,
+        hasTapAction: true,
+      ),
+    );
+    owner.performAction(current.id, SemanticsAction.tap);
+    await tester.pumpAndSettle();
+    expectFilteredEditor(tester);
+  });
+
   testWidgets('form updates keep a surviving tag focused across reordering', (
     tester,
   ) async {

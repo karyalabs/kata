@@ -401,10 +401,10 @@ class _KataPickerState extends State<KataPicker> with _Inspected<KataPicker> {
       }
     }
 
-    return Semantics(
-      key: widget.itemExtent == null
-          ? _rows.putIfAbsent(item.id, GlobalKey.new)
-          : ValueKey(item.id),
+    // Moving an option preserves its target. Reusing its ID for a new
+    // command must retire the old target before a queued tap arrives.
+    final target = Semantics(
+      key: ValueKey((_picker, item)),
       container: true,
       excludeSemantics: true,
       label: item.label,
@@ -421,6 +421,12 @@ class _KataPickerState extends State<KataPicker> with _Inspected<KataPicker> {
           selected: selected,
         ),
       ),
+    );
+    return KeyedSubtree(
+      key: widget.itemExtent == null
+          ? _rows.putIfAbsent(item.id, GlobalKey.new)
+          : ValueKey(item.id),
+      child: target,
     );
   }
 
@@ -440,6 +446,7 @@ class _KataPickerState extends State<KataPicker> with _Inspected<KataPicker> {
       for (final item in _picker.selectedItems)
         _RemovalButton(
           key: ValueKey(item.id),
+          actionKey: ValueKey((_picker, item)),
           label: tags.removalLabel(item),
           onFocusChange: (focused) {
             if (focused) {
@@ -541,26 +548,22 @@ class _KataPickerState extends State<KataPicker> with _Inspected<KataPicker> {
   }
 }
 
-class _RemovalButton extends StatefulWidget {
+class _RemovalButton extends StatelessWidget {
   const _RemovalButton({
     required super.key,
+    required this.actionKey,
     required this.label,
     required this.onFocusChange,
     required this.onRemove,
     required this.builder,
   });
 
+  // Keep keyboard focus on a surviving tag while retiring its old tap target.
+  final Key actionKey;
   final String label;
   final ValueChanged<bool> onFocusChange;
   final ValueChanged<Origin> onRemove;
   final Widget Function(BuildContext, bool) builder;
-
-  @override
-  State<_RemovalButton> createState() => _RemovalButtonState();
-}
-
-class _RemovalButtonState extends State<_RemovalButton> {
-  bool _focused = false;
 
   @override
   Widget build(BuildContext context) {
@@ -572,24 +575,36 @@ class _RemovalButtonState extends State<_RemovalButton> {
           LogicalKeyboardKey.backspace,
         ])
           SingleActivator(key, includeRepeats: false): () =>
-              widget.onRemove(Origin.keyboard),
+              onRemove(Origin.keyboard),
       },
       child: Focus(
-        onFocusChange: (value) {
-          widget.onFocusChange(value);
-          setState(() => _focused = value);
-        },
-        child: Semantics(
-          button: true,
-          label: widget.label,
-          excludeSemantics: true,
-          onTap: () => widget.onRemove(Origin.accessibility),
-          child: GestureDetector(
-            behavior: HitTestBehavior.opaque,
-            onTap: () => widget.onRemove(Origin.pointer),
-            child: widget.builder(context, _focused),
-          ),
-        ),
+        includeSemantics: false,
+        onFocusChange: onFocusChange,
+        child: Builder(builder: _buildTarget),
+      ),
+    );
+  }
+
+  Widget _buildTarget(BuildContext context) {
+    final node = Focus.of(context);
+    return Semantics(
+      key: actionKey,
+      container: true,
+      button: true,
+      label: label,
+      focusable: node.canRequestFocus,
+      focused: node.hasPrimaryFocus,
+      // Match Flutter Focus while keeping one semantic node for the tag.
+      onFocus:
+          defaultTargetPlatform != TargetPlatform.iOS && node.canRequestFocus
+          ? node.requestFocus
+          : null,
+      excludeSemantics: true,
+      onTap: () => onRemove(Origin.accessibility),
+      child: GestureDetector(
+        behavior: HitTestBehavior.opaque,
+        onTap: () => onRemove(Origin.pointer),
+        child: builder(context, node.hasPrimaryFocus),
       ),
     );
   }
