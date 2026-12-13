@@ -1,0 +1,31 @@
+[
+  {
+    "name": "Held activation keys toggle only once",
+    "steps": [
+      { "key": "Enter", "repeat": true, "active": "atlas", "anchor": "atlas", "selected": ["atlas"], "revision": 1 },
+      { "key": "Space", "repeat": true, "active": "atlas", "anchor": "atlas", "selected": [], "revision": 2 },
+      { "key": "Shift+Enter", "active": "atlas", "anchor": "atlas", "selected": [], "revision": 2 },
+      { "key": "Control+Space", "active": "atlas", "anchor": "atlas", "selected": [], "revision": 2 },
+      { "key": "NumpadEnter", "active": "atlas", "anchor": "atlas", "selected": ["atlas"], "revision": 3 }
+    ]
+  },
+  {
+    "name": "Shift+Space selects from the anchor through the cursor",
+    "steps": [
+      { "key": "Space", "active": "atlas", "anchor": "atlas", "selected": ["atlas"], "revision": 1 },
+      { "key": "ArrowDown", "repeat": true, "active": "mesa", "anchor": "atlas", "selected": ["atlas"], "revision": 3 },
+      { "key": "Shift+Space", "active": "mesa", "anchor": "atlas", "selected": ["atlas", "orbit", "mesa"], "revision": 4 },
+      { "key": "Shift+ArrowUp", "active": "orbit", "anchor": "atlas", "selected": ["atlas", "orbit"], "revision": 5 }
+    ]
+  },
+  {
+    "name": "Range edges use the original cursor and skip archived rows",
+    "steps": [
+      { "key": "ArrowDown", "active": "orbit", "anchor": null, "selected": [], "revision": 1 },
+      { "key": "Shift+End", "active": "nova", "anchor": "orbit", "selected": ["orbit", "mesa", "nova"], "revision": 2 },
+      { "key": "Shift+Home", "active": "atlas", "anchor": "orbit", "selected": ["atlas", "orbit"], "revision": 3 },
+      { "key": "Home", "active": "atlas", "anchor": "orbit", "selected": ["atlas", "orbit"], "revision": 3 },
+      { "key": "End", "active": "nova", "anchor": "orbit", "selected": ["atlas", "orbit"], "revision": 4 }
+    ]
+  }
+]

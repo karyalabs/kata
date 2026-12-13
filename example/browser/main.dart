@@ -173,11 +173,11 @@ final class BrowserLab {
       element(
         controller.state.active!,
       ).scrollIntoView(ScrollIntoViewOptions(block: 'nearest'));
-    } else if (event.key == ' ') {
+    } else if (event.key == ' ' || (event.key == 'Enter' && !event.shiftKey)) {
       event.preventDefault();
       if (!event.repeat) {
         controller.dispatch(
-          SelectionAction.toggle,
+          event.shiftKey ? SelectionAction.extend : SelectionAction.toggle,
           target: controller.state.active,
           origin: Origin.keyboard,
         );
