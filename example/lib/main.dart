@@ -8,6 +8,7 @@ import 'package:kata_lab/lab_button.dart';
 import 'package:kata_lab/project_picker.dart';
 import 'package:kata_lab/selection_lab.dart';
 import 'package:kata_lab/tag_picker.dart';
+import 'package:kata_lab/tv.dart';
 
 void main() {
   LicenseRegistry.addLicense(() async* {
@@ -43,11 +44,17 @@ class _LabState extends State<Lab> {
   Widget build(BuildContext context) => WidgetsApp(
     color: const Color(0xfffafaf9),
     debugShowCheckedModeBanner: false,
-    builder: (_, _) => FocusScope(
+    home: const Workbench(),
+    routes: {'/tv': (_) => const TvCatalog()},
+    pageRouteBuilder: <T>(settings, builder) => PageRouteBuilder<T>(
+      settings: settings,
+      pageBuilder: (context, _, _) => builder(context),
+    ),
+    builder: (_, navigator) => FocusScope(
       node: _scope,
       child: FocusTraversalGroup(
         policy: WidgetOrderTraversalPolicy(),
-        child: Overlay.wrap(child: const Workbench()),
+        child: navigator!,
       ),
     ),
   );
@@ -298,7 +305,15 @@ class _WorkbenchState extends State<Workbench> {
                                 width: 98,
                               ),
                               const Spacer(),
-                              if (box.maxWidth > 340)
+                              LabButton(
+                                colors: colors,
+                                label: 'Open TV lab',
+                                onTap: () =>
+                                    Navigator.of(context).pushNamed('/tv'),
+                                child: const Text('TV lab'),
+                              ),
+                              const SizedBox(width: 12),
+                              if (box.maxWidth > 440)
                                 Text('Karya Labs', style: muted),
                               const SizedBox(width: 14),
                               LabButton(
