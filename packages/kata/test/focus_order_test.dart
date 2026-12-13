@@ -29,6 +29,24 @@ void main() {
     expect(KataFocusOrder(['x']).restore('d', previous: order), 'x');
   });
 
+  test('restore returns the current instance of a surviving stop', () {
+    final first = Uri.parse('/first');
+    final last = Uri.parse('/last');
+    final previous = KataFocusOrder([first, Uri.parse('/middle'), last]);
+    final next = KataFocusOrder([Uri.parse('/last'), Uri.parse('/first')]);
+
+    expect(next.restore(first, previous: previous), same(next.stops.last));
+    expect(
+      next.restore(previous.stops[1], previous: previous),
+      same(next.stops.first),
+    );
+    final shorter = KataFocusOrder([Uri.parse('/first')]);
+    expect(
+      shorter.restore(last, previous: previous),
+      same(shorter.stops.single),
+    );
+  });
+
   test('duplicate IDs fail and caller mutation cannot change a snapshot', () {
     expect(() => KataFocusOrder([1, 1]), throwsArgumentError);
     final source = [1, 2];
