@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import { readFile } from 'node:fs/promises';
 import { after, before, test } from 'node:test';
-import { chromium } from 'playwright-core';
+import { chromium, firefox, webkit } from 'playwright-core';
 
 const lab = new URL('../../build/site/kata/app/index.html', import.meta.url);
 const fixture = new URL(
@@ -11,9 +11,44 @@ const fixture = new URL(
 const scenarios = JSON.parse(await readFile(fixture, 'utf8'));
 const hosts = { dropdown: 'picker', palette: 'commands', tags: 'tags' };
 
+// WebKit can skip links during Tab traversal. Probe an unrelated page once
+// so a regression in the lab cannot change the expected destination.
+async function tabVisitsLinks(browser) {
+  const page = await browser.newPage();
+  try {
+    await page.setContent(
+      '<button>Start</button><a href="#end">Link</a><button>End</button>',
+    );
+    await page.getByText('Start').focus();
+    await page.keyboard.press('Tab');
+    const destination = await page.evaluate(
+      () => document.activeElement.textContent,
+    );
+    assert.ok(['Link', 'End'].includes(destination), 'Unexpected Tab destination');
+    return destination === 'Link';
+  } finally {
+    await page.close();
+  }
+}
+
 let browser;
+let visitsLinks = true;
 before(async () => {
-  browser = await chromium.launch({ channel: 'chrome', chromiumSandbox: true });
+  const engine = process.env.KATA_BROWSER ?? 'chrome';
+  switch (engine) {
+    case 'chrome':
+      browser = await chromium.launch({ channel: 'chrome', chromiumSandbox: true });
+      break;
+    case 'firefox':
+      browser = await firefox.launch();
+      break;
+    case 'webkit':
+      browser = await webkit.launch();
+      visitsLinks = await tabVisitsLinks(browser);
+      break;
+    default:
+      throw new Error(`Unsupported KATA_BROWSER: ${engine}`);
+  }
 });
 after(async () => browser?.close());
 
@@ -27,7 +62,11 @@ for (const { name, host, steps } of scenarios) {
 
     const id = hosts[host];
     const targets = {
-      before: page.locator(`#${id}-title a`),
+      before: visitsLinks
+        ? page.locator(`#${id}-title a`)
+        : page.locator(
+            `section:has(+ section[aria-labelledby="${id}-title"]) summary`,
+          ),
       trigger: page.locator(`#${id}-trigger`),
       editor: page.locator(`#${id}-search`),
       close: page.locator('#commands-close'),
@@ -35,7 +74,7 @@ for (const { name, host, steps } of scenarios) {
       after: page.locator(`section[aria-labelledby="${id}-title"] summary`),
     };
 
-    // The initial focus is the only programmatic move. Chrome performs Tab
+    // The initial focus is the only programmatic move. The engine performs Tab
     // traversal, including the implicit focus change when a dialog closes.
     await targets.trigger.focus();
     for (const { key, input, focus, open, selection } of steps) {
