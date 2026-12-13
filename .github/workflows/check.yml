@@ -19,6 +19,19 @@ jobs:
           channel: stable
           cache: true
       - run: bash tool/check.sh
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+      - name: Check picker traversal in Chrome
+        working-directory: tool/browser
+        run: |
+          npm ci --ignore-scripts
+          npm test
+      - name: Verify browser option references with arbitrary choice IDs
+        working-directory: example
+        run: dart test -p chrome browser/option_ids_test.dart
+      - name: Verify the Jaspr trial outside the workspace
+        run: bash experiments/jaspr/check.sh
       - uses: actions/upload-artifact@v4
         if: github.event_name == 'push'
         with:

@@ -1,0 +1,115 @@
+* {
+  box-sizing: border-box;
+}
+body {
+  margin: 0;
+  background: #f7f7f4;
+  color: #1d2021;
+  font:
+    18px/1.5 system-ui,
+    sans-serif;
+}
+main {
+  max-width: 52rem;
+  margin: 11vh auto;
+  padding: 1.5rem;
+}
+.brand {
+  font-weight: 600;
+  white-space: pre;
+  font-size: 16px;
+}
+h1 {
+  margin: 1.5rem 0 0;
+  font-size: clamp(2rem, 6vw, 3rem);
+  letter-spacing: -0.05em;
+}
+a,
+#after,
+#help {
+  font-size: 16px;
+  color: #505653;
+}
+.fields {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 20rem), 1fr));
+  gap: 1.5rem;
+  margin-top: 2rem;
+}
+.picker {
+  min-height: 19rem;
+}
+.field-label {
+  margin: 0 0 0.5rem;
+  font-weight: 600;
+}
+:focus-visible {
+  outline: 3px solid #0b56c4;
+  outline-offset: 3px;
+}
+button,
+input {
+  color: inherit;
+  font: inherit;
+}
+#after {
+  background: transparent;
+  border: 0;
+  padding: 0.5rem 0;
+  text-decoration: underline;
+}
+.picker button,
+.picker input,
+[role='listbox'] {
+  width: 100%;
+  background: white;
+  border: 1px solid #858982;
+  border-radius: 0.6rem;
+}
+.picker button,
+.picker input,
+[role='option'] {
+  text-align: left;
+  padding: 0.8rem 1rem;
+}
+.picker button::after {
+  content: '↓';
+  float: right;
+}
+[role='listbox'] {
+  margin-top: 0.6rem;
+  padding: 0.25rem;
+}
+button,
+[role='option'] {
+  cursor: pointer;
+}
+[aria-disabled='true'] {
+  color: #666b65;
+  cursor: default;
+}
+.active {
+  background: #d8e9ff;
+  color: #103974;
+  border-radius: 0.4rem;
+}
+[aria-selected='true']::after {
+  content: '✓';
+  float: right;
+}
+
+.controls {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.6rem;
+}
+.controls button {
+  border: 1px solid #b6b9b6;
+  border-radius: 0.5rem;
+  background: white;
+  padding: 0.5rem 0.8rem;
+  font-size: 16px;
+}
+.controls button:hover {
+  background: #edeeeb;
+}

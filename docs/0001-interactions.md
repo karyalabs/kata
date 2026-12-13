@@ -29,6 +29,28 @@ The final command changes membership without moving keyboard focus. A later
 Shift gesture replaces the selection with the inclusive range from the anchor,
 so it can include Orbit again. This is a deliberate policy for the experiment.
 
+## Multi-select keyboard behavior
+
+The Flutter and native browser labs replay the same
+[key sequences](../example/test/fixtures/list_keyboard.json). Focus stays
+on the list. The cursor, range anchor and selected rows are independent.
+
+| Keys | Behavior |
+| --- | --- |
+| Up, Down, Home, End | Move among enabled rows without changing selection. |
+| Space, Enter, keypad Enter | Toggle the active row once per press and set the anchor. |
+| Shift with a movement key | Move and select the inclusive range from the anchor. |
+| Shift+Space | Select the range to the current row without moving it. |
+
+Movement can repeat while held. With no existing anchor, range selection
+starts at the cursor before the gesture. The Flutter activation-only mode
+keeps Shift+Space unbound. It opens items with an unmodified activation key.
+
+Run `flutter test test/list_keyboard_test.dart` in `example`. After building
+the lab and [installing browser dependencies](0002-picker-composition.md),
+run `node --test tool/browser/list-keyboard.test.js` from the repository root.
+Set `KATA_BROWSER` to `firefox` or `webkit` to repeat the browser checks.
+
 ## Contracts under test
 
 - **Identity.** Each controller owns a fixed ordered collection. IDs are

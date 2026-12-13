@@ -8,6 +8,10 @@ final class BrowserPicker {
   final PickerController controller;
   final void Function(String command)? onCommand;
 
+  // Choice IDs may contain whitespace or punctuation. Keep them in Dart and
+  // give each row a stable DOM ID within this picker for ARIA references.
+  final _rows = <String, HTMLDivElement>{};
+
   late final root = element(id);
   late final trigger = element('$id-trigger');
   late final input = element('$id-search') as HTMLInputElement;
@@ -39,8 +43,9 @@ final class BrowserPicker {
       if (event.isA<InputEvent>() && (event as InputEvent).isComposing) {
         return;
       }
-      controller.search(input.value, origin: Origin.keyboard);
+      _syncQuery();
     });
+    input.addEventListener('compositionend', ((Event _) => _syncQuery()).toJS);
 
     if (_modal) {
       element('$id-close').onClick.listen((_) => controller.dismiss());
@@ -61,6 +66,15 @@ final class BrowserPicker {
     }
   }
 
+  // The final input can precede compositionend and still be composing.
+  // Other engines send another input afterwards for the same value.
+  void _syncQuery() {
+    final state = controller.state;
+    if (state.isOpen && input.value != state.query.text) {
+      controller.search(input.value, origin: Origin.keyboard);
+    }
+  }
+
   void _onExit(FocusEvent event) {
     if (!controller.state.isOpen) {
       return;
@@ -76,7 +90,7 @@ final class BrowserPicker {
 
   void _mountOption(Choice item) {
     final row = HTMLDivElement()
-      ..id = '$id-option-${item.id}'
+      ..id = '$id-option-${_rows.length}'
       ..textContent = item.label
       ..setAttribute('role', 'option')
       ..setAttribute('aria-disabled', '${!item.enabled}');
@@ -94,6 +108,7 @@ final class BrowserPicker {
         }
       });
     }
+    _rows[item.id] = row;
     options.append(row);
   }
 
@@ -257,9 +272,10 @@ final class BrowserPicker {
 
   void _renderOptions(PickerState state) {
     element('$id-empty').toggleAttribute('hidden', state.visible.isNotEmpty);
+    final visible = state.visible.toSet();
     for (final item in controller.items) {
-      final row = element('$id-option-${item.id}');
-      row.toggleAttribute('hidden', !state.visible.contains(item));
+      final row = _rows[item.id]!;
+      row.toggleAttribute('hidden', !visible.contains(item));
       row.classList.toggle('active', state.active == item.id);
       row.setAttribute('aria-selected', '${state.selected.contains(item.id)}');
     }
@@ -267,7 +283,7 @@ final class BrowserPicker {
     if (state.active == null) {
       input.removeAttribute('aria-activedescendant');
     } else {
-      final row = element('$id-option-${state.active}');
+      final row = _rows[state.active]!;
       input.setAttribute('aria-activedescendant', row.id);
       row.scrollIntoView(ScrollIntoViewOptions(block: 'nearest'));
     }

@@ -224,6 +224,14 @@ class _KataListState extends State<KataList> with _Inspected<KataList> {
     final rtl = horizontal && Directionality.of(context) == TextDirection.rtl;
     final opensItem = widget.onActivate != null;
 
+    void activateCurrent({bool extend = false}) {
+      // A remote can move and activate before the next build.
+      final current = controller.state.active;
+      if (current != null) {
+        _activate(current, Origin.keyboard, extend: extend);
+      }
+    }
+
     void activateRow(String id, Origin origin) {
       // A pointer or semantic tap can arrive after replacement but before
       // Flutter has rebuilt the old tile, even when the ID was reused.
@@ -304,19 +312,17 @@ class _KataListState extends State<KataList> with _Inspected<KataList> {
                 _revealActive();
               }
             },
-        if (active != null)
-          for (final key in const [
-            LogicalKeyboardKey.space,
-            LogicalKeyboardKey.enter,
-            LogicalKeyboardKey.select,
-          ])
-            SingleActivator(key, includeRepeats: false): () {
-              // A remote can move and activate before the next build.
-              final current = controller.state.active;
-              if (current != null) {
-                _activate(current, Origin.keyboard);
-              }
-            },
+        if (active != null) ...{
+          for (final key in _activationKeys)
+            SingleActivator(key, includeRepeats: false): activateCurrent,
+          if (!opensItem)
+            const SingleActivator(
+              LogicalKeyboardKey.space,
+              shift: true,
+              includeRepeats: false,
+            ): () =>
+                activateCurrent(extend: true),
+        },
       },
       child: ExcludeFocus(
         excluding: active == null,

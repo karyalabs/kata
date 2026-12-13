@@ -161,6 +161,50 @@ fields, options and empty states in all three examples. No shared helper
 executes commands, decides traversal outside the component or stores a
 second copy of the selection.
 
+## Keyboard parity across bindings
+
+The [keyboard fixture](../example/test/fixtures/picker_traversal.json) starts
+each scenario on a closed trigger. After each key the host checks where
+keyboard focus landed and whether the editor is open. The roles `before`
+and `after` identify the adjacent controls in the host's own tab order.
+A tag can receive focus with the editor open or closed.
+
+The Flutter widget tests surround each real example with two focusable
+controls. The [browser runner](../tool/browser/picker-traversal.test.js)
+loads the packaged native lab and uses its heading link and source disclosure
+as neighbors. It sends browser keyboard input so the browser can perform its
+default traversal. Neither suite verifies screen reader speech.
+
+CI runs Flutter and Chrome. To reproduce locally, install Flutter 3.50 or newer,
+Python 3, Node 24 and Google Chrome. From the repository root, run
+
+```sh
+bash tool/check.sh
+npm ci --ignore-scripts --prefix tool/browser
+npm test --prefix tool/browser
+```
+
+The first command runs the Flutter scenarios and builds the lab. The last
+two commands install the test-only driver and replay the same scenarios
+against the built HTML. Run the first command again after changing Dart
+or HTML so the browsers see the current build.
+
+To replay the keyboard tests in Firefox and WebKit, use the matching
+Playwright engines. The accessibility tree checks use Chrome-specific APIs
+and stay in the default suite.
+
+```sh
+cd tool/browser
+node node_modules/playwright-core/cli.js install firefox webkit
+KATA_BROWSER=firefox node --test picker-traversal.test.js
+KATA_BROWSER=webkit node --test picker-traversal.test.js
+```
+
+WebKit can skip links during keyboard traversal. The runner checks this on
+an isolated page before opening the lab. When links are skipped, Shift+Tab
+must land on the preceding example’s source disclosure in one step. Otherwise
+it must reach the heading link. Both paths use the same keys and fixtures.
+
 ## Focus from the surrounding app
 
 Pass a long-lived Flutter `FocusNode` to `KataList.focusNode` or

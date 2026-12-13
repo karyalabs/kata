@@ -86,6 +86,21 @@ void main() {
     expect(built.length, lessThan(30));
   });
 
+  testWidgets('Shift+Space leaves an activation-only list untouched', (
+    tester,
+  ) async {
+    await mount(tester, rail());
+    await tester.sendKeyDownEvent(LogicalKeyboardKey.shiftLeft);
+    await tester.sendKeyEvent(LogicalKeyboardKey.space);
+    await tester.sendKeyUpEvent(LogicalKeyboardKey.shiftLeft);
+
+    expect(opened, isEmpty);
+    expect(controller.state.revision, 0);
+    await tester.sendKeyEvent(LogicalKeyboardKey.numpadEnter);
+    expect(opened, ['0']);
+    expect(controller.state.selected, isEmpty);
+  });
+
   testWidgets('Left advances to the physical left in RTL', (tester) async {
     await mount(tester, rail(), direction: TextDirection.rtl);
     await tester.sendKeyEvent(LogicalKeyboardKey.arrowLeft);

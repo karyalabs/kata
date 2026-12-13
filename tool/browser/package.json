@@ -1,0 +1,11 @@
+{
+  "name": "kata-browser-checks",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "test": "node --test list-keyboard.test.js picker-traversal.test.js accessibility.test.js"
+  },
+  "devDependencies": {
+    "playwright-core": "1.66.0"
+  }
+}

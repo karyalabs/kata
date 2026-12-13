@@ -1,0 +1,86 @@
+[
+  {
+    "name": "Tab leaves the open dropdown in one step",
+    "host": "dropdown",
+    "steps": [
+      { "key": "Enter", "focus": "editor", "open": true },
+      { "key": "Tab", "focus": "after", "open": false }
+    ]
+  },
+  {
+    "name": "Shift+Tab leaves the open dropdown in one step",
+    "host": "dropdown",
+    "steps": [
+      { "key": "Enter", "focus": "editor", "open": true },
+      { "key": "Shift+Tab", "focus": "before", "open": false }
+    ]
+  },
+  {
+    "name": "Escape restores the dropdown trigger in the tab order",
+    "host": "dropdown",
+    "steps": [
+      { "key": "Enter", "focus": "editor", "open": true },
+      { "key": "ArrowDown", "focus": "editor", "open": true },
+      { "key": "Escape", "focus": "trigger", "open": false },
+      { "key": "Tab", "focus": "after", "open": false }
+    ]
+  },
+  {
+    "name": "A selection restores the dropdown trigger before reverse exit",
+    "host": "dropdown",
+    "steps": [
+      { "key": "Enter", "focus": "editor", "open": true },
+      { "key": "ArrowDown", "focus": "editor", "open": true },
+      { "key": "Enter", "focus": "trigger", "open": false },
+      { "key": "Shift+Tab", "focus": "before", "open": false }
+    ]
+  },
+  {
+    "name": "Only an enabled filtered project can be committed",
+    "host": "dropdown",
+    "steps": [
+      { "key": "Enter", "focus": "editor", "open": true },
+      { "input": "LUMEN", "focus": "editor", "open": true },
+      { "key": "Enter", "focus": "editor", "open": true },
+      { "input": " orb ", "focus": "editor", "open": true },
+      { "key": "Enter", "focus": "trigger", "open": false, "selection": "Orbit" }
+    ]
+  },
+  {
+    "name": "Tab cycles in both directions until Escape on Close",
+    "host": "palette",
+    "steps": [
+      { "key": "Enter", "focus": "editor", "open": true },
+      { "key": "Shift+Tab", "focus": "close", "open": true },
+      { "key": "Shift+Tab", "focus": "editor", "open": true },
+      { "key": "Tab", "focus": "close", "open": true },
+      { "key": "Tab", "focus": "editor", "open": true },
+      { "key": "Tab", "focus": "close", "open": true },
+      { "key": "Escape", "focus": "trigger", "open": false },
+      { "key": "Tab", "focus": "after", "open": false }
+    ]
+  },
+  {
+    "name": "Delete returns to the editor before reverse exit",
+    "host": "tags",
+    "steps": [
+      { "key": "Enter", "focus": "editor", "open": true },
+      { "key": "Enter", "focus": "editor", "open": true },
+      { "key": "Shift+Tab", "focus": "tag", "open": true },
+      { "key": "Delete", "focus": "editor", "open": true },
+      { "key": "Shift+Tab", "focus": "before", "open": false }
+    ]
+  },
+  {
+    "name": "Escape from a tag restores the opener and retains the tag",
+    "host": "tags",
+    "steps": [
+      { "key": "Enter", "focus": "editor", "open": true },
+      { "key": "Enter", "focus": "editor", "open": true },
+      { "key": "Shift+Tab", "focus": "tag", "open": true },
+      { "key": "Escape", "focus": "trigger", "open": false },
+      { "key": "Tab", "focus": "tag", "open": false },
+      { "key": "Tab", "focus": "after", "open": false }
+    ]
+  }
+]

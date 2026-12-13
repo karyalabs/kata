@@ -1,0 +1,256 @@
+import 'dart:async';
+
+import 'package:jaspr/dom.dart';
+import 'package:jaspr/jaspr.dart';
+import 'package:kata/kata.dart';
+import 'package:universal_web/web.dart' as web;
+
+/// The host supplies complete phrases so each language controls word order.
+/// The trigger receives the selected label or the prompt when empty.
+typedef PickerLabels = ({
+  String field,
+  String prompt,
+  String Function(String value) trigger,
+  String editor,
+  String placeholder,
+  String listbox,
+  String Function(String label) disabled,
+  String empty,
+});
+
+/// A single-choice view. Its parent owns the controller and its lifetime.
+class SinglePicker extends StatefulComponent {
+  SinglePicker({
+    required this.id,
+    required this.labels,
+    required this.controller,
+  }) : super(key: Key(id)) {
+    if (controller.mode != PickerMode.single) {
+      throw ArgumentError('SinglePicker requires a single-choice controller');
+    }
+  }
+
+  final String id;
+  final PickerLabels labels;
+  final PickerController controller;
+
+  @override
+  State<SinglePicker> createState() => _SinglePickerState();
+}
+
+class _SinglePickerState extends State<SinglePicker> {
+  String _id(String part) => '${component.id}-$part';
+  PickerLabels get _labels => component.labels;
+  PickerController get _picker => component.controller;
+
+  List<Choice>? _indexedItems;
+  late Map<String, String> _optionIds;
+  final _trigger = GlobalNodeKey<web.HTMLButtonElement>();
+  final _editor = GlobalNodeKey<web.HTMLInputElement>();
+  StreamSubscription<PickerTransition>? _subscription;
+  int _focusRequest = 0;
+
+  @override
+  void initState() {
+    super.initState();
+    _attach();
+  }
+
+  @override
+  void didUpdateComponent(SinglePicker oldComponent) {
+    super.didUpdateComponent(oldComponent);
+    if (oldComponent.controller != _picker) {
+      _focusRequest++;
+      _subscription?.cancel();
+      _attach();
+    }
+  }
+
+  void _attach() {
+    if (!kIsWeb) {
+      return;
+    }
+    _subscription = _picker.events.listen(_onTransition);
+    if (_picker.state.isOpen) {
+      _syncEditor();
+    }
+  }
+
+  @override
+  void dispose() {
+    _subscription?.cancel();
+    super.dispose();
+  }
+
+  void _onTransition(PickerTransition event) {
+    if (event.outcome != Outcome.changed) {
+      return;
+    }
+    setState(() {});
+    if (event.after.isOpen && event.before.query != event.after.query) {
+      _syncEditor();
+    }
+    if (event.before.isOpen == event.after.isOpen) {
+      return;
+    }
+
+    // Only another open, close or controller swap supersedes this request.
+    // A search in the opening turn still needs the new editor to receive focus.
+    final request = ++_focusRequest;
+    if (!event.after.isOpen && event.origin == Origin.app) {
+      return;
+    }
+    context.binding.addPostFrameCallback(() {
+      if (!mounted || request != _focusRequest) {
+        return;
+      }
+      if (event.after.isOpen) {
+        _editor.currentNode?.focus();
+      } else {
+        _trigger.currentNode?.focus();
+      }
+    });
+  }
+
+  void _syncEditor() {
+    final editor = _editor.currentNode;
+    final query = _picker.state.query.text;
+    if (editor != null && editor.value != query) {
+      editor.value = query;
+    }
+  }
+
+  void _onKey(web.Event event) {
+    final key = event as web.KeyboardEvent;
+    if (key.isComposing ||
+        key.ctrlKey ||
+        key.altKey ||
+        key.metaKey ||
+        key.shiftKey) {
+      return;
+    }
+    switch (key.key) {
+      case 'ArrowDown':
+      case 'ArrowUp':
+        key.preventDefault();
+        _picker.move(key.key == 'ArrowDown' ? 1 : -1, origin: Origin.keyboard);
+      case 'Enter':
+        key.preventDefault();
+        if (!key.repeat) {
+          _picker.commit(origin: Origin.keyboard);
+        }
+      case 'Escape':
+        key.preventDefault();
+        _picker.dismiss(origin: Origin.keyboard);
+    }
+  }
+
+  void _onInput(web.Event event) {
+    if (!(event as web.InputEvent).isComposing) {
+      _syncQuery();
+    }
+  }
+
+  // Some engines finish composition without another input event.
+  void _syncQuery() {
+    final value = _editor.currentNode?.value;
+    final state = _picker.state;
+    if (state.isOpen && value != null && value != state.query.text) {
+      _picker.search(value, origin: Origin.keyboard);
+    }
+  }
+
+  // Choice IDs may contain whitespace. Use the position in the full
+  // collection so filtering never renumbers a surviving option.
+  void _indexOptions(List<Choice> items) {
+    if (identical(_indexedItems, items)) {
+      return;
+    }
+    _indexedItems = items;
+    _optionIds = {
+      for (final (index, item) in items.indexed) item.id: _id('option-$index'),
+    };
+  }
+
+  Component _option(Choice item) {
+    final state = _picker.state;
+    return div(
+      id: _optionIds[item.id]!,
+      classes: state.active == item.id ? 'active' : null,
+      attributes: {
+        'role': 'option',
+        'aria-disabled': '${!item.enabled}',
+        'aria-selected': '${state.selected.contains(item.id)}',
+      },
+      events: {
+        'mousedown': (event) => event.preventDefault(),
+        if (item.enabled)
+          'click': (_) =>
+              _picker.commit(target: item.id, origin: Origin.pointer),
+      },
+      [.text(item.enabled ? item.label : _labels.disabled(item.label))],
+    );
+  }
+
+  Component _search(PickerState state) {
+    return input<String>(
+      id: _id('editor'),
+      key: _editor,
+      value: state.query.text,
+      attributes: {
+        'role': 'combobox',
+        'aria-label': _labels.editor,
+        'aria-expanded': 'true',
+        'aria-controls': _id('options'),
+        'aria-autocomplete': 'list',
+        if (state.active != null)
+          'aria-activedescendant': _optionIds[state.active]!,
+        'placeholder': _labels.placeholder,
+        'autocomplete': 'off',
+      },
+      events: {
+        'input': _onInput,
+        'compositionend': (_) => _syncQuery(),
+        'keydown': _onKey,
+        'blur': (_) {
+          if (_picker.state.isOpen) {
+            _picker.dismiss();
+          }
+        },
+      },
+    );
+  }
+
+  @override
+  Component build(BuildContext context) {
+    final state = _picker.state;
+    _indexOptions(_picker.items);
+    final selection =
+        _picker.selectedItems.firstOrNull?.label ?? _labels.prompt;
+    return div(classes: 'picker', [
+      p(classes: 'field-label', [.text(_labels.field)]),
+      button(
+        key: _trigger,
+        id: _id('trigger'),
+        attributes: {
+          'aria-label': _labels.trigger(selection),
+          'aria-haspopup': 'listbox',
+          'aria-expanded': '${state.isOpen}',
+          if (state.isOpen) 'hidden': '',
+        },
+        onClick: () => _picker.open(),
+        [.text(selection)],
+      ),
+      if (state.isOpen) ...[
+        _search(state),
+        div(
+          id: _id('options'),
+          attributes: {'role': 'listbox', 'aria-label': _labels.listbox},
+          state.visible.map(_option).toList(),
+        ),
+        if (state.visible.isEmpty)
+          p(attributes: const {'role': 'status'}, [.text(_labels.empty)]),
+      ],
+    ]);
+  }
+}

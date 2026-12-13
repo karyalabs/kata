@@ -1,0 +1,341 @@
+import assert from 'node:assert/strict';
+import { readFile } from 'node:fs/promises';
+import { fileURLToPath } from 'node:url';
+import { after, before, test } from 'node:test';
+import { launchKeyboardBrowser } from './keyboard-browser.js';
+import { checkComposition } from './composition.js';
+
+const build = new URL('../../experiments/jaspr/build/', import.meta.url);
+const fixture = new URL(
+  '../../example/test/fixtures/picker_traversal.json',
+  import.meta.url,
+);
+const scenarios = JSON.parse(await readFile(fixture, 'utf8'));
+const origin = 'https://trial.invalid/';
+
+let browser;
+let visitsLinks;
+before(async () => {
+  ({ browser, visitsLinks } = await launchKeyboardBrowser());
+});
+after(async () => browser?.close());
+
+async function load(t, { deferFocus, controlled = false } = {}) {
+  const directory = controlled ? new URL('controlled/', build) : build;
+  const page = await browser.newPage();
+  const errors = [];
+  page.on('pageerror', (error) => errors.push(error.message));
+  page.on('console', (message) => {
+    if (message.type() === 'error') errors.push(message.text());
+  });
+  t.after(async () => {
+    await page.close();
+    assert.deepEqual(errors, []);
+  });
+  page.setDefaultTimeout(5000);
+
+  // Serve only the three real build artifacts, without a running dev server.
+  const ready = Promise.withResolvers();
+  if (!deferFocus) ready.resolve();
+  await page.route('**/*', async (route) => {
+    const name = route.request().url().slice(origin.length) || 'index.html';
+    if (name === 'main.client.dart.js') await ready.promise;
+    if (!['index.html', 'trial.css', 'main.client.dart.js'].includes(name)) {
+      return route.fulfill({ status: 404 });
+    }
+    await route.fulfill({ path: fileURLToPath(new URL(name, directory)) });
+  });
+  await page.goto(origin, { waitUntil: 'commit' });
+  if (deferFocus) {
+    const trigger = await page.locator(`#${deferFocus}-trigger`).elementHandle();
+    const expected = deferFocus === 'city'
+      ? 'Choisir une ville'
+      : controlled ? 'Orbit' : 'Choose a project';
+    assert.equal(await trigger.textContent(), expected);
+    assert.equal(await trigger.getAttribute('aria-expanded'), 'false');
+    await trigger.focus();
+    ready.resolve();
+    await page.locator('html[data-ready]').waitFor();
+    assert.ok(await trigger.evaluate((node) => node === document.activeElement));
+  } else {
+    await page.locator('html[data-ready]').waitFor();
+  }
+  return page;
+}
+
+const fields = [
+  { id: 'source', before: 'before', after: 'destination-trigger' },
+  { id: 'destination', before: 'source-trigger', after: 'after' },
+];
+
+for (const field of fields) {
+  const { id, before, after } = field;
+  test(`hydration preserves the original focused ${id} button`, async (t) => {
+    const page = await load(t, { deferFocus: id });
+    await page.keyboard.press('Enter');
+    assert.equal(await page.locator(':focus').getAttribute('id'), `${id}-editor`);
+  });
+
+  for (const { name, steps } of scenarios.filter(({ host }) => host === 'dropdown')) {
+    test(`${id} / ${name}`, async (t) => {
+      const page = await load(t);
+      const trigger = page.locator(`#${id}-trigger`);
+      const editor = page.locator(`#${id}-editor`);
+      const stops = { before, after, trigger: `${id}-trigger`, editor: `${id}-editor` };
+      await trigger.focus();
+      for (const { key, input, open, focus, selection } of steps) {
+        if (key) {
+          await page.keyboard.press(key);
+        } else {
+          await editor.fill(input);
+        }
+        if (selection) {
+          assert.equal(await trigger.textContent(), selection);
+        }
+        assert.equal(await editor.isVisible(), open, key);
+        if (!visitsLinks && stops[focus] === 'before') {
+          // The help link is the only earlier stop. Skipping it must leave
+          // the page, rather than merely blurring the editor inside it.
+          assert.equal(await page.evaluate(() => document.hasFocus()), false);
+        } else {
+          assert.equal(await page.locator(':focus').getAttribute('id'), stops[focus], key);
+        }
+      }
+    });
+  }
+}
+
+test('disabled results reject clicks and commits, arrows skip them', async (t) => {
+  const page = await load(t);
+  await page.locator('#source-trigger').click();
+  const editor = page.getByRole('combobox', { name: 'Source project' });
+  const active = () => editor.getAttribute('aria-activedescendant');
+  assert.equal(await active(), 'source-option-0');
+  const disabled = page.locator('#source-option-1');
+  assert.equal(await disabled.getAttribute('aria-disabled'), 'true');
+  await disabled.click({ force: true });
+  assert.equal(await active(), 'source-option-0');
+  await editor.press('ArrowDown');
+  assert.equal(await active(), 'source-option-2');
+  await editor.fill('lum');
+  assert.equal(await active(), null);
+  await editor.press('Enter');
+  assert.ok(await editor.isVisible());
+  await editor.fill('none');
+  assert.equal(await page.getByRole('status').textContent(), 'No projects found');
+  await editor.fill(' ORB ');
+  assert.equal(await active(), 'source-option-2');
+  await editor.press('Enter');
+  assert.equal(await page.locator('#source-trigger').textContent(), 'Orbit');
+  await page.locator('#source-trigger').click();
+  assert.equal(
+    await page.locator('#source-option-2').getAttribute('aria-selected'),
+    'true',
+  );
+  assert.equal(await editor.inputValue(), '');
+});
+
+test('remounting discards the previous selection and editor', async (t) => {
+  const page = await load(t);
+  await page.locator('#source-trigger').click();
+  await page.locator('#source-option-2').click();
+  assert.equal(await page.locator('#source-trigger').textContent(), 'Orbit');
+  await page.locator('#source-trigger').click();
+  await page.locator('#after').click();
+  assert.equal(await page.locator('#source-trigger').count(), 0);
+  await page.locator('#after').click();
+  assert.equal(await page.locator('#source-trigger').textContent(), 'Choose a project');
+  await page.locator('#source-trigger').click();
+  await page.keyboard.press('ArrowDown');
+  assert.equal(
+    await page.locator('#source-editor').getAttribute('aria-activedescendant'),
+    'source-option-2',
+  );
+});
+
+test('the Jaspr editor filters once composition finishes', async (t) => {
+  if (browser.browserType().name() !== 'chromium') {
+    return t.skip('Composition input uses the Chrome DevTools Protocol');
+  }
+  const page = await load(t);
+  await checkComposition(
+    page,
+    page.locator('#source-trigger'),
+    page.locator('#source-editor'),
+    { initial: 'source-option-0', match: 'source-option-2' },
+  );
+});
+
+test('unmounting the source preserves destination identity and selection', async (t) => {
+  const page = await load(t);
+  const source = page.locator('#source-trigger');
+  const destination = page.locator('#destination-trigger');
+  const original = await destination.elementHandle();
+
+  await source.click();
+  await page.locator('#source-option-0').click();
+  await destination.click();
+  const editor = page.getByRole('combobox', { name: 'Destination project' });
+  await editor.fill('orb');
+  assert.equal(await editor.getAttribute('aria-controls'), 'destination-options');
+  assert.equal(
+    await editor.getAttribute('aria-activedescendant'),
+    'destination-option-2',
+  );
+  await page.keyboard.press('Enter');
+  assert.equal(await source.textContent(), 'Atlas');
+  assert.equal(await destination.textContent(), 'Orbit');
+
+  await page.locator('#after').click();
+  assert.equal(await source.count(), 0);
+  assert.ok(await original.evaluate((node) => node.isConnected));
+  await page.locator('#after').click();
+  assert.equal(await source.textContent(), 'Choose a project');
+  assert.equal(await destination.textContent(), 'Orbit');
+  assert.ok(await original.evaluate((node) => node.isConnected));
+
+  await destination.click();
+  assert.equal(await editor.inputValue(), '');
+  assert.equal(
+    await page.locator('#destination-option-2').getAttribute('aria-selected'),
+    'true',
+  );
+  const ids = await page
+    .locator('[id]')
+    .evaluateAll((nodes) => nodes.map((node) => node.id));
+  assert.equal(new Set(ids).size, ids.length);
+});
+
+test('switching fields abandons the previous draft and keeps the new focus', async (t) => {
+  const page = await load(t);
+  await page.setViewportSize({ width: 360, height: 800 });
+  const source = page.getByRole('button', { name: 'Source project, Choose a project' });
+  const destination = page.getByRole('button', {
+    name: 'Destination project, Choose a project',
+  });
+
+  await source.click();
+  await page.locator('#source-editor').fill('orb');
+  await destination.click();
+  assert.equal(await page.locator('#source-editor').count(), 0);
+  assert.equal(await page.locator(':focus').getAttribute('id'), 'destination-editor');
+  assert.equal(await page.locator('#destination-editor').inputValue(), '');
+  await page.keyboard.press('Shift+Tab');
+  assert.equal(await page.locator(':focus').getAttribute('id'), 'source-trigger');
+  await page.keyboard.press('Enter');
+  assert.equal(await page.locator('#source-editor').inputValue(), '');
+  assert.ok(await page.evaluate(() => document.body.scrollWidth <= innerWidth));
+});
+
+test('an external open and search in one turn focus the filtered editor', async (t) => {
+  const page = await load(t, { controlled: true, deferFocus: 'source' });
+  await page.locator('#search').click();
+  const editor = page.locator('#source-editor');
+  assert.equal(await editor.inputValue(), 'or');
+  assert.equal(await editor.getAttribute('aria-activedescendant'), 'source-option-1');
+  assert.ok(await editor.evaluate((node) => node === document.activeElement));
+
+  await editor.fill('at');
+  // Run the parent action without moving focus away from the edited field.
+  await page.locator('#search').evaluate((button) => button.click());
+  assert.equal(await editor.inputValue(), 'or');
+  await page.keyboard.press('Enter');
+  assert.equal(await page.locator(':focus').getAttribute('id'), 'source-trigger');
+});
+
+test('controller replacement detaches old events and preserves both owners', async (t) => {
+  const page = await load(t, { controlled: true });
+  const trigger = page.locator('#source-trigger');
+  await page.locator('#swap').click();
+  await trigger.click();
+  await page.keyboard.press('Enter');
+  assert.equal(await trigger.textContent(), 'Mesa');
+
+  await page.locator('#swap').click();
+  assert.equal(await trigger.textContent(), 'Orbit');
+  await page.locator('#mount').click();
+  assert.equal(await trigger.count(), 0);
+  await page.locator('#search').click();
+  // WebKit does not focus buttons on pointer activation.
+  await page.locator('#mount').focus();
+  await page.keyboard.press('Enter');
+  const editor = page.locator('#source-editor');
+  assert.equal(await editor.inputValue(), 'or');
+  assert.equal(await page.locator(':focus').getAttribute('id'), 'mount');
+
+  await page.locator('#swap').click();
+  await trigger.click();
+  await page.locator('#previous').evaluate((button) => button.click());
+  assert.equal(await page.locator(':focus').getAttribute('id'), 'source-editor');
+  assert.equal(await editor.getAttribute('aria-activedescendant'), 'source-option-0');
+  await page.keyboard.press('Escape');
+  assert.equal(await trigger.textContent(), 'Mesa');
+});
+
+test('opaque IDs keep duplicate labels distinct through filtering and commitment', async (t) => {
+  const page = await load(t, { controlled: true });
+  const trigger = page.locator('#source-trigger');
+  const editor = page.locator('#source-editor');
+  const options = page.getByRole('listbox', { name: 'Source projects' });
+  const rows = options.getByRole('option');
+
+  await page.locator('#swap').click();
+  await trigger.click();
+  assert.deepEqual(await rows.evaluateAll((nodes) => nodes.map((node) => node.id)), [
+    'source-option-0',
+    'source-option-1',
+    'source-option-2',
+  ]);
+  await rows.nth(1).click({ force: true });
+  assert.equal(await editor.getAttribute('aria-activedescendant'), 'source-option-0');
+
+  await editor.fill('Mesa');
+  assert.equal(await rows.count(), 2);
+  await editor.press('ArrowDown');
+  const active = await editor.getAttribute('aria-activedescendant');
+  assert.equal(active, 'source-option-2');
+  assert.equal(await rows.last().getAttribute('id'), active);
+  await editor.press('Enter');
+
+  await trigger.click();
+  assert.equal(await rows.last().getAttribute('aria-selected'), 'true');
+  await rows.first().click();
+  await trigger.click();
+  assert.equal(await rows.first().getAttribute('aria-selected'), 'true');
+  assert.equal(await rows.last().getAttribute('aria-selected'), 'false');
+});
+
+test('a localized city picker keeps its editor and choice when copy changes', async (t) => {
+  const page = await load(t, { controlled: true, deferFocus: 'city' });
+  const trigger = page.locator('#city-trigger');
+  const language = page.locator('#language');
+  const editor = page.locator('#city-editor');
+  const toggleLanguage = () => language.evaluate((button) => button.click());
+
+  assert.equal(await trigger.getAttribute('aria-label'), 'Ville de livraison, Choisir une ville');
+  await page.keyboard.press('Enter');
+  const original = await editor.elementHandle();
+  assert.equal(await editor.getAttribute('aria-label'), 'Ville de livraison');
+  assert.equal(await editor.getAttribute('placeholder'), 'Rechercher une ville');
+  assert.equal(await editor.getAttribute('aria-controls'), 'city-options');
+  const list = page.getByRole('listbox', { name: 'Villes proposées' });
+  const unavailable = list.getByRole('option', { name: 'Lyon · Indisponible' });
+  assert.equal(await unavailable.getAttribute('aria-disabled'), 'true');
+
+  await editor.fill('absent');
+  assert.equal(await page.getByRole('status').textContent(), 'Aucune ville trouvée');
+  await toggleLanguage();
+  assert.equal(await page.getByRole('status').textContent(), 'No cities found');
+  assert.equal(await editor.inputValue(), 'absent');
+  assert.ok(await original.evaluate((node) => node === document.activeElement));
+  assert.equal(await editor.getAttribute('aria-label'), 'Delivery city');
+
+  await editor.fill('l');
+  assert.equal(await editor.getAttribute('aria-activedescendant'), 'city-option-2');
+  await editor.press('Enter');
+  assert.ok(await trigger.evaluate((node) => node === document.activeElement));
+  assert.equal(await trigger.getAttribute('aria-label'), 'Delivery city, Lille');
+  await toggleLanguage();
+  assert.equal(await trigger.getAttribute('aria-label'), 'Ville de livraison, Lille');
+  assert.equal(await trigger.textContent(), 'Lille');
+});

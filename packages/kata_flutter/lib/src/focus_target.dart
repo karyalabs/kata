@@ -1,7 +1,17 @@
 part of '../kata_flutter.dart';
 
+// Shared by button-like controls. Editors handle submission separately
+// because Space and composing keystrokes belong to the input method.
+const _activationKeys = [
+  LogicalKeyboardKey.space,
+  LogicalKeyboardKey.enter,
+  LogicalKeyboardKey.numpadEnter,
+  LogicalKeyboardKey.select,
+];
+
 /// A single action for a focus region. The builder draws presentation only.
-/// Select, Enter, Space, pointer and accessibility share one activation.
+/// Select, Enter, keypad Enter, Space, pointer and accessibility share one
+/// activation. Modified keys remain available to ancestor shortcuts.
 /// Leave arrow handling to the enclosing region.
 class KataFocusTarget extends StatelessWidget {
   const KataFocusTarget({
@@ -30,9 +40,12 @@ class KataFocusTarget extends StatelessWidget {
   }
 
   KeyEventResult _handleKey(FocusNode node, KeyEvent event) {
-    if (event.logicalKey != LogicalKeyboardKey.select &&
-        event.logicalKey != LogicalKeyboardKey.enter &&
-        event.logicalKey != LogicalKeyboardKey.space) {
+    final keyboard = HardwareKeyboard.instance;
+    if (!_activationKeys.contains(event.logicalKey) ||
+        keyboard.isAltPressed ||
+        keyboard.isControlPressed ||
+        keyboard.isMetaPressed ||
+        keyboard.isShiftPressed) {
       return KeyEventResult.ignored;
     }
     if (event is KeyDownEvent && node.canRequestFocus) {
