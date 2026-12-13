@@ -40,3 +40,18 @@ binding schedule rendering and observers cannot write during delivery.
 The host owns platform focus, scrolling, and the action itself. All choice
 data must be available in memory. The cursor has no knowledge of mounted
 widgets, geometry, operations on the selected entity or data fetching.
+
+## Keyboard navigation in Flutter
+
+`KataGroupedList` uses one Tab stop. On a board, Left and Right switch
+columns and Up and Down move through tasks. With vertically stacked rows,
+Up and Down switch rows. Horizontal arrows respect the text direction.
+
+Home and End move to the first and last enabled choice in the current
+group, in reading order. Returning to the group restores that choice.
+An arrow followed by End uses the new group even when Flutter has yet to
+draw it.
+
+Enter, keypad Enter, Space and Select activate once per press. If manual
+scrolling has hidden the active choice, activation reveals it again while
+the list retains focus. Modified shortcuts remain available to the host.

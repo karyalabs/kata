@@ -2,6 +2,10 @@ part of '../kata_flutter.dart';
 
 /// A single keyboard stop for a collection of nested, perpendicular lists.
 ///
+/// Home and End move to the first and last enabled choice in the current
+/// group. Enter, keypad Enter, Space and Select activate the current choice
+/// once per press, even before it mounts.
+///
 /// Give the collection bounded dimensions. [groupExtent] includes the heading
 /// and spacing supplied by [groupBuilder]. [itemExtent] includes card spacing.
 /// The host owns [cursor] and paints each card without adding focus handlers.
@@ -61,7 +65,7 @@ class _KataGroupedListState extends State<KataGroupedList> {
     _subscription = widget.cursor.changes.listen((_) => _refresh());
   }
 
-  // A blocked arrow must also reveal a cursor hidden by a manual scroll.
+  // A key can reveal an evicted card even when the cursor stays put.
   void _refresh() => setState(() => _revision++);
 
   @override
@@ -94,9 +98,22 @@ class _KataGroupedListState extends State<KataGroupedList> {
     }
   }
 
-  void _open() {
+  void _moveToEdge(int direction) {
+    final cursor = widget.cursor;
+    final current = cursor.active;
+    if (current == null) {
+      return;
+    }
+
+    // An earlier arrow can change groups before the next build.
+    final group = cursor.groups[cursor.indexOf(current.groupId)!];
+    _move(flipAxis(widget.groupAxis), direction * group.items.length);
+  }
+
+  void _activateCurrent() {
     final location = widget.cursor.active;
     if (location != null) {
+      _refresh();
       widget.onActivate(location);
     }
   }
@@ -116,12 +133,10 @@ class _KataGroupedListState extends State<KataGroupedList> {
             _move(Axis.horizontal, -forward),
         const SingleActivator(LogicalKeyboardKey.arrowRight): () =>
             _move(Axis.horizontal, forward),
-        for (final key in const [
-          LogicalKeyboardKey.select,
-          LogicalKeyboardKey.enter,
-          LogicalKeyboardKey.space,
-        ])
-          SingleActivator(key, includeRepeats: false): _open,
+        const SingleActivator(LogicalKeyboardKey.home): () => _moveToEdge(-1),
+        const SingleActivator(LogicalKeyboardKey.end): () => _moveToEdge(1),
+        for (final key in _activationKeys)
+          SingleActivator(key, includeRepeats: false): _activateCurrent,
       },
       child: ExcludeFocus(
         excluding: cursor.active == null,
@@ -188,7 +203,7 @@ class _KataGroupedListState extends State<KataGroupedList> {
       }
       _focus.requestFocus();
       cursor.highlight(location);
-      _open();
+      widget.onActivate(location);
     }
 
     return Semantics(
