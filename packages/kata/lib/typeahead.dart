@@ -27,12 +27,14 @@ final class ListTypeahead {
   String _prefix = '';
   Duration? _lastInput;
   int? _revision;
+  int? _matchIndex;
 
   /// Discard any pending prefix without changing the cursor.
   void reset() {
     _prefix = '';
     _lastInput = null;
     _revision = null;
+    _matchIndex = null;
   }
 
   /// Returns true if a matching choice handled the key, even at the same ID.
@@ -61,34 +63,40 @@ final class ListTypeahead {
     final letter = character.toLowerCase();
     final refine = _prefix.isNotEmpty && _prefix != letter;
     var prefix = refine ? '$_prefix$letter' : letter;
-    final current = state.items.indexWhere((row) => row.id == state.active);
-    var id = _match(state.items, prefix, refine ? current : current + 1);
-    if (id == null && refine) {
+
+    // A successful key already located the cursor. Any intervening move
+    // or collection replacement invalidates that position via the revision.
+    final current =
+        _matchIndex ?? state.items.indexWhere((row) => row.id == state.active);
+    var index = _match(state.items, prefix, refine ? current : current + 1);
+    if (index == null && refine) {
       prefix = letter;
-      id = _match(state.items, prefix, current + 1);
+      index = _match(state.items, prefix, current + 1);
     }
-    if (id == null) {
+    if (index == null) {
       reset();
       return false;
     }
 
     controller.dispatch(
       SelectionAction.highlight,
-      target: id,
+      target: state.items[index].id,
       origin: Origin.keyboard,
     );
     _prefix = prefix;
     _lastInput = timestamp;
     _revision = controller.state.revision;
+    _matchIndex = index;
     return true;
   }
 
-  String? _match(List<Choice> rows, String prefix, int start) {
+  int? _match(List<Choice> rows, String prefix, int start) {
     for (var offset = 0; offset < rows.length; offset++) {
-      final item = rows[(start + offset) % rows.length];
+      final index = (start + offset) % rows.length;
+      final item = rows[index];
       if (item.enabled &&
           item.label.trimLeft().toLowerCase().startsWith(prefix)) {
-        return item.id;
+        return index;
       }
     }
     return null;
