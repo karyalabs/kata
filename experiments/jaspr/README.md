@@ -32,9 +32,11 @@ still shows Atlas.
   Each field has a stable key and prefixes its own DOM IDs. This keeps
   the editor, listbox and active option linked across server rendering and
   hydration, even though both controllers use the same project IDs.
-  Each option uses its zero-based position in the full collection. A filter
-  leaves those numbers intact. Choice IDs can contain whitespace and labels
-  can repeat without changing the active descendant reference.
+  The view assigns each choice a numeric suffix that survives filtering
+  and reordering. Removing a choice retires its reference, even if that ID
+  returns before the next render. Switching controllers retires all existing
+  references. Choice IDs can contain whitespace and labels can repeat.
+  Clicks on detached rows or rows from a previous collection are ignored.
   Only the browser subscribes to events. The view cancels its subscription
   on replacement or unmount. The parent disposes controllers it retires.
 - [The server entry point](bin/render.dart) uses Jaspr's `renderComponent`
@@ -83,7 +85,9 @@ the view is absent and dispose it when finished.
 The check script also builds a [second host](lib/controlled.dart) under
 `build/controlled`. Serve that directory as its own web root. It exercises
 preselected server markup, same-turn search, switching controllers and
-reattaching a view. The city picker starts in French. Choose Lille, then
+reattaching a view. Refresh projects moves Orbit to the start of the list
+and updates its label. Replace Orbit removes it and reuses its ID in the
+same turn. The city picker starts in French. Choose Lille, then
 switch languages. The host supplies complete phrases for the trigger and
 disabled choices. The selected ID, controller and DOM prefix stay the same.
 The language button takes focus on activation where the browser normally
@@ -115,7 +119,7 @@ Shift+Tab from Source must leave the document. From Destination it must land
 on Source. The runner probes link behavior on an unrelated page.
 
 On Dart 3.14.3 with Jaspr 0.23.5, the initial HTML took 1,279 bytes and the
-standalone optimized JavaScript took 146,947 bytes (46,486 bytes gzip).
+standalone optimized JavaScript took 147,046 bytes (46,593 bytes gzip).
 The script includes the framework, host and controller. The stylesheet is
 separate. The command prints fresh sizes for each build.
 
