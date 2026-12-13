@@ -48,7 +48,10 @@ async function load(t, { deferFocus, controlled = false } = {}) {
   await page.goto(origin, { waitUntil: 'commit' });
   if (deferFocus) {
     const trigger = await page.locator(`#${deferFocus}-trigger`).elementHandle();
-    assert.equal(await trigger.textContent(), controlled ? 'Orbit' : 'Choose a project');
+    const expected = deferFocus === 'city'
+      ? 'Choisir une ville'
+      : controlled ? 'Orbit' : 'Choose a project';
+    assert.equal(await trigger.textContent(), expected);
     assert.equal(await trigger.getAttribute('aria-expanded'), 'false');
     await trigger.focus();
     ready.resolve();
@@ -174,7 +177,7 @@ test('unmounting the source preserves destination identity and selection', async
   await destination.click();
   const editor = page.getByRole('combobox', { name: 'Destination project' });
   await editor.fill('orb');
-  assert.equal(await editor.getAttribute('aria-controls'), 'destination-projects');
+  assert.equal(await editor.getAttribute('aria-controls'), 'destination-options');
   assert.equal(
     await editor.getAttribute('aria-activedescendant'),
     'destination-option-2',
@@ -300,4 +303,39 @@ test('opaque IDs keep duplicate labels distinct through filtering and commitment
   await trigger.click();
   assert.equal(await rows.first().getAttribute('aria-selected'), 'true');
   assert.equal(await rows.last().getAttribute('aria-selected'), 'false');
+});
+
+test('a localized city picker keeps its editor and choice when copy changes', async (t) => {
+  const page = await load(t, { controlled: true, deferFocus: 'city' });
+  const trigger = page.locator('#city-trigger');
+  const language = page.locator('#language');
+  const editor = page.locator('#city-editor');
+  const toggleLanguage = () => language.evaluate((button) => button.click());
+
+  assert.equal(await trigger.getAttribute('aria-label'), 'Ville de livraison, Choisir une ville');
+  await page.keyboard.press('Enter');
+  const original = await editor.elementHandle();
+  assert.equal(await editor.getAttribute('aria-label'), 'Ville de livraison');
+  assert.equal(await editor.getAttribute('placeholder'), 'Rechercher une ville');
+  assert.equal(await editor.getAttribute('aria-controls'), 'city-options');
+  const list = page.getByRole('listbox', { name: 'Villes proposées' });
+  const unavailable = list.getByRole('option', { name: 'Lyon · Indisponible' });
+  assert.equal(await unavailable.getAttribute('aria-disabled'), 'true');
+
+  await editor.fill('absent');
+  assert.equal(await page.getByRole('status').textContent(), 'Aucune ville trouvée');
+  await toggleLanguage();
+  assert.equal(await page.getByRole('status').textContent(), 'No cities found');
+  assert.equal(await editor.inputValue(), 'absent');
+  assert.ok(await original.evaluate((node) => node === document.activeElement));
+  assert.equal(await editor.getAttribute('aria-label'), 'Delivery city');
+
+  await editor.fill('l');
+  assert.equal(await editor.getAttribute('aria-activedescendant'), 'city-option-2');
+  await editor.press('Enter');
+  assert.ok(await trigger.evaluate((node) => node === document.activeElement));
+  assert.equal(await trigger.getAttribute('aria-label'), 'Delivery city, Lille');
+  await toggleLanguage();
+  assert.equal(await trigger.getAttribute('aria-label'), 'Ville de livraison, Lille');
+  assert.equal(await trigger.textContent(), 'Lille');
 });

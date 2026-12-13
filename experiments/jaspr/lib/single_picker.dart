@@ -5,28 +5,42 @@ import 'package:jaspr/jaspr.dart';
 import 'package:kata/kata.dart';
 import 'package:universal_web/web.dart' as web;
 
+/// The host supplies complete phrases so each language controls word order.
+/// The trigger receives the selected label or the prompt when empty.
+typedef PickerLabels = ({
+  String field,
+  String prompt,
+  String Function(String value) trigger,
+  String editor,
+  String placeholder,
+  String listbox,
+  String Function(String label) disabled,
+  String empty,
+});
+
 /// A single-choice view. Its parent owns the controller and its lifetime.
-class ProjectPicker extends StatefulComponent {
-  ProjectPicker({
+class SinglePicker extends StatefulComponent {
+  SinglePicker({
     required this.id,
-    required this.label,
+    required this.labels,
     required this.controller,
   }) : super(key: Key(id)) {
     if (controller.mode != PickerMode.single) {
-      throw ArgumentError('ProjectPicker requires a single-choice controller');
+      throw ArgumentError('SinglePicker requires a single-choice controller');
     }
   }
 
   final String id;
-  final String label;
+  final PickerLabels labels;
   final PickerController controller;
 
   @override
-  State<ProjectPicker> createState() => _ProjectPickerState();
+  State<SinglePicker> createState() => _SinglePickerState();
 }
 
-class _ProjectPickerState extends State<ProjectPicker> {
+class _SinglePickerState extends State<SinglePicker> {
   String _id(String part) => '${component.id}-$part';
+  PickerLabels get _labels => component.labels;
   PickerController get _picker => component.controller;
 
   List<Choice>? _indexedItems;
@@ -43,7 +57,7 @@ class _ProjectPickerState extends State<ProjectPicker> {
   }
 
   @override
-  void didUpdateComponent(ProjectPicker oldComponent) {
+  void didUpdateComponent(SinglePicker oldComponent) {
     super.didUpdateComponent(oldComponent);
     if (oldComponent.controller != _picker) {
       _focusRequest++;
@@ -174,7 +188,7 @@ class _ProjectPickerState extends State<ProjectPicker> {
           'click': (_) =>
               _picker.commit(target: item.id, origin: Origin.pointer),
       },
-      [.text(item.enabled ? item.label : '${item.label} · Archived')],
+      [.text(item.enabled ? item.label : _labels.disabled(item.label))],
     );
   }
 
@@ -185,13 +199,13 @@ class _ProjectPickerState extends State<ProjectPicker> {
       value: state.query.text,
       attributes: {
         'role': 'combobox',
-        'aria-label': '${component.label} project',
+        'aria-label': _labels.editor,
         'aria-expanded': 'true',
-        'aria-controls': _id('projects'),
+        'aria-controls': _id('options'),
         'aria-autocomplete': 'list',
         if (state.active != null)
           'aria-activedescendant': _optionIds[state.active]!,
-        'placeholder': 'Search projects',
+        'placeholder': _labels.placeholder,
         'autocomplete': 'off',
       },
       events: {
@@ -212,14 +226,14 @@ class _ProjectPickerState extends State<ProjectPicker> {
     final state = _picker.state;
     _indexOptions(_picker.items);
     final selection =
-        _picker.selectedItems.firstOrNull?.label ?? 'Choose a project';
+        _picker.selectedItems.firstOrNull?.label ?? _labels.prompt;
     return div(classes: 'picker', [
-      p(classes: 'field-label', [.text(component.label)]),
+      p(classes: 'field-label', [.text(_labels.field)]),
       button(
         key: _trigger,
         id: _id('trigger'),
         attributes: {
-          'aria-label': '${component.label} project, $selection',
+          'aria-label': _labels.trigger(selection),
           'aria-haspopup': 'listbox',
           'aria-expanded': '${state.isOpen}',
           if (state.isOpen) 'hidden': '',
@@ -230,15 +244,12 @@ class _ProjectPickerState extends State<ProjectPicker> {
       if (state.isOpen) ...[
         _search(state),
         div(
-          id: _id('projects'),
-          attributes: {
-            'role': 'listbox',
-            'aria-label': '${component.label} projects',
-          },
+          id: _id('options'),
+          attributes: {'role': 'listbox', 'aria-label': _labels.listbox},
           state.visible.map(_option).toList(),
         ),
         if (state.visible.isEmpty)
-          p(attributes: const {'role': 'status'}, [.text('No projects found')]),
+          p(attributes: const {'role': 'status'}, [.text(_labels.empty)]),
       ],
     ]);
   }

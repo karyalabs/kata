@@ -26,7 +26,7 @@ still shows Atlas.
 ## What belongs to each layer
 
 - [The parent](lib/trial.dart) supplies one single-choice `PickerController`
-  per field to [ProjectPicker](lib/project_picker.dart).
+  per field to [SinglePicker](lib/single_picker.dart).
   Kata owns filtering, eligibility, movement, selection and dismissal.
   The component maps DOM events, listbox semantics and post-render focus.
   Each field has a stable key and prefixes its own DOM IDs. This keeps
@@ -53,7 +53,9 @@ still shows Atlas.
 
 Give each picker a unique DOM-safe prefix and stable controller. The view
 expects single-choice mode. Keep the same initial choices and selection on
-server and client. This trial still uses the lab's project-specific labels.
+server and client. The parent owns every visible and accessible phrase through a
+`PickerLabels` record. See the [project labels](lib/project_labels.dart)
+and the [French and English city labels](lib/controlled.dart).
 
 ```dart
 final source = PickerController(const [
@@ -62,7 +64,7 @@ final source = PickerController(const [
 ]);
 
 // In the parent build method
-ProjectPicker(id: 'source', label: 'Source', controller: source);
+SinglePicker(id: 'source', labels: projectLabels('Source'), controller: source);
 
 // In a parent action
 source.open();
@@ -78,7 +80,13 @@ the view is absent and dispose it when finished.
 The check script also builds a [second host](lib/controlled.dart) under
 `build/controlled`. Serve that directory as its own web root. It exercises
 preselected server markup, same-turn search, switching controllers and
-reattaching a view. This fixture is compiled separately from the comparison
+reattaching a view. The city picker starts in French. Choose Lille, then
+switch languages. The host supplies complete phrases for the trigger and
+disabled choices. The selected ID, controller and DOM prefix stay the same.
+The language button takes focus on activation where the browser normally
+focuses buttons. The browser test also changes the language programmatically
+while typing to verify that a parent rebuild preserves the query and focus.
+This fixture is compiled separately from the comparison
 screen.
 
 ## Evidence and limits

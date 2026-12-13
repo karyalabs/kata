@@ -2,7 +2,8 @@ import 'package:jaspr/dom.dart';
 import 'package:jaspr/jaspr.dart';
 import 'package:kata/kata.dart';
 
-import 'project_picker.dart';
+import 'project_labels.dart';
+import 'single_picker.dart';
 
 /// Host controls on either side make traversal and teardown observable.
 class Trial extends StatefulComponent {
@@ -45,10 +46,14 @@ class _TrialState extends State<Trial> {
       a(id: 'before', href: '#help', [.text('Keyboard help')]),
       div(classes: 'fields', [
         if (_source case final source?)
-          ProjectPicker(id: 'source', label: 'Source', controller: source),
-        ProjectPicker(
+          SinglePicker(
+            id: 'source',
+            labels: projectLabels('Source'),
+            controller: source,
+          ),
+        SinglePicker(
           id: 'destination',
-          label: 'Destination',
+          labels: projectLabels('Destination'),
           controller: _destination,
         ),
       ]),
