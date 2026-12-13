@@ -98,6 +98,11 @@ p, span, dt, footer { color: var(--muted); font-size: 14px; }
 nav { display: flex; flex-wrap: wrap; gap: 10px 22px; margin: 22px 0 28px; }
 nav a { color: var(--ink); text-decoration-color: var(--line); }
 nav a:hover { text-decoration-color: currentColor; }
+nav a[aria-current="location"] {
+  color: var(--action);
+  text-decoration-color: currentColor;
+  text-decoration-thickness: 2px;
+}
 
 .examples {
   display: grid;
