@@ -15,7 +15,7 @@ typedef ChoiceBuilder =
       required bool selected,
     });
 
-/// A vertical, non-virtualized multi-select with one keyboard stop.
+/// A non-virtualized list with one keyboard stop.
 ///
 /// The caller owns the controller. Row content must be presentational.
 class KataList extends StatefulWidget {
@@ -23,6 +23,8 @@ class KataList extends StatefulWidget {
     super.key,
     required this.controller,
     required this.itemBuilder,
+    this.axis = Axis.vertical,
+    this.onActivate,
     this.focusNode,
     this.autofocus = false,
   });
@@ -30,6 +32,14 @@ class KataList extends StatefulWidget {
   final SelectionController controller;
   final ChoiceBuilder itemBuilder;
   final bool autofocus;
+
+  /// Layout and arrow-key axis. Horizontal lists follow ambient text direction.
+  /// The host supplies scrolling and handles movement on the other axis.
+  final Axis axis;
+
+  /// Open an item by ID instead of toggling selection. In this mode, items
+  /// expose button semantics and Shift does not extend a selection.
+  final ValueChanged<String>? onActivate;
 
   /// Caller-owned entry point for the entire list. Rows share this tab stop.
   final FocusNode? focusNode;
@@ -104,6 +114,17 @@ class _KataListState extends State<KataList> {
 
   void _activate(String id, Origin origin, {bool extend = false}) {
     _focus.requestFocus();
+    final activate = widget.onActivate;
+    if (activate != null) {
+      widget.controller.dispatch(
+        SelectionAction.highlight,
+        target: id,
+        origin: origin,
+      );
+      activate(id);
+      return;
+    }
+
     widget.controller.dispatch(
       extend ? SelectionAction.extend : SelectionAction.toggle,
       target: id,
@@ -116,11 +137,20 @@ class _KataListState extends State<KataList> {
     final controller = widget.controller;
     final state = controller.state;
     final active = state.active;
+    final horizontal = widget.axis == Axis.horizontal;
+    final rtl = horizontal && Directionality.of(context) == TextDirection.rtl;
+    final opensItem = widget.onActivate != null;
+
     return CallbackShortcuts(
       bindings: {
-        for (final (key, delta) in const [
-          (LogicalKeyboardKey.arrowDown, 1),
-          (LogicalKeyboardKey.arrowUp, -1),
+        for (final (key, delta) in [
+          if (horizontal) ...[
+            (LogicalKeyboardKey.arrowRight, rtl ? -1 : 1),
+            (LogicalKeyboardKey.arrowLeft, rtl ? 1 : -1),
+          ] else ...[
+            (LogicalKeyboardKey.arrowDown, 1),
+            (LogicalKeyboardKey.arrowUp, -1),
+          ],
           (LogicalKeyboardKey.home, -1),
           (LogicalKeyboardKey.end, 1),
         ])
@@ -131,16 +161,23 @@ class _KataListState extends State<KataList> {
                   key == LogicalKeyboardKey.end;
               controller.move(
                 edge ? delta * state.items.length : delta,
-                extend: shift,
+                extend: shift && !opensItem,
                 origin: Origin.keyboard,
               );
             },
         if (active != null)
-          const SingleActivator(
+          for (final key in const [
             LogicalKeyboardKey.space,
-            includeRepeats: false,
-          ): () =>
-              _activate(active, Origin.keyboard),
+            LogicalKeyboardKey.enter,
+            LogicalKeyboardKey.select,
+          ])
+            SingleActivator(key, includeRepeats: false): () {
+              // A remote can move and activate before the next build.
+              final current = controller.state.active;
+              if (current != null) {
+                _activate(current, Origin.keyboard);
+              }
+            },
       },
       child: ExcludeFocus(
         excluding: active == null,
@@ -154,9 +191,12 @@ class _KataListState extends State<KataList> {
               _revealActive();
             }
           },
-          child: Column(
+          child: Flex(
+            direction: widget.axis,
             mainAxisSize: MainAxisSize.min,
-            crossAxisAlignment: CrossAxisAlignment.stretch,
+            crossAxisAlignment: horizontal
+                ? CrossAxisAlignment.center
+                : CrossAxisAlignment.stretch,
             children: [
               for (final item in state.items)
                 Semantics(
@@ -167,7 +207,8 @@ class _KataListState extends State<KataList> {
                   enabled: item.enabled,
                   focusable: item.enabled,
                   focused: _focus.hasFocus && active == item.id,
-                  selected: state.selected.contains(item.id),
+                  button: opensItem,
+                  selected: opensItem ? null : state.selected.contains(item.id),
                   onTap: item.enabled
                       ? () => _activate(item.id, Origin.accessibility)
                       : null,
