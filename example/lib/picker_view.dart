@@ -21,9 +21,12 @@ class PickerView {
           width: focused ? 2 : 1,
         ),
       ),
-      child: Row(
+      child: OverflowBar(
+        alignment: MainAxisAlignment.spaceBetween,
+        spacing: 12,
+        overflowSpacing: 4,
         children: [
-          Expanded(child: Text(title)),
+          Text(title),
           Text(action, style: muted),
         ],
       ),
@@ -97,9 +100,12 @@ class PickerView {
         color: colors.surface,
         border: active ? Border.all(color: colors.action) : null,
       ),
-      child: Row(
+      child: OverflowBar(
+        alignment: MainAxisAlignment.spaceBetween,
+        spacing: 12,
+        overflowSpacing: 4,
         children: [
-          Expanded(child: Text(item.label, style: item.enabled ? null : muted)),
+          Text(item.label, style: item.enabled ? null : muted),
           if (!item.enabled) Text(disabledLabel, style: muted),
           if (selected)
             Text('Selected', style: TextStyle(color: colors.action)),
