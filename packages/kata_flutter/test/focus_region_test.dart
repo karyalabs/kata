@@ -68,6 +68,90 @@ void main() {
     expect(FocusManager.instance.primaryFocus, same(nodes[id]));
   }
 
+  Future<void> mountFields(
+    WidgetTester tester, {
+    required Set<String> hidden,
+    bool spatial = false,
+  }) async {
+    Widget field(String id) =>
+        Offstage(offstage: hidden.contains(id), child: stop(id));
+
+    final groups = [
+      KataFocusGroup(id: 'first', child: field('a')),
+      KataFocusGroup(
+        id: 'pair',
+        child: Column(children: [field('b'), field('c')]),
+      ),
+      KataFocusGroup(id: 'last', child: field('d')),
+    ];
+    Widget layout(BuildContext context, List<Widget> children) =>
+        Column(children: children);
+
+    await tester.pumpWidget(
+      WidgetsApp(
+        color: const Color(0xffffffff),
+        builder: (_, _) => Column(
+          children: [
+            if (spatial)
+              KataFocusRegion.spatial(
+                groups: groups,
+                autofocus: true,
+                builder: layout,
+              )
+            else
+              KataFocusRegion(groups: groups, autofocus: true, builder: layout),
+            stop('outside'),
+          ],
+        ),
+      ),
+    );
+    await tester.pumpAndSettle();
+  }
+
+  for (final spatial in [false, true]) {
+    final mode = spatial ? 'spatial' : 'ordered';
+
+    testWidgets('$mode entry skips hidden fields and entire hidden groups', (
+      tester,
+    ) async {
+      await mountFields(tester, hidden: {'a', 'b'}, spatial: spatial);
+      expectFocus('c');
+      await mountFields(tester, hidden: {'b', 'c'}, spatial: spatial);
+      expectFocus('d');
+      await press(tester, LogicalKeyboardKey.arrowUp);
+      expectFocus('a');
+      await press(tester, LogicalKeyboardKey.arrowDown);
+      expectFocus('d');
+    });
+
+    testWidgets('$mode re-entry skips a remembered offstage child', (
+      tester,
+    ) async {
+      await mountFields(tester, hidden: {}, spatial: spatial);
+      nodes['c']!.requestFocus();
+      await tester.pumpAndSettle();
+      await press(tester, LogicalKeyboardKey.arrowDown);
+      expectFocus('d');
+      await mountFields(tester, hidden: {'c'}, spatial: spatial);
+      await press(tester, LogicalKeyboardKey.arrowUp);
+      expectFocus('b');
+    });
+
+    testWidgets('$mode hiding a focused child prefers a visible sibling', (
+      tester,
+    ) async {
+      await mountFields(tester, hidden: {}, spatial: spatial);
+      nodes['b']!.requestFocus();
+      await tester.pumpAndSettle();
+      await mountFields(tester, hidden: {'b'}, spatial: spatial);
+      expectFocus('c');
+      nodes['outside']!.requestFocus();
+      await tester.pumpAndSettle();
+      await mountFields(tester, hidden: {'b', 'c'}, spatial: spatial);
+      expectFocus('outside');
+    });
+  }
+
   testWidgets('skips disabled groups and stops at edges without trapping Tab', (
     tester,
   ) async {
@@ -138,6 +222,95 @@ void main() {
     await tester.pumpAndSettle();
     await mount(tester, ['b']);
     expectFocus('outside');
+  });
+
+  Future<void> mountScrollable(
+    WidgetTester tester, {
+    bool removeFirst = false,
+    bool horizontal = false,
+  }) async {
+    final axis = horizontal ? Axis.horizontal : Axis.vertical;
+    await tester.pumpWidget(
+      WidgetsApp(
+        color: const Color(0xffffffff),
+        builder: (_, _) => Center(
+          child: SizedBox.square(
+            dimension: 120,
+            child: KataFocusRegion(
+              autofocus: true,
+              axis: axis,
+              groups: [
+                for (final id in [if (!removeFirst) 'a', 'b', 'c'])
+                  KataFocusGroup(
+                    id: id,
+                    enabled: id != 'b',
+                    child: SizedBox.square(
+                      dimension: 120,
+                      child: Center(child: stop(id)),
+                    ),
+                  ),
+              ],
+              builder: (_, groups) => SingleChildScrollView(
+                scrollDirection: axis,
+                child: Flex(direction: axis, children: groups),
+              ),
+            ),
+          ),
+        ),
+      ),
+    );
+    await tester.pumpAndSettle();
+  }
+
+  for (final horizontal in [false, true]) {
+    final axis = horizontal ? 'horizontal' : 'vertical';
+    testWidgets('reveals a distant $axis stop and the return destination', (
+      tester,
+    ) async {
+      await mountScrollable(tester, horizontal: horizontal);
+      expect(find.text('a').hitTestable(), findsOneWidget);
+      expect(find.text('c').hitTestable(), findsNothing);
+
+      await press(
+        tester,
+        horizontal
+            ? LogicalKeyboardKey.arrowRight
+            : LogicalKeyboardKey.arrowDown,
+      );
+      expectFocus('c');
+      expect(find.text('c').hitTestable(), findsOneWidget);
+
+      await press(
+        tester,
+        horizontal ? LogicalKeyboardKey.arrowLeft : LogicalKeyboardKey.arrowUp,
+      );
+      expectFocus('a');
+      expect(find.text('a').hitTestable(), findsOneWidget);
+    });
+  }
+
+  testWidgets('a superseded request leaves the viewport at the final stop', (
+    tester,
+  ) async {
+    await mountScrollable(tester);
+    await tester.sendKeyEvent(LogicalKeyboardKey.arrowDown);
+    nodes['a']!.requestFocus();
+    await tester.pumpAndSettle();
+
+    expectFocus('a');
+    expect(find.text('a').hitTestable(), findsOneWidget);
+    expect(find.text('c').hitTestable(), findsNothing);
+  });
+
+  testWidgets('removing the focused group reveals its restored neighbor', (
+    tester,
+  ) async {
+    await mountScrollable(tester);
+    expectFocus('a');
+
+    await mountScrollable(tester, removeFirst: true);
+    expectFocus('c');
+    expect(find.text('c').hitTestable(), findsOneWidget);
   });
 
   testWidgets('empty regions do not trap focus or autofocus on repopulation', (

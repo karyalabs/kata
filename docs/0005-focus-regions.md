@@ -36,6 +36,49 @@ Use stable IDs independent of position and translated labels. Place each
 supplied widget once and keep it mounted. Use `enabled: false` to keep an
 unavailable group visible. The region excludes its descendants from focus.
 
+## Nested regions on the same axis
+
+A delivery form can treat the address as one group while its inner region
+moves through Street and City. Set `bubbleAtEdge: true` on the inner region
+to let the same Down key continue to the next group after City. Up from
+the next group returns to City. The outer region remembers the last field
+that actually received focus.
+
+```dart
+KataFocusGroup address(Widget street, Widget city) {
+  return KataFocusGroup(
+    id: 'address',
+    child: KataFocusRegion(
+      bubbleAtEdge: true,
+      groups: [
+        KataFocusGroup(id: 'street', child: street),
+        KataFocusGroup(id: 'city', child: city),
+      ],
+      builder: (_, fields) => Column(children: fields),
+    ),
+  );
+}
+```
+
+Both ordered and spatial regions hold arrows at their edges by default.
+When bubbling is enabled, a successful local move still consumes the key,
+including a wrap to a different stop. A single eligible stop can yield
+to an ancestor. Flutter delivers the original event, so an ancestor can
+use its own axis, reading direction or shortcut. Keep the outermost region
+at the default if focus should stop there.
+
+## Mounted fields that are hidden
+
+Both ordered and spatial regions skip fields under Flutter's `Offstage`
+when choosing an entry. If a rebuild hides the focused field, the region
+prefers an eligible sibling in the same group. If the whole group is
+offstage, it restores a neighboring group. A field clipped by scrolling
+can still receive focus and scroll into view.
+
+This applies to region entry and arrows. Flutter still handles Tab and
+explicit focus requests. Use `ExcludeFocus` when a mounted subtree must
+also stay out of Flutter's own traversal.
+
 ## What happens on a key press
 
 1. Child controls get the first chance to handle the key. A vertical region
@@ -46,7 +89,9 @@ unavailable group visible. The region excludes its descendants from focus.
    region stays put by default. Set `wrap: true` to cross to the opposite end.
 3. The region requests the remembered descendant if it is still eligible.
    Otherwise it uses the first eligible descendant in the Flutter focus tree.
-   A `KataList` has one focus stop and reveals its own active choice.
+   After movement or restoration, the region reveals the destination in
+   enclosing scroll views if it still has primary focus. A `KataList` has
+   one focus stop and reveals its own active choice.
 
 When a focused group disappears during a region rebuild, the region waits
 for Flutter to attach the new children. `KataFocusOrder.restore` tries the
