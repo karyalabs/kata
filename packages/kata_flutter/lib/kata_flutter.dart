@@ -299,15 +299,14 @@ class _KataListState extends State<KataList> {
               final edge =
                   key == LogicalKeyboardKey.home ||
                   key == LogicalKeyboardKey.end;
-              final outcome = controller.move(
+              controller.move(
                 edge ? delta * controller.state.items.length : delta,
                 extend: shift && !opensItem,
                 origin: Origin.keyboard,
               );
-              // A touch scroll may have hidden the cursor at a logical edge.
-              if (widget.itemExtent != null && outcome != Outcome.changed) {
-                _revealActive();
-              }
+              // A touch scroll can hide the cursor even when movement stops
+              // at an edge. Cursor changes share the same pending reveal.
+              _revealActive();
             },
         if (active != null)
           for (final key in const [
