@@ -27,6 +27,114 @@ void main() {
     picker.dispose();
   });
 
+  test('discovery follows unique focus across views without new events', () {
+    var listFocused = false;
+    var pickerFocused = false;
+    final first = inspector.watchSelection(list, readFocus: () => listFocused);
+    final second = inspector.watchPicker(
+      picker,
+      readFocus: () => pickerFocused,
+    );
+
+    expect(inspector.focusedTarget, isNull);
+    listFocused = true;
+    expect(inspector.focusedTarget, first);
+    pickerFocused = true;
+    expect(inspector.focusedTarget, isNull);
+    listFocused = false;
+    expect(inspector.focusedTarget, second);
+    expect(inspector.read(second)!.history, isEmpty);
+
+    inspector.detach(second);
+    expect(inspector.focusedTarget, isNull);
+    inspector.dispose();
+    expect(inspector.focusedTarget, isNull);
+  });
+
+  test('discovery skips missing, unknown and failing focus readers', () {
+    inspector.watchSelection(list);
+    inspector.watchSelection(list, readFocus: () => null);
+    inspector.watchPicker(picker, readFocus: () => throw StateError('private'));
+    var reads = 0;
+    final focused = inspector.watchPicker(
+      picker,
+      readFocus: () {
+        reads++;
+        return true;
+      },
+    );
+
+    expect(inspector.focusedTarget, focused);
+    expect(reads, 1);
+  });
+
+  test('focus can leave a list without moving its logical cursor', () {
+    var focused = true;
+    final id = inspector.watchSelection(list, readFocus: () => focused);
+    final before = inspector.read(id)!;
+    focused = false;
+    final after = inspector.read(id)!;
+
+    expect(before.hasFocus, isTrue);
+    expect(after.hasFocus, isFalse);
+    expect(after.toJson()['hasFocus'], isFalse);
+    expect(before.active, 1);
+    expect(after.active, before.active);
+    expect(after.revision, before.revision);
+    expect(after.history, isEmpty);
+  });
+
+  test('a focused picker can have no active result', () {
+    final id = inspector.watchPicker(picker, readFocus: () => true);
+    picker.open();
+    picker.search('sensitive query');
+    final snapshot = inspector.read(id)!;
+
+    expect(snapshot.isOpen, isTrue);
+    expect(snapshot.active, isNull);
+    expect(snapshot.hasFocus, isTrue);
+    expect(snapshot.toJson()['hasFocus'], isTrue);
+    expect(jsonEncode(snapshot), isNot(contains('sensitive query')));
+    expect(jsonEncode(snapshot), isNot(contains('private-')));
+  });
+
+  test('registrations sharing a controller report focus independently', () {
+    final unobserved = inspector.watchSelection(list);
+    bool? focused;
+    final observed = inspector.watchSelection(list, readFocus: () => focused);
+    for (final id in [unobserved, observed]) {
+      final snapshot = inspector.read(id)!;
+      expect(snapshot.hasFocus, isNull);
+      expect(snapshot.toJson(), isNot(contains('hasFocus')));
+    }
+
+    focused = true;
+    expect(inspector.read(observed)!.hasFocus, isTrue);
+    expect(inspector.read(unobserved)!.hasFocus, isNull);
+  });
+
+  test('focus readers run only on live reads, once per snapshot', () {
+    var reads = 0;
+    bool readFocus() {
+      reads++;
+      return true;
+    }
+
+    final id = inspector.watchSelection(list, readFocus: readFocus);
+    final other = inspector.watchPicker(picker, readFocus: readFocus);
+    list.move(1);
+    picker.open();
+    expect(reads, 0);
+
+    final snapshot = inspector.read(id)!;
+    inspector.detach(id);
+    expect(inspector.read(id), isNull);
+    inspector.dispose();
+    expect(inspector.read(other), isNull);
+    expect(snapshot.toJson()['hasFocus'], isTrue);
+    expect(reads, 1);
+  });
+
   test('stable ordinals distinguish duplicate labels through filtering', () {
     final id = inspector.watchPicker(picker);
     picker.open();
@@ -103,7 +211,10 @@ void main() {
     'the controller stream removes disposed targets without reusing IDs',
     () async {
       final first = SelectionController(_items);
-      final id = inspector.watchSelection(first);
+      final id = inspector.watchSelection(
+        first,
+        readFocus: () => fail('No read after controller disposal'),
+      );
       final done = first.events.drain<void>();
       first.dispose();
       await done;

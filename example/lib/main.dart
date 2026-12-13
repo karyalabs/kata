@@ -5,6 +5,7 @@ import 'package:kata_flutter/kata_flutter.dart';
 import 'package:kata_lab/command_palette.dart';
 import 'package:kata_lab/identity.dart';
 import 'package:kata_lab/lab_button.dart';
+import 'package:kata_lab/lab_inspection.dart';
 import 'package:kata_lab/project_picker.dart';
 import 'package:kata_lab/selection_lab.dart';
 import 'package:kata_lab/spatial_tv.dart';
@@ -18,7 +19,8 @@ void main() {
       'Geist',
     ], await rootBundle.loadString('assets/OFL.txt'));
   });
-  runApp(const Lab());
+  const inspect = kDebugMode && !kIsWeb && bool.fromEnvironment('KATA_INSPECT');
+  runApp(inspect ? const LabInspection(child: Lab()) : const Lab());
 }
 
 class Lab extends StatefulWidget {

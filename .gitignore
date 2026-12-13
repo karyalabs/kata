@@ -6,3 +6,7 @@ build/
 .DS_Store
 coverage/
 .fvm/
+
+/packages/kata/extension/devtools/
+/devtools_options.yaml
+/tool/devtools_panel/devtools_options.yaml

@@ -91,7 +91,16 @@ class KataPicker extends StatefulWidget {
   State<KataPicker> createState() => _KataPickerState();
 }
 
-class _KataPickerState extends State<KataPicker> {
+class _KataPickerState extends State<KataPicker> with _Inspected<KataPicker> {
+  FocusNode? _group;
+
+  @override
+  PickerController controllerOf(KataPicker widget) => widget.controller;
+
+  @override
+  int watch(InteractionInspector inspector) =>
+      inspector.watchPicker(_picker, readFocus: () => _group?.hasFocus);
+
   FocusNode get _trigger => widget.triggerFocusNode ?? _defaultTrigger;
 
   final _defaultTrigger = FocusNode(debugLabel: 'KataPicker trigger');
@@ -450,7 +459,11 @@ class _KataPickerState extends State<KataPicker> {
 
     // Keep the editor at the trigger's position even though Flutter attaches
     // its focus node after the controls that follow this picker.
-    final child = FocusTraversalGroup(child: widget.builder(context, parts));
+    final child = FocusTraversalGroup(
+      // Borrow the traversal group's node so tags and modal controls count.
+      onFocusNodeCreated: kDebugMode ? (node) => _group = node : null,
+      child: widget.builder(context, parts),
+    );
     if (!widget.dismissOnExit) {
       return child;
     }

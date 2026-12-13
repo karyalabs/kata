@@ -18,14 +18,20 @@ void main() {
     Choice('orbit', 'Orbit'),
   ]);
   final inspector = InteractionInspector(historyLimit: 8);
-  final id = inspector.watchPicker(picker);
+  var hasFocus = true;
+  final id = inspector.watchPicker(picker, readFocus: () => hasFocus);
   picker.open();
   picker.search('orb');
 
   final frame = inspector.read(id)!;
+  assert(frame.hasFocus == true);
   assert(frame.active == 2 && frame.selected.isEmpty);
   assert(frame.history.last.action == 'search');
   print(jsonEncode(frame));
+
+  hasFocus = false;
+  final next = inspector.read(id)!;
+  assert(next.hasFocus == false && next.revision == frame.revision);
 
   inspector.detach(id);
   inspector.dispose();
@@ -42,8 +48,9 @@ void main() {
   Filtering and reordering preserve those numbers. New or reintroduced IDs
   receive fresh numbers after `replaceItems`. A target outside the collection maps
   to null. Choice numbers have meaning only within the same registration.
-- `active` reports the logical cursor. Keyboard focus belongs to the host.
-  A host should display both separately. An anchor applies only to lists.
+- `active` reports the logical cursor. A list can retain that cursor after
+  focus leaves. A focused search field can have zero active results.
+  An anchor applies only to lists.
 - Actions describe supported operations. An empty target list means a
   component-level operation such as search. A permitted operation can
   still be a no-op. The inspector has no action dispatch API.
@@ -51,18 +58,112 @@ void main() {
   revisions. A rejected attempt can leave both revisions equal. A revoked
   port stops a request before it reaches a controller, so it emits no event.
 
+## Keyboard focus
+
+Pass an optional `readFocus` callback to either watch method. In Flutter,
+`readFocus: () => listFocusNode.hasFocus` reads the list's keyboard focus.
+For a picker, include its trigger, editor and any detached popup. A host
+with two views of one controller can give each registration its own reader.
+
+Each `read` samples the callback once. `hasFocus` is true for focus inside the
+component, false for focus elsewhere and null when unknown. The JSON key
+is omitted when unknown, including when no reader is registered. The value
+describes keyboard focus only. Screen reader focus may be elsewhere.
+
+Keep the reader synchronous and free of side effects. Focus changes do
+not advance the controller revision or append events. Refresh the snapshot
+when the host reports a focus change, even if the revision stayed the same.
+
+## Flutter registration
+
+Wrap the subtree you want to inspect in `KataInspectionScope` from
+`package:kata_flutter/kata_flutter.dart`. Pass the caller-owned
+`InteractionInspector` as `inspector` and the subtree as `child`. Only
+debug builds register views. The nearest scope wins. Each mounted
+`KataList` and `KataPicker` gets a distinct target, even for a shared
+controller. Rebuilding keeps history. Replacing the controller or registry
+starts a new target. Unmounting detaches it without disposing the controller.
+
+A list reads its existing focus node. A picker reads its traversal group,
+including tag buttons and the command palette's overlay. Registration adds
+no focus stops. Scope registration alone stays local. See the
+[lab wrapper](../example/lib/lab_inspection.dart) for the optional VM
+connection and the [panel guide](../tool/devtools_panel/README.md) for
+the native debug launch command.
+
 ## Lifetime and privacy
 
-The registry holds each watched controller until detach, stream completion
-or registry disposal. Detach immediately when replacing an owner. Set
-`historyLimit` to zero for current state only. Snapshots already returned to
-the caller remain readable. Dispose the controller separately.
+The registry holds the controller and optional reader until detach, stream
+completion or registry disposal. Detach before disposing a focus node
+captured by the reader. Set `historyLimit` to zero for current state only.
+Snapshots already returned to the caller remain readable. Dispose the
+controller separately.
 
 Snapshots omit application IDs, labels, search strings and command payloads.
 Their structure still reveals counts, relative positions and activity,
 including attempts on choices a scoped port cannot see. Keep them local.
 An agent receives only its own authorized port projection.
 
-This library registers no VM service and collects nothing until a host creates
-a registry and watches a controller. A debug-only DevTools adapter is tracked
-in [#9](https://github.com/karyalabs/kata/issues/9).
+## Debug VM service
+
+The core inspection library never registers a service. To let a local
+DevTools client inspect this isolate, import the optional adapter and
+connect an existing registry once during debug startup.
+
+```dart
+import 'package:kata/inspection.dart';
+import 'package:kata/inspection_service.dart';
+
+void main() {
+  final inspector = InteractionInspector();
+  final disconnect = exposeInspection(inspector);
+
+  // Register controllers as they mount and detach them as they leave.
+  // During host shutdown, disconnect before releasing the registry.
+  disconnect?.call();
+  inspector.dispose();
+}
+```
+
+Only one registry can be attached per isolate. Importing the adapter has
+no effect. Web, profile and release builds return null without registering
+an RPC. Gate creation of the inspector and watches separately if the app
+should collect no local diagnostics in those builds.
+
+### Reading the protocol
+
+Call `ext.kata.inspect` with the VM service's `isolateId`. Each result
+includes `type: KataInspection` and `version: 1`.
+
+- Send no additional parameters to get `session` and a list of numeric
+  `targets`. The list is live. A closed controller disappears when the
+  inspector receives the stream's completion.
+- Discovery also returns `focusedTarget`, the numeric ID of the only view
+  reporting keyboard focus. This field is null when no view or several
+  views report focus. Missing or throwing readers are skipped. Older
+  services omit the field, so clients must still support manual selection.
+  The inspector samples readers directly without constructing snapshots
+  for other targets. A later snapshot can reflect a newer focus state.
+- Send `session` and `target` as positive decimal strings to read a
+  `snapshot` with the same JSON as `InteractionInspector.read`. A missing
+  target or an expired session yields a null snapshot. Refresh the list
+  on reconnection, even if the new target numbers look familiar.
+- When discovery reports `supportsSummary: true`, add `summary=true` to
+  the target request for the DevTools panel. The response replaces
+  `visible` with `visibleCount`. It includes the first five ordinals in
+  `selected` and each action's `targets`, with exact totals in
+  `selectedCount` and `targetCount`. Focus, cursor and history are unchanged.
+  Omit the parameter to retrieve complete lists or talk to older services.
+  This limits the data sent over the VM connection. The debug isolate
+  still constructs the local snapshot.
+- Disconnecting clears the registry reference. The RPC stays registered
+  until isolate shutdown and returns a null session and no targets while
+  disconnected. Calling a previous disconnect callback again is harmless.
+
+Keep the VM service private. Any connected client can read all watched
+targets. The adapter accepts no writes and omits host exceptions from
+error details. A session identifies a registration and grants no authority.
+
+Run `dart test test/inspection_service_test.dart` from `packages/kata` to
+exercise the real service on loopback. To browse targets and history, build the
+[local DevTools extension](../tool/devtools_panel/README.md).
