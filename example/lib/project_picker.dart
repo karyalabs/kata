@@ -2,6 +2,7 @@ import 'package:flutter/widgets.dart';
 import 'package:kata/kata.dart';
 import 'package:kata_flutter/kata_flutter.dart';
 import 'package:kata_lab/identity.dart';
+import 'package:kata_lab/picker_view.dart';
 
 /// A single-select example with a local inspector and no shared list cursor.
 class ProjectPicker extends StatefulWidget {
@@ -33,75 +34,8 @@ class _ProjectPickerState extends State<ProjectPicker> {
     super.dispose();
   }
 
-  String get selection {
-    final id = picker.state.selected.firstOrNull;
-    if (id == null) {
-      return 'Choose a project';
-    }
-    return picker.items.firstWhere((item) => item.id == id).label;
-  }
-
-  Widget _trigger(BuildContext context, {required bool focused}) {
-    return Container(
-      padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 14),
-      decoration: BoxDecoration(
-        color: colors.surface,
-        border: Border.all(
-          color: focused ? colors.action : colors.rule,
-          width: focused ? 2 : 1,
-        ),
-      ),
-      child: Row(
-        children: [
-          Expanded(child: Text(selection)),
-          Text(picker.state.isOpen ? 'Close' : 'Search', style: muted),
-        ],
-      ),
-    );
-  }
-
-  Widget _input(
-    BuildContext context,
-    TextEditingController text,
-    FocusNode focus,
-    VoidCallback submit,
-  ) {
-    return Padding(
-      padding: const EdgeInsets.all(16),
-      child: EditableText(
-        controller: text,
-        focusNode: focus,
-        style: DefaultTextStyle.of(context).style,
-        cursorColor: colors.action,
-        backgroundCursorColor: colors.surface,
-        onEditingComplete: submit,
-        autocorrect: false,
-      ),
-    );
-  }
-
-  Widget _row(
-    BuildContext context,
-    Choice item, {
-    required bool active,
-    required bool selected,
-  }) {
-    return Container(
-      padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 12),
-      decoration: BoxDecoration(
-        color: colors.surface,
-        border: active ? Border.all(color: colors.action) : null,
-      ),
-      child: Row(
-        children: [
-          Expanded(child: Text(item.label, style: item.enabled ? null : muted)),
-          if (!item.enabled) Text('Archived', style: muted),
-          if (selected)
-            Text('Selected', style: TextStyle(color: colors.action)),
-        ],
-      ),
-    );
-  }
+  String get selection =>
+      picker.selectedItems.firstOrNull?.label ?? 'Choose a project';
 
   Widget _layout(BuildContext context, PickerParts parts) {
     return Column(
@@ -111,16 +45,7 @@ class _ProjectPickerState extends State<ProjectPicker> {
         parts.trigger,
         if (parts.isOpen) ...[
           ColoredBox(color: colors.panel, child: parts.input!),
-          if (picker.state.visible.isEmpty)
-            const Padding(
-              padding: EdgeInsets.all(16),
-              child: Text('No matching projects'),
-            )
-          else
-            ConstrainedBox(
-              constraints: const BoxConstraints(maxHeight: 200),
-              child: parts.options,
-            ),
+          PickerView(widget.colors).results(parts),
         ],
       ],
     );
@@ -129,6 +54,7 @@ class _ProjectPickerState extends State<ProjectPicker> {
   @override
   Widget build(BuildContext context) {
     final event = latest;
+    final view = PickerView(colors);
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
@@ -142,9 +68,13 @@ class _ProjectPickerState extends State<ProjectPicker> {
         KataPicker(
           controller: picker,
           label: 'Project picker, $selection',
-          triggerBuilder: _trigger,
-          inputBuilder: _input,
-          itemBuilder: _row,
+          triggerBuilder: (_, {required focused}) => view.trigger(
+            selection,
+            picker.state.isOpen ? 'Close' : 'Search',
+            focused: focused,
+          ),
+          inputBuilder: view.input,
+          itemBuilder: view.row,
           builder: _layout,
         ),
         const SizedBox(height: 12),

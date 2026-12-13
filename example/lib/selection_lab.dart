@@ -1,3 +1,4 @@
+import 'package:kata/agent.dart';
 import 'package:kata/kata.dart';
 
 /// Both views run the same local simulation. Only the host sees raw events.
@@ -19,16 +20,36 @@ final class SelectionLab {
     Choice('nova', 'Nova'),
   ]);
 
-  late final _port = SelectionPort(
+  late SelectionSession _session = _connect();
+  int _generation = 1;
+  SelectionRequest? _pending;
+  SelectionResult? _lastResult;
+
+  SelectionSession _connect() => SelectionSession(
     controller,
     visible: ['orbit', 'mesa'],
     writable: ['orbit'],
   );
 
   final _history = <Transition>[];
-  ({int revision, bool selected})? _pending;
+
+  /// Public example data comes from the authorized projection alone.
+  SelectionSnapshot get agentView => _session.snapshot();
+
+  String get agentLabel => 'Agent view · session $_generation';
+
+  /// Leave any queued message intact so its old session can be tested.
+  void replaceSession() {
+    _session.revoke();
+    _session = _connect();
+    _generation++;
+    _lastResult = null;
+  }
 
   Iterable<Transition> get history => _history;
+
+  /// Clear the visible event log without resetting selection or permissions.
+  void clearHistory() => _history.clear();
 
   String get requestLabel {
     final queued = _pending;
@@ -44,11 +65,15 @@ final class SelectionLab {
       return 'Queued at revision ${queued.revision}. '
           'Change a row before applying to test a stale request.';
     }
-    if (_history.firstOrNull?.outcome == Outcome.stale) {
-      return 'Rejected. Your selection changed after the snapshot. '
-          'Queue a new request to retry.';
-    }
-    return 'The agent can edit Orbit and read Mesa. Other projects are hidden.';
+    return switch (_lastResult) {
+      SelectionResult.stale =>
+        'Rejected. The list changed after the snapshot. Queue a new request.',
+      SelectionResult.wrongSession =>
+        'Rejected. This request belongs to a previous session.',
+      SelectionResult.changed => 'Applied. The list cursor stayed in place.',
+      null => 'Queue a request, then change a row or start a new session.',
+      final result => 'Request result · ${result.code}',
+    };
   }
 
   /// The second press submits the original revision, even after a user edit.
@@ -56,27 +81,30 @@ final class SelectionLab {
     final queued = _pending;
     if (queued != null) {
       _pending = null;
-      _port.setSelected(
-        'orbit',
-        selected: queued.selected,
-        revision: queued.revision,
-      );
+      _lastResult = _session.apply(queued.toJson());
       return;
     }
 
-    final snapshot = _port.snapshot();
-    final items = snapshot['items']! as List<Object?>;
-    final orbit = items.cast<Map<String, Object>>().singleWhere(
-      (item) => item['id'] == 'orbit',
-    );
-    _pending = (
-      revision: snapshot['revision']! as int,
-      selected: orbit['selected'] == false,
-    );
+    final orbit = agentView.items.singleWhere((item) => item.id == 'orbit');
+    _pending = orbit.request!;
+    _lastResult = null;
   }
 
   void dispose() {
-    _port.revoke();
+    _session.revoke();
     controller.dispose();
+  }
+}
+
+/// Both hosts present the same permissions and membership.
+extension AgentRow on SelectionOffer {
+  String get description {
+    final membership = selected ? 'Selected' : 'Unselected';
+    final permission = switch (request?.selected) {
+      true => 'can select',
+      false => 'can deselect',
+      null => 'read only',
+    };
+    return '$membership · $permission';
   }
 }

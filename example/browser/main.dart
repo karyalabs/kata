@@ -1,10 +1,11 @@
 import 'dart:js_interop';
 
 import 'package:kata/kata.dart';
+import 'package:kata_lab/commands.dart';
 import 'package:kata_lab/selection_lab.dart';
 import 'package:web/web.dart';
 
-part 'project_picker.dart';
+part 'browser_picker.dart';
 
 HTMLElement element(String id) => document.getElementById(id)! as HTMLElement;
 
@@ -13,7 +14,21 @@ void main() {
   view.mount();
   element('startup').remove();
   element('lab').removeAttribute('hidden');
-  element('projects').focus(FocusOptions(preventScroll: true));
+  _followLink();
+  window.addEventListener('hashchange', ((Event _) => _followLink()).toJS);
+}
+
+void _followLink() {
+  final target = switch (window.location.hash) {
+    '#picker' || '#picker-trigger' => 'picker-trigger',
+    '#commands' => 'commands-trigger',
+    '#tags' => 'tags-trigger',
+    '#projects' || '#list' => 'projects',
+    _ => null,
+  };
+  if (target != null) {
+    element(target).focus();
+  }
 }
 
 /// The browser draws the controls. Selection and permissions live in Dart.
@@ -44,11 +59,30 @@ final class BrowserLab {
       projects.append(row);
     }
 
-    ProjectPicker(lab.controller.state.items).mount();
+    final items = lab.controller.state.items;
+    BrowserPicker('picker', PickerController(items)).mount();
+    BrowserPicker(
+      'tags',
+      PickerController(items, mode: PickerMode.multiple),
+    ).mount();
+    BrowserPicker(
+      'commands',
+      PickerController(labCommands, mode: PickerMode.command),
+      onCommand: _runCommand,
+    ).mount();
+
+    for (final id in ['list', 'picker', 'commands', 'tags']) {
+      _mountInspector(id);
+    }
     projects.onKeyDown.listen(_onKey);
     lab.controller.events.listen((_) => _render());
     element('request').onClick.listen((_) {
       lab.request();
+      _renderRequest();
+    });
+
+    element('new-session').onClick.listen((_) {
+      lab.replaceSession();
       _renderRequest();
     });
 
@@ -57,6 +91,51 @@ final class BrowserLab {
       (_) => _setTheme(!document.body!.classList.contains('dark')),
     );
     _render();
+  }
+
+  void _runCommand(String id) {
+    switch (id) {
+      case 'theme':
+        _setTheme(!document.body!.classList.contains('dark'));
+      case 'clear':
+        lab.clearHistory();
+        _renderHistory();
+        _renderRequest();
+    }
+  }
+
+  void _mountInspector(String id) {
+    final group = element(id);
+    final focus = element('$id-focus');
+    group.addEventListener(
+      'focusin',
+      ((FocusEvent event) {
+        final target = event.target as HTMLElement;
+        focus.textContent =
+            target.getAttribute('data-focus') ??
+            target.getAttribute('aria-label') ??
+            target.localName;
+      }).toJS,
+    );
+    group.addEventListener(
+      'focusout',
+      ((FocusEvent _) {
+        focus.textContent = '—';
+      }).toJS,
+    );
+
+    final copy = element('$id-copy');
+    copy.onClick.listen((_) async {
+      try {
+        await window.navigator.clipboard
+            .writeText(element('$id-code').textContent!)
+            .toDart;
+        copy.textContent = 'Copied';
+      } catch (_) {
+        copy.textContent = 'Select code to copy';
+      }
+    });
+    copy.onBlur.listen((_) => copy.textContent = 'Copy Dart');
   }
 
   void _setTheme(bool dark) {
@@ -101,6 +180,14 @@ final class BrowserLab {
   }
 
   void _renderRequest() {
+    element('agent-label').textContent = lab.agentLabel;
+    final rows = element('agent-items')..textContent = '';
+    for (final item in lab.agentView.items) {
+      final row = HTMLDivElement();
+      row.append(document.createElement('dt')..textContent = item.label);
+      row.append(document.createElement('dd')..textContent = item.description);
+      rows.append(row);
+    }
     element('status').textContent = lab.status;
     element('request').textContent = lab.requestLabel;
   }

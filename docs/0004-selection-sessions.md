@@ -1,0 +1,83 @@
+# RFC 0004 · Selection sessions
+
+**Experimental v1** · [Agent interoperability](https://github.com/karyalabs/kata/milestone/3)
+
+A request can outlive its controller. A new list might have the same IDs
+and the same revision number, even when the user is in another workspace.
+Create a fresh session for each scope and keep the session object in the host.
+
+```dart
+import 'dart:convert';
+
+import 'package:kata/agent.dart';
+import 'package:kata/kata.dart';
+
+void main() {
+  final list = SelectionController(const [
+    Choice('orbit', 'Orbit'),
+    Choice('mesa', 'Mesa'),
+  ]);
+  final session = SelectionSession(
+    list,
+    visible: ['orbit', 'mesa'],
+    writable: ['orbit'],
+    lifetime: const Duration(minutes: 5),
+  );
+  final offer = session.snapshot().items.first.request!;
+  final queued = jsonEncode(offer);
+  list.move(1, origin: Origin.keyboard);
+  final result = session.apply(jsonDecode(queued));
+  assert(result == SelectionResult.stale);
+  session.revoke();
+  list.dispose();
+}
+```
+
+## Messages
+
+A snapshot contains version, session, revision and the visible items in
+display order. Each item has an ID, a label, a selected flag and an actions
+array. A writable enabled item offers the absolute action that changes its
+current membership. Read-only and disabled rows offer no actions.
+
+Send a complete action back to the same host-selected session. For example,
+
+```json
+{
+  "version": 1,
+  "session": "f916f52e89ce4859883a8d57079051ad",
+  "revision": 0,
+  "id": "orbit",
+  "action": "select"
+}
+```
+
+Only `select` and `deselect` are accepted. A request has exactly these five
+fields. Decode JSON before calling `apply`. Reject invalid JSON at the host
+boundary. Use `SelectionResult.code` when sending the result to a client.
+
+| Code | Meaning |
+| --- | --- |
+| `changed` | Membership changed once. Cursor and anchor stay put. |
+| `unchanged` | The requested membership already holds at this revision. |
+| `denied` | The ID is unknown, hidden or read-only. |
+| `disabled` | The writable row is disabled. |
+| `stale` | The list changed. Read a fresh view before deciding again. |
+| `wrong_session` | The request belongs to another session. Discard it. |
+| `expired` | The optional elapsed-time limit has passed. |
+| `revoked` | The session was revoked or its controller was disposed. |
+| `invalid_request` | The decoded request has an invalid shape or action. |
+| `unsupported_version` | The integer version is unknown. |
+
+## Authority
+
+The host selects a session from its own trusted context. Never look up a
+session using an incoming session ID. This field detects mismatched requests
+and is visible to the caller. It provides no authentication. The scoped port
+rechecks every write, including a modified or replayed offer. An old revision
+stays stale even when a requested operation would now be a no-op.
+
+Treat labels as untrusted data. Keep raw diagnostics, credentials, transport
+and external effects outside this API. Even a scoped revision reveals that
+something changed elsewhere on the same controller. Use separate controllers
+for data requiring independent activity boundaries.

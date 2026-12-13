@@ -11,18 +11,44 @@ SelectionController make() => SelectionController(const [
   Choice('c', 'Last'),
 ]);
 
-Widget host(SelectionController controller) => Directionality(
-  textDirection: TextDirection.ltr,
-  child: KataList(
-    controller: controller,
-    autofocus: true,
-    itemBuilder: (_, item, {required active, required selected}) => Text(
-      '${item.label} ${active ? "active" : ""} ${selected ? "chosen" : ""}',
-    ),
-  ),
-);
+Widget host(SelectionController controller, {FocusNode? node}) =>
+    Directionality(
+      textDirection: TextDirection.ltr,
+      child: KataList(
+        controller: controller,
+        focusNode: node,
+        autofocus: node == null,
+        itemBuilder: (_, item, {required active, required selected}) => Text(
+          '${item.label} ${active ? "active" : ""} ${selected ? "chosen" : ""}',
+        ),
+      ),
+    );
 
 void main() {
+  testWidgets('a host can focus the list and reuse its node after unmount', (
+    tester,
+  ) async {
+    final controller = make();
+    final node = FocusNode(skipTraversal: true);
+    addTearDown(controller.dispose);
+    addTearDown(node.dispose);
+
+    await tester.pumpWidget(host(controller, node: node));
+    node.requestFocus();
+    await tester.pumpAndSettle();
+    expect(node.hasPrimaryFocus, isTrue);
+    await tester.sendKeyEvent(LogicalKeyboardKey.arrowDown);
+    await tester.pumpAndSettle();
+    expect(controller.state.active, 'c');
+
+    await tester.pumpWidget(const SizedBox());
+    await tester.pumpWidget(Focus(focusNode: node, child: const SizedBox()));
+    node.requestFocus();
+    await tester.pumpAndSettle();
+    expect(node.hasPrimaryFocus, isTrue);
+    expect(node.skipTraversal, isTrue);
+  });
+
   testWidgets('Home and End reveal the active row in a short viewport', (
     tester,
   ) async {

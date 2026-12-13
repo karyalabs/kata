@@ -76,10 +76,19 @@ to one single-line `EditableText`. The cursor stays in that field while the
 active row changes. Give options a height limit and render an empty state
 when no choices match. Row builders get the choice, active and selected flags.
 
-The current experiment mounts all parts in one layout and eagerly builds
-visible rows. Separate overlay placement, a modal command palette and removable
-chips remain open design tests. See [#5](https://github.com/karyalabs/kata/issues/5)
-and [#6](https://github.com/karyalabs/kata/issues/6).
+The [command palette](../example/lib/command_palette.dart) keeps the
+trigger in place and puts the editor and results in an `OverlayPortal`.
+Set `dismissOnExit: false` only when a host supplies its own dismissal and
+focus policy. The dialog owns a closed focus scope, a close button and a
+modal barrier. It dispatches local actions from `event.command` alone.
+An unavailable command never emits an invocation.
+
+The [tag picker](../example/lib/tag_picker.dart) supplies a `PickerTags`
+builder and a localized removal label. Place `parts.tags` outside the popup
+so that they survive filtering and dismissal. Each tag is a separate action.
+Shift+Tab from the field reaches the preceding tag. Delete, Backspace, Enter
+and Space remove it and return focus to the field, or to the trigger when
+closed. Leaving the group dismisses the popup without reclaiming focus.
 
 ## What one gesture means
 
@@ -93,7 +102,7 @@ and [#6](https://github.com/karyalabs/kata/issues/6).
 - Enter commits the cursor. Pointer and semantic activation name a visible ID.
   Single selection replaces and closes. Multiple selection toggles and stays
   open. Command activation emits one ID and closes. The host runs the command.
-- Escape dismisses and returns focus to the opener. The picker occupies one
+- Escape dismisses and returns focus to the opener. The single-select picker occupies one
   Tab stop. The editor replaces the trigger while open. Tab and Shift+Tab
   dismiss and continue to the next or previous control in host order.
   Outside taps preserve the tapped destination. Closing clears
@@ -119,7 +128,37 @@ Events are trusted, local diagnostics. Query text can be private. Never expose
 the raw stream as an agent tool or persist it by default. A command ID carries
 no authority. Agent requests need their own scoped capability in milestone 03.
 
-This experiment scans small, fixed collections. Should a host provide ranking
-or async results? Should multiple selection clear the query on commit? Can a
-builder move a popup into an overlay without losing focus or semantics?
-Use the same behavioral fixtures across all three designs before deciding.
+## Results from three Flutter hosts
+
+[The shared suite](../example/test/picker_contract_test.dart) mounts the
+dropdown, modal palette and tag picker. Each runs the same disabled-only
+filter, navigation, empty result, Escape, semantic activation and disposal
+checks. The suite reads a real controller and invokes the rendered controls.
+
+| Decision | Evidence |
+| --- | --- |
+| Keep the controller atomic | All three use the same cursor and filtering. Only commitment differs. |
+| Expose `hasResults` on the parts | Each layout repeated the same empty check. Disabled matches must remain visible even when there is no cursor. |
+| Keep layout in the host | The dialog uses a portal and a closed focus scope. Inline controls yield to surrounding fields. |
+| Keep the filter on a tag toggle | A second choice and removal of a filtered-out tag both work without retyping. |
+| Keep the API experimental | The examples use small, fixed collections. Ranking, async loading, virtualization and platform screen-reader checks remain open. |
+
+The same [presentation helpers](../example/lib/picker_view.dart) draw text
+fields, options and empty states in all three examples. No shared helper
+executes commands, decides traversal outside the component or stores a
+second copy of the selection.
+
+## Focus from the surrounding app
+
+Pass a long-lived Flutter `FocusNode` to `KataList.focusNode` or
+`KataPicker.triggerFocusNode` to enter a control from a shortcut or a form.
+The host owns and disposes that node. When the picker opens, its editor
+replaces the trigger in the tab order. Escape returns to the same trigger.
+
+Removing a focused tag through the controller returns focus to the editor
+while open and to the trigger while closed. If the host removes the entire
+control, it should request focus on the next logical field before unmounting.
+
+When reusing a trigger node after unmounting an open picker, attach it with
+`Focus.withExternalFocusNode`. A plain `Focus` can copy the previous
+ancestor's traversal exclusion into the node during attachment.

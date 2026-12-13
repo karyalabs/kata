@@ -23,6 +23,7 @@ class KataList extends StatefulWidget {
     super.key,
     required this.controller,
     required this.itemBuilder,
+    this.focusNode,
     this.autofocus = false,
   });
 
@@ -30,12 +31,17 @@ class KataList extends StatefulWidget {
   final ChoiceBuilder itemBuilder;
   final bool autofocus;
 
+  /// Caller-owned entry point for the entire list. Rows share this tab stop.
+  final FocusNode? focusNode;
+
   @override
   State<KataList> createState() => _KataListState();
 }
 
 class _KataListState extends State<KataList> {
-  final _focus = FocusNode(debugLabel: 'KataList');
+  FocusNode get _focus => widget.focusNode ?? _defaultFocus;
+
+  final _defaultFocus = FocusNode(debugLabel: 'KataList');
   final _rows = <String, GlobalKey>{};
   late StreamSubscription<Transition> _subscription;
 
@@ -92,7 +98,7 @@ class _KataListState extends State<KataList> {
   @override
   void dispose() {
     _subscription.cancel();
-    _focus.dispose();
+    _defaultFocus.dispose();
     super.dispose();
   }
 
@@ -136,57 +142,59 @@ class _KataListState extends State<KataList> {
           ): () =>
               _activate(active, Origin.keyboard),
       },
-      child: Focus(
-        focusNode: _focus,
-        autofocus: widget.autofocus,
-        canRequestFocus: active != null,
-        includeSemantics: false,
-        onFocusChange: (focused) {
-          setState(() {});
-          if (focused) {
-            _revealActive();
-          }
-        },
-        child: Column(
-          mainAxisSize: MainAxisSize.min,
-          crossAxisAlignment: CrossAxisAlignment.stretch,
-          children: [
-            for (final item in state.items)
-              Semantics(
-                key: _rows.putIfAbsent(item.id, GlobalKey.new),
-                container: true,
-                excludeSemantics: true,
-                label: item.label,
-                enabled: item.enabled,
-                focusable: item.enabled,
-                focused: _focus.hasFocus && active == item.id,
-                selected: state.selected.contains(item.id),
-                onTap: item.enabled
-                    ? () => _activate(item.id, Origin.accessibility)
-                    : null,
-                child: MouseRegion(
-                  cursor: item.enabled
-                      ? SystemMouseCursors.click
-                      : SystemMouseCursors.forbidden,
-                  child: GestureDetector(
-                    behavior: HitTestBehavior.opaque,
-                    onTap: item.enabled
-                        ? () => _activate(
-                            item.id,
-                            Origin.pointer,
-                            extend: HardwareKeyboard.instance.isShiftPressed,
-                          )
-                        : null,
-                    child: widget.itemBuilder(
-                      context,
-                      item,
-                      active: _focus.hasFocus && active == item.id,
-                      selected: state.selected.contains(item.id),
+      child: ExcludeFocus(
+        excluding: active == null,
+        child: Focus.withExternalFocusNode(
+          focusNode: _focus,
+          autofocus: widget.autofocus,
+          includeSemantics: false,
+          onFocusChange: (focused) {
+            setState(() {});
+            if (focused) {
+              _revealActive();
+            }
+          },
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: [
+              for (final item in state.items)
+                Semantics(
+                  key: _rows.putIfAbsent(item.id, GlobalKey.new),
+                  container: true,
+                  excludeSemantics: true,
+                  label: item.label,
+                  enabled: item.enabled,
+                  focusable: item.enabled,
+                  focused: _focus.hasFocus && active == item.id,
+                  selected: state.selected.contains(item.id),
+                  onTap: item.enabled
+                      ? () => _activate(item.id, Origin.accessibility)
+                      : null,
+                  child: MouseRegion(
+                    cursor: item.enabled
+                        ? SystemMouseCursors.click
+                        : SystemMouseCursors.forbidden,
+                    child: GestureDetector(
+                      behavior: HitTestBehavior.opaque,
+                      onTap: item.enabled
+                          ? () => _activate(
+                              item.id,
+                              Origin.pointer,
+                              extend: HardwareKeyboard.instance.isShiftPressed,
+                            )
+                          : null,
+                      child: widget.itemBuilder(
+                        context,
+                        item,
+                        active: _focus.hasFocus && active == item.id,
+                        selected: state.selected.contains(item.id),
+                      ),
                     ),
                   ),
                 ),
-              ),
-          ],
+            ],
+          ),
         ),
       ),
     );

@@ -10,6 +10,15 @@ typedef PickerInputBuilder =
       VoidCallback onEditingComplete,
     );
 
+/// The host draws the tag and localizes its removal action. The binding
+/// supplies focus, keyboard shortcuts, pointer and semantics activation.
+final class PickerTags {
+  const PickerTags({required this.builder, required this.removalLabel});
+
+  final Widget Function(BuildContext, Choice, {required bool focused}) builder;
+  final String Function(Choice) removalLabel;
+}
+
 /// Place the trigger and, while open, the editor and scrollable options.
 /// Give [options] a bounded height for long collections.
 final class PickerParts {
@@ -17,11 +26,20 @@ final class PickerParts {
     required this.trigger,
     required this.input,
     required this.options,
+    required this.tags,
+    required this.hasResults,
   });
 
   final Widget trigger;
   final Widget? input;
   final Widget? options;
+
+  /// True when the open popup contains matches, including disabled choices.
+  final bool hasResults;
+
+  /// Removal buttons in selection order, including filtered-out choices.
+  /// Place them outside the conditional that hides the options on close.
+  final List<Widget> tags;
 
   bool get isOpen => input != null;
 }
@@ -39,7 +57,16 @@ class KataPicker extends StatefulWidget {
     required this.label,
     required this.inputBuilder,
     required this.itemBuilder,
+    this.dismissOnExit = true,
+    this.triggerFocusNode,
+    this.tags,
   });
+
+  /// Caller-owned focus target for the closed picker and for focus restoration.
+  final FocusNode? triggerFocusNode;
+
+  /// Expose removal buttons through [PickerParts.tags] in multi-select mode.
+  final PickerTags? tags;
 
   final PickerController controller;
   final Widget Function(BuildContext, PickerParts) builder;
@@ -48,16 +75,23 @@ class KataPicker extends StatefulWidget {
   final PickerInputBuilder inputBuilder;
   final ChoiceBuilder itemBuilder;
 
+  /// Dismiss when focus or a tap leaves the inline picker. Set this to false
+  /// when a surrounding dialog owns traversal and barrier dismissal.
+  final bool dismissOnExit;
+
   @override
   State<KataPicker> createState() => _KataPickerState();
 }
 
 class _KataPickerState extends State<KataPicker> {
-  final _trigger = FocusNode(debugLabel: 'KataPicker trigger');
+  FocusNode get _trigger => widget.triggerFocusNode ?? _defaultTrigger;
+
+  final _defaultTrigger = FocusNode(debugLabel: 'KataPicker trigger');
   final _input = FocusNode(debugLabel: 'KataPicker input');
   final _text = TextEditingController();
   final _rows = <String, GlobalKey>{};
   late StreamSubscription<PickerTransition> _subscription;
+  String? _focusedTag;
   bool _syncing = false;
   bool _returnFocus = true;
 
@@ -92,7 +126,7 @@ class _KataPickerState extends State<KataPicker> {
   void dispose() {
     _subscription.cancel();
     _text.dispose();
-    _trigger.dispose();
+    _defaultTrigger.dispose();
     _input.dispose();
     super.dispose();
   }
@@ -132,6 +166,13 @@ class _KataPickerState extends State<KataPicker> {
     }
     if (!event.after.isOpen || event.before.query != event.after.query) {
       _syncText();
+    }
+
+    // A host can remove a tag through the controller without activating
+    // its button. Recover focus only if that button is about to disappear.
+    if (event.action == PickerAction.remove && event.target == _focusedTag) {
+      _focusedTag = null;
+      _focusAfterRemoval();
     }
 
     setState(() {});
@@ -195,10 +236,6 @@ class _KataPickerState extends State<KataPicker> {
     }
 
     final key = event.logicalKey;
-    if (key == LogicalKeyboardKey.tab) {
-      _leave(Origin.keyboard);
-      return KeyEventResult.ignored;
-    }
     if (keyboard.isShiftPressed) {
       return KeyEventResult.ignored;
     }
@@ -237,22 +274,24 @@ class _KataPickerState extends State<KataPicker> {
           SingleActivator(key, includeRepeats: false): () =>
               _toggle(Origin.keyboard),
       },
-      child: Focus(
-        focusNode: _trigger,
+      child: ExcludeFocusTraversal(
         // The editor replaces the trigger in traversal while open. Escape
         // and commit can still request focus on the trigger directly.
-        skipTraversal: _picker.state.isOpen,
-        onFocusChange: (_) => setState(() {}),
-        child: Semantics(
-          button: true,
-          label: widget.label,
-          expanded: _picker.state.isOpen,
-          excludeSemantics: true,
-          onTap: () => _toggle(Origin.accessibility),
-          child: GestureDetector(
-            behavior: HitTestBehavior.opaque,
-            onTap: () => _toggle(Origin.pointer),
-            child: widget.triggerBuilder(context, focused: _trigger.hasFocus),
+        excluding: _picker.state.isOpen,
+        child: Focus.withExternalFocusNode(
+          focusNode: _trigger,
+          onFocusChange: (_) => setState(() {}),
+          child: Semantics(
+            button: true,
+            label: widget.label,
+            expanded: _picker.state.isOpen,
+            excludeSemantics: true,
+            onTap: () => _toggle(Origin.accessibility),
+            child: GestureDetector(
+              behavior: HitTestBehavior.opaque,
+              onTap: () => _toggle(Origin.pointer),
+              child: widget.triggerBuilder(context, focused: _trigger.hasFocus),
+            ),
           ),
         ),
       ),
@@ -299,6 +338,41 @@ class _KataPickerState extends State<KataPicker> {
     );
   }
 
+  void _focusAfterRemoval() {
+    final destination = _picker.state.isOpen ? _input : _trigger;
+    destination.requestFocus();
+  }
+
+  List<Widget> _buildTags() {
+    final tags = widget.tags;
+    if (tags == null || _picker.mode != PickerMode.multiple) {
+      return const [];
+    }
+
+    return List.unmodifiable([
+      for (final item in _picker.selectedItems)
+        _RemovalButton(
+          key: ValueKey(item.id),
+          label: tags.removalLabel(item),
+          onFocusChange: (focused) {
+            if (focused) {
+              _focusedTag = item.id;
+            } else if (_focusedTag == item.id) {
+              _focusedTag = null;
+            }
+          },
+          onRemove: (origin) {
+            if (_focusedTag != item.id) {
+              _focusAfterRemoval();
+            }
+            _picker.remove(item.id, origin: origin);
+          },
+          builder: (context, focused) =>
+              tags.builder(context, item, focused: focused),
+        ),
+    ]);
+  }
+
   Widget _buildOptions() {
     return SingleChildScrollView(
       child: Column(
@@ -316,12 +390,99 @@ class _KataPickerState extends State<KataPicker> {
       trigger: _buildTrigger(),
       input: open ? _buildInput() : null,
       options: open ? _buildOptions() : null,
+      tags: _buildTags(),
+      hasResults: _picker.state.visible.isNotEmpty,
     );
+
+    // Keep the editor at the trigger's position even though Flutter attaches
+    // its focus node after the controls that follow this picker.
+    final child = FocusTraversalGroup(child: widget.builder(context, parts));
+    if (!widget.dismissOnExit) {
+      return child;
+    }
 
     return TextFieldTapRegion(
       child: TapRegion(
         onTapOutside: open ? (_) => _leave(Origin.pointer) : null,
-        child: widget.builder(context, parts),
+        child: Focus(
+          canRequestFocus: false,
+          onFocusChange: _handleGroupFocus,
+          onKeyEvent: _dismissFromTag,
+          child: child,
+        ),
+      ),
+    );
+  }
+
+  // Moving between the editor and a tag preserves the current filter.
+  void _handleGroupFocus(bool focused) {
+    if (!focused && mounted && _picker.state.isOpen) {
+      _leave(Origin.keyboard);
+    }
+  }
+
+  KeyEventResult _dismissFromTag(FocusNode node, KeyEvent event) {
+    if (event is KeyDownEvent &&
+        event.logicalKey == LogicalKeyboardKey.escape &&
+        !_input.hasFocus &&
+        _picker.state.isOpen) {
+      _picker.dismiss(origin: Origin.keyboard);
+      return KeyEventResult.handled;
+    }
+    return KeyEventResult.ignored;
+  }
+}
+
+class _RemovalButton extends StatefulWidget {
+  const _RemovalButton({
+    required super.key,
+    required this.label,
+    required this.onFocusChange,
+    required this.onRemove,
+    required this.builder,
+  });
+
+  final String label;
+  final ValueChanged<bool> onFocusChange;
+  final ValueChanged<Origin> onRemove;
+  final Widget Function(BuildContext, bool) builder;
+
+  @override
+  State<_RemovalButton> createState() => _RemovalButtonState();
+}
+
+class _RemovalButtonState extends State<_RemovalButton> {
+  bool _focused = false;
+
+  @override
+  Widget build(BuildContext context) {
+    return CallbackShortcuts(
+      bindings: {
+        for (final key in const [
+          LogicalKeyboardKey.enter,
+          LogicalKeyboardKey.space,
+          LogicalKeyboardKey.delete,
+          LogicalKeyboardKey.backspace,
+        ])
+          SingleActivator(key, includeRepeats: false): () =>
+              widget.onRemove(Origin.keyboard),
+      },
+      child: Focus(
+        onFocusChange: (value) {
+          widget.onFocusChange(value);
+          setState(() => _focused = value);
+        },
+        child: Semantics(
+          button: true,
+          label: widget.label,
+          excludeSemantics: true,
+          onTap: () => widget.onRemove(Origin.accessibility),
+          child: GestureDetector(
+            behavior: HitTestBehavior.opaque,
+            onTap: () => widget.onRemove(Origin.pointer),
+            child: widget.builder(context, _focused),
+          ),
+        ),
       ),
     );
   }

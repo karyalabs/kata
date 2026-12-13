@@ -10,7 +10,7 @@
 </p>
 
 <p align="center">
-  <a href="https://karyalabs.dev/kata/app/"><b>Try the selection lab</b></a> ·
+  <a href="https://karyalabs.dev/kata/app/"><b>Try the interaction lab</b></a> ·
   <a href="#quick-start">Quick start</a> ·
   <a href="#usage">Usage</a> ·
   <a href="docs/0001-interactions.md">Design RFC</a> ·
@@ -35,13 +35,19 @@ Both packages are experimental and unpublished. Their APIs will change.
 
 ## Quick start
 
-[Open the selection lab](https://karyalabs.dev/kata/app/) in your browser.
-The default page runs the Dart controller with browser controls.
-The [Flutter version](https://karyalabs.dev/kata/app/flutter/) uses the same
-lab model and renders the rows with Kata's Flutter bindings. In the Flutter
-lab, scroll to **Searchable picker**, type `orb` and press Enter. Reopen
-the picker, search for Atlas and press Escape. Orbit stays selected.
-[Read the example](example/lib/project_picker.dart).
+[Open the interaction lab](https://karyalabs.dev/kata/app/). Each example
+shows where focus lives, which option is active and what you selected.
+Expand **Dart code** to copy a runnable example into a project with Kata.
+
+| Try it | What to watch | Flutter source |
+| --- | --- | --- |
+| [Multi-select](https://karyalabs.dev/kata/app/#list) | Hold Shift and move past an archived row. | [List](example/lib/main.dart) |
+| [Searchable picker](https://karyalabs.dev/kata/app/#picker) | Select Orbit, reopen, then Escape. Orbit stays selected. | [Dropdown](example/lib/project_picker.dart) |
+| [Command palette](https://karyalabs.dev/kata/app/#commands) | Toggle the theme once without selecting a row. | [Palette](example/lib/command_palette.dart) |
+| [Project tags](https://karyalabs.dev/kata/app/#tags) | Add Atlas, search for Orbit, then Shift+Tab and Delete to remove Atlas. | [Tags](example/lib/tag_picker.dart) |
+
+The [Flutter lab](https://karyalabs.dev/kata/app/flutter/) renders the same
+interactions using Flutter widgets. Both labs run the Dart controllers locally.
 
 To run the Flutter version locally, install Flutter and Chrome and run
 these commands from the repository root.
@@ -64,6 +70,11 @@ without losing your selection.
    shows why Kata rejected the request. Atlas stays selected.
 3. Queue and apply again without changing the selection. Orbit joins the
    selection and Atlas stays active.
+
+To test a different failure, queue a request and choose **New agent session**
+before applying it. The list revision stays the same, but the old session
+no longer matches. The agent view shows only Orbit and Mesa. Compare it
+with the local list and event history to see what stays private.
 
 The simulator runs locally without an API key. The inspector shows Dart
 events inside the app. A DevTools extension is planned.
@@ -96,13 +107,17 @@ void main() {
 Keep the controller and full event stream in trusted app code. Give the
 agent access only to the operations and projects it needs.
 
+For a queued or serialized action, use a [versioned selection session](docs/0004-selection-sessions.md).
+It checks both the session and the revision when applying a request.
+
 ## Project layout
 
 | Directory | Responsibility |
 | --- | --- |
 | [kata](packages/kata/lib/kata.dart) | Selection and picker rules, immutable snapshots, events and revocable ports. Pure Dart with no runtime dependencies. |
+| [inspection](packages/kata/lib/inspection.dart) | Opt-in local diagnostics with bounded history. [Inspect a controller](docs/0003-inspection.md). |
 | [kata_flutter](packages/kata_flutter/lib/kata_flutter.dart) | Keyboard, pointer, focus and accessibility bindings. Supply a row builder without importing Material or Cupertino. |
-| [example](example/lib/main.dart) | The selection lab, its visual design and an inspector showing the last four events. |
+| [example](example/lib/main.dart) | The interaction lab, its visual design and an inspector showing the last four events. |
 
 ## Roadmap
 

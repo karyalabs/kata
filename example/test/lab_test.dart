@@ -4,8 +4,46 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:kata_lab/main.dart';
 
 void main() {
+  testWidgets('replacing the agent rejects the original queued message', (
+    tester,
+  ) async {
+    await tester.binding.setSurfaceSize(const Size(1100, 1100));
+    addTearDown(() => tester.binding.setSurfaceSize(null));
+    await tester.pumpWidget(const Lab());
+    await tester.pumpAndSettle();
+
+    expect(find.text('Unselected · read only'), findsOneWidget);
+    expect(find.text('Unselected · can select'), findsOneWidget);
+    await tester.tap(find.text('Queue Orbit request'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('New agent session'));
+    await tester.pumpAndSettle();
+    expect(find.text('Agent view · session 2'), findsOneWidget);
+
+    await tester.tap(find.text('Apply · select Orbit'));
+    await tester.pumpAndSettle();
+    expect(find.textContaining('previous session'), findsOneWidget);
+    expect(find.text('Revision 0'), findsOneWidget);
+  });
+
+  testWidgets('Tab from an open dropdown reaches the following palette', (
+    tester,
+  ) async {
+    await tester.pumpWidget(const Lab());
+    await tester.pumpAndSettle();
+    await tester.ensureVisible(find.text('Choose a project'));
+    await tester.tap(find.text('Choose a project'));
+    await tester.pumpAndSettle();
+
+    await tester.sendKeyEvent(LogicalKeyboardKey.tab);
+    await tester.pumpAndSettle();
+    expect(find.byType(EditableText), findsNothing);
+    final opener = tester.element(find.text('Open commands'));
+    expect(Focus.of(opener).hasPrimaryFocus, isTrue);
+  });
+
   testWidgets(
-    'Tab follows the list, agent button and picker in reading order',
+    'Tab follows the list, agent controls and picker in reading order',
     (tester) async {
       await tester.pumpWidget(const Lab());
       await tester.pumpAndSettle();
@@ -20,10 +58,14 @@ void main() {
       expect(find.text('Apply · select Orbit'), findsOneWidget);
 
       await press(LogicalKeyboardKey.tab);
+      final newSession = tester.element(find.text('New agent session'));
+      expect(Focus.of(newSession).hasPrimaryFocus, isTrue);
+      await press(LogicalKeyboardKey.tab);
       await press(LogicalKeyboardKey.enter);
       expect(find.byType(EditableText), findsOneWidget);
 
       await tester.sendKeyDownEvent(LogicalKeyboardKey.shiftLeft);
+      await press(LogicalKeyboardKey.tab);
       await press(LogicalKeyboardKey.tab);
       await tester.sendKeyUpEvent(LogicalKeyboardKey.shiftLeft);
       await press(LogicalKeyboardKey.enter);

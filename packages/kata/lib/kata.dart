@@ -200,6 +200,14 @@ final class SelectionController {
   }
 }
 
+/// A visible choice and its next absolute write, if authorized.
+typedef PortItem = ({
+  String id,
+  String label,
+  bool selected,
+  SelectionAction? action,
+});
+
 /// Host-owned capability. Only explicitly exposed items can be read or written.
 /// Keep this object in trusted code and pass only snapshots to the model.
 final class SelectionPort {
@@ -220,27 +228,55 @@ final class SelectionPort {
   final Set<String> _writable;
   bool _revoked = false;
 
+  /// A revoked port or a disposed owner no longer accepts reads or writes.
+  bool get isClosed => _revoked || _controller._events.isClosed;
+
   void revoke() => _revoked = true;
 
-  Map<String, Object> snapshot() {
-    if (_revoked || _controller._events.isClosed) {
+  /// Read the same projection used by [snapshot] without parsing JSON.
+  ({int revision, List<PortItem> items}) read() {
+    if (isClosed) {
       throw StateError('Port closed');
     }
     final state = _controller.state;
+    final items = <PortItem>[];
+    for (final item in state.items) {
+      if (!_visible.contains(item.id)) {
+        continue;
+      }
+      final selected = state.selected.contains(item.id);
+      SelectionAction? action;
+      if (item.enabled && _writable.contains(item.id)) {
+        action = selected ? SelectionAction.deselect : SelectionAction.select;
+      }
+      items.add((
+        id: item.id,
+        label: item.label,
+        selected: selected,
+        action: action,
+      ));
+    }
+    return (
+      revision: state.revision,
+      items: List<PortItem>.unmodifiable(items),
+    );
+  }
+
+  /// The original local snapshot format for callers that own a live port.
+  Map<String, Object> snapshot() {
+    final view = read();
     return {
-      'revision': state.revision,
+      'revision': view.revision,
       'items': [
-        for (final item in state.items)
-          if (_visible.contains(item.id))
-            {
-              'id': item.id,
-              'label': item.label,
-              'selected': state.selected.contains(item.id),
-              'actions': <String>[
-                if (item.enabled && _writable.contains(item.id))
-                  state.selected.contains(item.id) ? 'deselect' : 'select',
-              ],
-            },
+        for (final item in view.items)
+          {
+            'id': item.id,
+            'label': item.label,
+            'selected': item.selected,
+            'actions': <String>[
+              if (item.action case final action?) action.name,
+            ],
+          },
       ],
     };
   }
@@ -251,7 +287,7 @@ final class SelectionPort {
     required bool selected,
     required int revision,
   }) {
-    if (_revoked || _controller._events.isClosed) return Outcome.revoked;
+    if (isClosed) return Outcome.revoked;
     final rejection = !_writable.contains(id)
         ? Outcome.denied
         : revision != _controller.state.revision

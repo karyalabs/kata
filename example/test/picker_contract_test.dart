@@ -1,0 +1,155 @@
+import 'dart:ui' show SemanticsAction;
+
+import 'package:flutter/services.dart';
+import 'package:flutter/widgets.dart';
+import 'package:flutter_test/flutter_test.dart';
+import 'package:kata/kata.dart';
+import 'package:kata_flutter/kata_flutter.dart';
+import 'package:kata_lab/command_palette.dart';
+import 'package:kata_lab/identity.dart';
+import 'package:kata_lab/project_picker.dart';
+import 'package:kata_lab/tag_picker.dart';
+
+const _projects = [
+  Choice('atlas', 'Atlas'),
+  Choice('lumen', 'Lumen', enabled: false),
+  Choice('orbit', 'Orbit'),
+];
+const _colors = Palette(false);
+
+/// Run the same interaction script against the actual hosts in the lab.
+enum _Example {
+  dropdown('Choose a project'),
+  palette('Open commands'),
+  tags('Edit tags');
+
+  const _Example(this.trigger);
+  final String trigger;
+
+  Widget build(List<String> commands) => switch (this) {
+    dropdown => const ProjectPicker(colors: _colors, items: _projects),
+    tags => const TagPicker(colors: _colors, items: _projects),
+    palette => CommandPalette(
+      colors: _colors,
+      onToggleTheme: () => commands.add('theme'),
+      onClearEvents: () => commands.add('clear'),
+    ),
+  };
+}
+
+void main() {
+  for (final example in _Example.values) {
+    group(example.name, () {
+      late PickerController picker;
+      late List<String> commands;
+      final editor = find.byType(EditableText);
+
+      Future<void> open(WidgetTester tester) async {
+        commands = [];
+        await tester.pumpWidget(
+          WidgetsApp(
+            color: const Color(0xffffffff),
+            builder: (_, _) => Overlay.wrap(child: example.build(commands)),
+          ),
+        );
+        picker = tester.widget<KataPicker>(find.byType(KataPicker)).controller;
+        await tester.tap(find.text(example.trigger));
+        await tester.pumpAndSettle();
+        expect(picker.state.isOpen, isTrue);
+        expect(
+          tester.widget<EditableText>(editor).focusNode.hasPrimaryFocus,
+          isTrue,
+        );
+      }
+
+      testWidgets('filtering to a disabled option cannot activate it', (
+        tester,
+      ) async {
+        await open(tester);
+        final disabled = picker.items.singleWhere((choice) => !choice.enabled);
+        await tester.enterText(editor, disabled.label.toUpperCase());
+        await tester.pumpAndSettle();
+        expect(picker.state.visible, [disabled]);
+        expect(picker.state.active, isNull);
+
+        final semantics = tester.getSemantics(
+          find.bySemanticsLabel(disabled.label),
+        );
+        expect(
+          semantics.getSemanticsData().hasAction(SemanticsAction.tap),
+          isFalse,
+        );
+        await tester.sendKeyEvent(LogicalKeyboardKey.enter);
+        await tester.pumpAndSettle();
+        expect(picker.state.isOpen, isTrue);
+        expect(picker.state.selected, isEmpty);
+        expect(commands, isEmpty);
+      });
+
+      testWidgets(
+        'navigation skips the disabled row and Escape restores focus',
+        (tester) async {
+          await open(tester);
+          await tester.sendKeyEvent(LogicalKeyboardKey.arrowDown);
+          await tester.pumpAndSettle();
+          expect(picker.state.active, picker.items.last.id);
+          expect(
+            tester.widget<EditableText>(editor).focusNode.hasPrimaryFocus,
+            isTrue,
+          );
+
+          await tester.enterText(editor, 'no match');
+          await tester.pumpAndSettle();
+          expect(picker.state.visible, isEmpty);
+          await tester.sendKeyEvent(LogicalKeyboardKey.escape);
+          await tester.pumpAndSettle();
+          expect(picker.state.isOpen, isFalse);
+          expect(picker.state.query.text, isEmpty);
+          expect(commands, isEmpty);
+          expect(
+            Focus.of(
+              tester.element(find.text(example.trigger)),
+            ).hasPrimaryFocus,
+            isTrue,
+          );
+        },
+      );
+
+      testWidgets(
+        'semantic activation follows the commitment policy exactly once',
+        (tester) async {
+          await open(tester);
+          final target = picker.items.last;
+          final events = <PickerTransition>[];
+          final subscription = picker.events.listen(events.add);
+          addTearDown(subscription.cancel);
+
+          final node = tester.getSemantics(find.bySemanticsLabel(target.label));
+          node.owner!.performAction(node.id, SemanticsAction.tap);
+          await tester.pumpAndSettle();
+          expect(events.single.origin, Origin.accessibility);
+          expect(events.single.target, target.id);
+          expect(picker.state.isOpen, example == _Example.tags);
+          if (example == _Example.palette) {
+            expect(commands, [target.id]);
+            expect(picker.state.selected, isEmpty);
+          } else {
+            expect(picker.state.selected, {target.id});
+          }
+        },
+      );
+
+      testWidgets('unmounting an open example closes its event stream', (
+        tester,
+      ) async {
+        await open(tester);
+        var closed = false;
+        picker.events.listen((_) {}, onDone: () => closed = true);
+        await tester.pumpWidget(const SizedBox.shrink());
+        await tester.pumpAndSettle();
+        expect(closed, isTrue);
+        expect(tester.takeException(), isNull);
+      });
+    });
+  }
+}

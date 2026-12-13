@@ -2,9 +2,12 @@ import 'package:flutter/foundation.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter/widgets.dart';
 import 'package:kata_flutter/kata_flutter.dart';
+import 'package:kata_lab/command_palette.dart';
 import 'package:kata_lab/identity.dart';
+import 'package:kata_lab/lab_button.dart';
 import 'package:kata_lab/project_picker.dart';
 import 'package:kata_lab/selection_lab.dart';
+import 'package:kata_lab/tag_picker.dart';
 
 void main() {
   LicenseRegistry.addLicense(() async* {
@@ -44,7 +47,7 @@ class _LabState extends State<Lab> {
       node: _scope,
       child: FocusTraversalGroup(
         policy: WidgetOrderTraversalPolicy(),
-        child: const Workbench(),
+        child: Overlay.wrap(child: const Workbench()),
       ),
     ),
   );
@@ -193,16 +196,24 @@ class _WorkbenchState extends State<Workbench> {
         label('Anchor', state.anchor ?? '—'),
         rule,
         const SizedBox(height: 22),
-        Text('Agent simulator', style: heading(21)),
+        Text(lab.agentLabel, style: heading(21)),
+        for (final item in lab.agentView.items)
+          label(item.label, item.description),
         const SizedBox(height: 8),
         Semantics(liveRegion: true, child: Text(lab.status, style: muted)),
         const SizedBox(height: 16),
-        _Button(
+        LabButton(
           colors: colors,
           onTap: () => setState(lab.request),
           label: button,
           filled: true,
           child: Text(button, textAlign: TextAlign.center),
+        ),
+        LabButton(
+          colors: colors,
+          label: 'New agent session',
+          onTap: () => setState(lab.replaceSession),
+          child: const Text('New agent session'),
         ),
       ],
     );
@@ -290,7 +301,7 @@ class _WorkbenchState extends State<Workbench> {
                               if (box.maxWidth > 340)
                                 Text('Karya Labs', style: muted),
                               const SizedBox(width: 14),
-                              _Button(
+                              LabButton(
                                 colors: colors,
                                 label: isDark
                                     ? 'Use light theme'
@@ -347,82 +358,20 @@ class _WorkbenchState extends State<Workbench> {
                           colors: colors,
                           items: lab.controller.state.items,
                         ),
+                        const SizedBox(height: 40),
+                        CommandPalette(
+                          colors: colors,
+                          onToggleTheme: () => setState(() => dark = !isDark),
+                          onClearEvents: () => setState(lab.clearHistory),
+                        ),
+                        const SizedBox(height: 40),
+                        TagPicker(
+                          colors: colors,
+                          items: lab.controller.state.items,
+                        ),
                       ],
                     );
                   },
-                ),
-              ),
-            ),
-          ),
-        ),
-      ),
-    );
-  }
-}
-
-class _Button extends StatefulWidget {
-  const _Button({
-    required this.colors,
-    required this.label,
-    required this.onTap,
-    required this.child,
-    this.filled = false,
-  });
-  final Palette colors;
-  final String label;
-  final VoidCallback onTap;
-  final Widget child;
-  final bool filled;
-  @override
-  State<_Button> createState() => _ButtonState();
-}
-
-class _ButtonState extends State<_Button> {
-  bool focused = false;
-  @override
-  Widget build(BuildContext context) {
-    final colors = widget.colors;
-    return CallbackShortcuts(
-      bindings: {
-        for (final key in [LogicalKeyboardKey.enter, LogicalKeyboardKey.space])
-          SingleActivator(key, includeRepeats: false): widget.onTap,
-      },
-      child: Focus(
-        onFocusChange: (value) => setState(() => focused = value),
-        child: Semantics(
-          button: true,
-          label: widget.label,
-          excludeSemantics: true,
-          onTap: widget.onTap,
-          child: MouseRegion(
-            cursor: SystemMouseCursors.click,
-            child: GestureDetector(
-              behavior: HitTestBehavior.opaque,
-              onTap: widget.onTap,
-              child: Container(
-                constraints: const BoxConstraints(minHeight: 44, minWidth: 44),
-                padding: const EdgeInsets.all(3),
-                decoration: BoxDecoration(
-                  border: Border.all(
-                    width: 2,
-                    color: focused ? colors.action : const Color(0),
-                  ),
-                ),
-                child: ColoredBox(
-                  color: widget.filled ? colors.ink : const Color(0),
-                  child: Padding(
-                    padding: EdgeInsets.all(widget.filled ? 12 : 4),
-                    child: Center(
-                      widthFactor: 1,
-                      heightFactor: 1,
-                      child: DefaultTextStyle.merge(
-                        style: TextStyle(
-                          color: widget.filled ? colors.paper : colors.ink,
-                        ),
-                        child: widget.child,
-                      ),
-                    ),
-                  ),
                 ),
               ),
             ),

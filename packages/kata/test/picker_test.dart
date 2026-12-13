@@ -15,6 +15,23 @@ PickerController createPicker(PickerMode mode) {
 }
 
 void main() {
+  test('selected items preserve commit order and identity across filters', () {
+    final picker = createPicker(PickerMode.multiple);
+    picker.open();
+    picker.commit(target: 'other-atlas');
+    picker.commit(target: 'atlas');
+    picker.search('orbit');
+
+    final snapshot = picker.selectedItems;
+    expect(snapshot.map((item) => item.id), ['other-atlas', 'atlas']);
+    expect(snapshot.clear, throwsUnsupportedError);
+
+    picker.remove('atlas');
+    picker.dismiss();
+    expect(picker.selectedItems.single.id, 'other-atlas');
+    expect(snapshot, hasLength(2));
+  });
+
   for (final mode in PickerMode.values) {
     group('Navigation and filtering in ${mode.name} mode', () {
       late PickerController picker;
