@@ -49,6 +49,54 @@ void main() {
       expect(c.state.anchor, 'd');
     },
   );
+  test('moving the highlight reuses the immutable range selection', () {
+    c.move(2, extend: true);
+    final range = c.state;
+    final events = <Transition>[];
+    c.events.listen(events.add);
+
+    expect(c.move(-1, origin: Origin.keyboard), Outcome.changed);
+
+    final moved = c.state;
+    expect(moved.active, 'c');
+    expect(moved.anchor, 'a');
+    expect(moved.revision, range.revision + 1);
+    expect(moved.selected, same(range.selected));
+    expect(events.single.before, same(range));
+    expect(events.single.after, same(moved));
+    expect(events.single.origin, Origin.keyboard);
+
+    c.dispatch(SelectionAction.toggle, target: 'c');
+    expect(c.state.selected, {'a', 'd'});
+    expect(moved.selected, {'a', 'c', 'd'});
+    expect(moved.selected.clear, throwsUnsupportedError);
+  });
+
+  test('repeated and rejected highlights preserve the entire state', () {
+    c.move(2, extend: true);
+    final range = c.state;
+    final events = <Transition>[];
+    c.events.listen(events.add);
+
+    expect(c.move(1), Outcome.unchanged);
+    expect(
+      c.dispatch(SelectionAction.highlight, target: 'b'),
+      Outcome.disabled,
+    );
+    expect(c.dispatch(SelectionAction.highlight, target: 'x'), Outcome.unknown);
+
+    expect(c.state, same(range));
+    expect(events.map((event) => event.outcome), [
+      Outcome.unchanged,
+      Outcome.disabled,
+      Outcome.unknown,
+    ]);
+    for (final event in events) {
+      expect(event.before, same(range));
+      expect(event.after, same(range));
+    }
+  });
+
   test('a retained state stays immutable, including when requests fail', () {
     final old = c.state;
     expect(c.dispatch(SelectionAction.toggle, target: 'b'), Outcome.disabled);

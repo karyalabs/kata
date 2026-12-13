@@ -50,6 +50,13 @@ final class SelectionState {
     Iterable<String> ids,
   ) : selected = Set.unmodifiable(ids);
 
+  SelectionState._highlight(SelectionState previous, String id)
+    : items = previous.items,
+      revision = previous.revision + 1,
+      active = id,
+      anchor = previous.anchor,
+      selected = previous.selected;
+
   final List<Choice> items;
   final int revision;
   final String? active;
@@ -219,7 +226,8 @@ final class SelectionController {
     }
     var active = before.active;
     var anchor = before.anchor;
-    final next = {...before.selected};
+    // Highlighting and rejected requests never need a mutable selection.
+    late final next = {...before.selected};
     if (action == SelectionAction.clear) {
       if (target != null) throw ArgumentError('Clear takes no target');
       next.clear();
@@ -231,7 +239,11 @@ final class SelectionController {
       final id = item.id;
       switch (action) {
         case SelectionAction.highlight:
-          active = id;
+          if (active == id) {
+            return finish(Outcome.unchanged);
+          }
+          _state = SelectionState._highlight(before, id);
+          return finish(Outcome.changed);
         case SelectionAction.extend:
           anchor ??= active ?? id;
           final from = _enabled.indexOf(anchor);
