@@ -4,7 +4,8 @@ part of '../kata_flutter.dart';
 ///
 /// The child can be a focusable widget or a composite with its own traversal.
 /// Entry uses its last focused descendant, falling back to the first eligible
-/// descendant. Disabled groups stay visible but cannot receive focus.
+/// descendant. Region entry skips [Offstage] descendants. Disabled groups
+/// stay visible but cannot receive focus.
 class KataFocusGroup {
   const KataFocusGroup({
     required this.id,
@@ -182,6 +183,13 @@ class _KataFocusRegionState extends State<KataFocusRegion> {
         return;
       }
       if (_eligible(source)) {
+        // Offstage keeps its focus node attached. If only the focused field
+        // disappeared, stay in this group and enter a visible sibling.
+        final anchor = _anchors[source]!;
+        final current = FocusManager.instance.primaryFocus;
+        if (anchor.hasFocus && current != null && !_isOnstage(current)) {
+          _requestEntry(anchor.entry);
+        }
         return;
       }
       final destination = _available().restore(source, previous: previous);
@@ -248,15 +256,6 @@ class _KataFocusRegionState extends State<KataFocusRegion> {
         render.size.isEmpty) {
       return null;
     }
-    for (
-      RenderObject? parent = render;
-      parent != null;
-      parent = parent.parent
-    ) {
-      if (parent is RenderOffstage && parent.offstage) {
-        return null;
-      }
-    }
     final rect = MatrixUtils.transformRect(
       render.getTransformTo(null),
       Offset.zero & render.size,
@@ -321,6 +320,22 @@ class _KataFocusRegionState extends State<KataFocusRegion> {
   }
 }
 
+// Offstage children still participate in Flutter's focus tree. Check this
+// before choosing a group entry so one hidden field cannot mask its siblings.
+// A field outside a scroll viewport remains eligible for reveal.
+bool _isOnstage(FocusNode node) {
+  final render = node.context?.findRenderObject();
+  if (render == null || !render.attached) {
+    return false;
+  }
+  for (RenderObject? parent = render; parent != null; parent = parent.parent) {
+    if (parent is RenderOffstage && parent.offstage) {
+      return false;
+    }
+  }
+  return true;
+}
+
 /// A transparent boundary in Flutter's focus tree, never a Tab stop.
 class _FocusAnchor extends FocusNode {
   _FocusAnchor(this.id) : super(canRequestFocus: false);
@@ -330,9 +345,13 @@ class _FocusAnchor extends FocusNode {
 
   FocusNode? get entry {
     final eligible = traversalDescendants;
-    if (!eligible.contains(remembered)) {
-      remembered = null;
+    final previous = remembered;
+    if (previous != null &&
+        eligible.contains(previous) &&
+        _isOnstage(previous)) {
+      return previous;
     }
-    return remembered ?? eligible.firstOrNull;
+    remembered = null;
+    return eligible.where(_isOnstage).firstOrNull;
   }
 }

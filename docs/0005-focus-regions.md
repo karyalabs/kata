@@ -36,6 +36,18 @@ Use stable IDs independent of position and translated labels. Place each
 supplied widget once and keep it mounted. Use `enabled: false` to keep an
 unavailable group visible. The region excludes its descendants from focus.
 
+## Mounted fields that are hidden
+
+Both ordered and spatial regions skip fields under Flutter's `Offstage`
+when choosing an entry. If a rebuild hides the focused field, the region
+prefers an eligible sibling in the same group. If the whole group is
+offstage, it restores a neighboring group. A field clipped by scrolling
+can still receive focus and scroll into view.
+
+This applies to region entry and arrows. Flutter still handles Tab and
+explicit focus requests. Use `ExcludeFocus` when a mounted subtree must
+also stay out of Flutter's own traversal.
+
 ## What happens on a key press
 
 1. Child controls get the first chance to handle the key. A vertical region

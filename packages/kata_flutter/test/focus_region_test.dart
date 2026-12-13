@@ -68,6 +68,90 @@ void main() {
     expect(FocusManager.instance.primaryFocus, same(nodes[id]));
   }
 
+  Future<void> mountFields(
+    WidgetTester tester, {
+    required Set<String> hidden,
+    bool spatial = false,
+  }) async {
+    Widget field(String id) =>
+        Offstage(offstage: hidden.contains(id), child: stop(id));
+
+    final groups = [
+      KataFocusGroup(id: 'first', child: field('a')),
+      KataFocusGroup(
+        id: 'pair',
+        child: Column(children: [field('b'), field('c')]),
+      ),
+      KataFocusGroup(id: 'last', child: field('d')),
+    ];
+    Widget layout(BuildContext context, List<Widget> children) =>
+        Column(children: children);
+
+    await tester.pumpWidget(
+      WidgetsApp(
+        color: const Color(0xffffffff),
+        builder: (_, _) => Column(
+          children: [
+            if (spatial)
+              KataFocusRegion.spatial(
+                groups: groups,
+                autofocus: true,
+                builder: layout,
+              )
+            else
+              KataFocusRegion(groups: groups, autofocus: true, builder: layout),
+            stop('outside'),
+          ],
+        ),
+      ),
+    );
+    await tester.pumpAndSettle();
+  }
+
+  for (final spatial in [false, true]) {
+    final mode = spatial ? 'spatial' : 'ordered';
+
+    testWidgets('$mode entry skips hidden fields and entire hidden groups', (
+      tester,
+    ) async {
+      await mountFields(tester, hidden: {'a', 'b'}, spatial: spatial);
+      expectFocus('c');
+      await mountFields(tester, hidden: {'b', 'c'}, spatial: spatial);
+      expectFocus('d');
+      await press(tester, LogicalKeyboardKey.arrowUp);
+      expectFocus('a');
+      await press(tester, LogicalKeyboardKey.arrowDown);
+      expectFocus('d');
+    });
+
+    testWidgets('$mode re-entry skips a remembered offstage child', (
+      tester,
+    ) async {
+      await mountFields(tester, hidden: {}, spatial: spatial);
+      nodes['c']!.requestFocus();
+      await tester.pumpAndSettle();
+      await press(tester, LogicalKeyboardKey.arrowDown);
+      expectFocus('d');
+      await mountFields(tester, hidden: {'c'}, spatial: spatial);
+      await press(tester, LogicalKeyboardKey.arrowUp);
+      expectFocus('b');
+    });
+
+    testWidgets('$mode hiding a focused child prefers a visible sibling', (
+      tester,
+    ) async {
+      await mountFields(tester, hidden: {}, spatial: spatial);
+      nodes['b']!.requestFocus();
+      await tester.pumpAndSettle();
+      await mountFields(tester, hidden: {'b'}, spatial: spatial);
+      expectFocus('c');
+      nodes['outside']!.requestFocus();
+      await tester.pumpAndSettle();
+      await mountFields(tester, hidden: {'b', 'c'}, spatial: spatial);
+      expectFocus('outside');
+    });
+  }
+
   testWidgets('skips disabled groups and stops at edges without trapping Tab', (
     tester,
   ) async {
