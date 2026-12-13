@@ -89,6 +89,104 @@ void main() {
     },
   );
 
+  testWidgets(
+    'End uses the new column before layout and skips disabled edges',
+    (tester) async {
+      cursor.replaceGroups([
+        column(0),
+        ChoiceGroup(
+          id: 'review',
+          label: 'Review',
+          items: [
+            for (var i = 0; i < 1000; i++)
+              Choice('$i', 'Task $i', enabled: i > 0 && i < 999),
+          ],
+        ),
+      ]);
+      await mount(tester);
+      expect(built, isNot(contains('review/998')));
+
+      await tester.sendKeyEvent(right);
+      await tester.sendKeyEvent(LogicalKeyboardKey.end);
+      await tester.sendKeyDownEvent(LogicalKeyboardKey.numpadEnter);
+      await tester.sendKeyRepeatEvent(LogicalKeyboardKey.numpadEnter);
+      await tester.sendKeyUpEvent(LogicalKeyboardKey.numpadEnter);
+      expect(opened, [(groupId: 'review', itemId: '998')]);
+      await tester.pumpAndSettle();
+
+      expect(find.text('*review/998').hitTestable(), findsOneWidget);
+      expect(built.length, lessThan(100));
+      await tester.sendKeyEvent(LogicalKeyboardKey.home);
+      await tester.pumpAndSettle();
+      expect(find.text('*review/1').hitTestable(), findsOneWidget);
+    },
+  );
+
+  testWidgets('Home and End follow item order in RTL and remember each row', (
+    tester,
+  ) async {
+    await mount(tester, axis: Axis.vertical, direction: TextDirection.rtl);
+    await tester.sendKeyEvent(LogicalKeyboardKey.end);
+    await tester.pumpAndSettle();
+    expect(find.text('*0/99').hitTestable(), findsOneWidget);
+
+    await tester.sendKeyEvent(down);
+    expect(cursor.active, (groupId: '99', itemId: '0'));
+    await tester.sendKeyEvent(up);
+    expect(cursor.active, (groupId: '0', itemId: '99'));
+    await tester.sendKeyEvent(LogicalKeyboardKey.home);
+    await tester.pumpAndSettle();
+    expect(find.text('*0/0').hitTestable(), findsOneWidget);
+  });
+
+  for (final (name, key, offset) in [
+    (
+      'Select in a scrolled column',
+      LogicalKeyboardKey.select,
+      const Offset(0, -850),
+    ),
+    (
+      'Space on a scrolled board',
+      LogicalKeyboardKey.space,
+      const Offset(-850, 0),
+    ),
+  ]) {
+    testWidgets('$name reveals the active task', (tester) async {
+      await mount(tester);
+      final changes = <GroupedLocation?>[];
+      final subscription = cursor.changes.listen(
+        (_) => changes.add(cursor.active),
+      );
+      addTearDown(subscription.cancel);
+      await tester.drag(find.text('*0/0'), offset);
+      await tester.pumpAndSettle();
+      expect(find.text('*0/0', skipOffstage: false), findsNothing);
+
+      await tester.sendKeyEvent(key);
+      await tester.pumpAndSettle();
+
+      expect(opened, [(groupId: '0', itemId: '0')]);
+      expect(changes, isEmpty);
+      expect(find.text('*0/0').hitTestable(), findsOneWidget);
+      expect(
+        tester.getSemantics(find.bySemanticsLabel('Column 0, Task 0')),
+        isSemantics(isButton: true, isFocused: true, hasTapAction: true),
+      );
+    });
+  }
+
+  testWidgets('modified boundary and activation keys stay with the host', (
+    tester,
+  ) async {
+    await mount(tester);
+    await tester.sendKeyDownEvent(LogicalKeyboardKey.shiftLeft);
+    expect(await tester.sendKeyEvent(LogicalKeyboardKey.end), isFalse);
+    expect(await tester.sendKeyEvent(LogicalKeyboardKey.numpadEnter), isFalse);
+    await tester.sendKeyUpEvent(LogicalKeyboardKey.shiftLeft);
+    expect(cursor.active, (groupId: '0', itemId: '0'));
+    expect(opened, isEmpty);
+  });
+
   testWidgets('each column restores its task after eviction', (tester) async {
     await mount(tester);
     await tester.sendKeyEvent(down);

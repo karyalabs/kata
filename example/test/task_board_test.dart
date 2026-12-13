@@ -30,6 +30,30 @@ void main() {
     expect(find.byType(TaskBoard), findsNothing);
   });
 
+  testWidgets('End and keypad Enter advance the last backlog task', (
+    tester,
+  ) async {
+    await tester.pumpWidget(
+      WidgetsApp(
+        color: const Color(0xffffffff),
+        builder: (_, _) => const TaskBoard(),
+      ),
+    );
+    await tester.pumpAndSettle();
+
+    await tester.sendKeyEvent(LogicalKeyboardKey.end);
+    await tester.sendKeyEvent(LogicalKeyboardKey.numpadEnter);
+    await tester.pumpAndSettle();
+
+    expect(find.text('Test large text moved to In progress.'), findsOneWidget);
+    expect(
+      tester.getSemantics(
+        find.bySemanticsLabel('In progress, Test large text'),
+      ),
+      isSemantics(isFocused: true),
+    );
+  });
+
   testWidgets('a narrow board reveals the next column with large text', (
     tester,
   ) async {
