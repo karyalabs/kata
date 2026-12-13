@@ -1,5 +1,6 @@
 import 'dart:async';
 
+import 'package:flutter/rendering.dart' show RenderOffstage;
 import 'package:flutter/services.dart';
 import 'package:flutter/widgets.dart';
 import 'package:kata/kata.dart';
