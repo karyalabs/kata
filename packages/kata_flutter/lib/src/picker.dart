@@ -313,7 +313,8 @@ class _KataPickerState extends State<KataPicker> with _Inspected<KataPicker> {
     } else if (key == LogicalKeyboardKey.escape) {
       _picker.dismiss(origin: Origin.keyboard);
     } else if (key == LogicalKeyboardKey.enter ||
-        key == LogicalKeyboardKey.numpadEnter) {
+        key == LogicalKeyboardKey.numpadEnter ||
+        key == LogicalKeyboardKey.select) {
       if (event is KeyDownEvent) {
         _submit();
       }

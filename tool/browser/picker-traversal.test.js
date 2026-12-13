@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import { readFile } from 'node:fs/promises';
 import { after, before, test } from 'node:test';
-import { launchKeyboardBrowser } from './keyboard-browser.js';
+import { launchKeyboardBrowser, pressPickerKey } from './keyboard-browser.js';
 
 const lab = new URL('../../build/site/kata/app/index.html', import.meta.url);
 const fixture = new URL(
@@ -45,7 +45,7 @@ for (const { name, host, steps } of scenarios) {
     await targets.trigger.focus();
     for (const { key, input, focus, open, selection } of steps) {
       if (key) {
-        await page.keyboard.press(key);
+        await pressPickerKey(page, key);
       } else {
         await targets.editor.fill(input);
       }

@@ -1,5 +1,14 @@
 [
   {
+    "name": "Select opens and commits the next enabled project",
+    "host": "dropdown",
+    "steps": [
+      { "key": "Select", "focus": "editor", "open": true },
+      { "key": "ArrowDown", "focus": "editor", "open": true },
+      { "key": "Select", "focus": "trigger", "open": false, "selection": "Orbit" }
+    ]
+  },
+  {
     "name": "Tab leaves the open dropdown in one step",
     "host": "dropdown",
     "steps": [

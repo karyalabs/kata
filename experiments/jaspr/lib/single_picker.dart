@@ -129,12 +129,22 @@ class _SinglePickerState extends State<SinglePicker> {
         key.shiftKey) {
       return;
     }
+    if (!_picker.state.isOpen) {
+      if (key.key == 'Select') {
+        key.preventDefault();
+        if (!key.repeat) {
+          _picker.open(origin: Origin.keyboard);
+        }
+      }
+      return;
+    }
     switch (key.key) {
       case 'ArrowDown':
       case 'ArrowUp':
         key.preventDefault();
         _picker.move(key.key == 'ArrowDown' ? 1 : -1, origin: Origin.keyboard);
       case 'Enter':
+      case 'Select':
         key.preventDefault();
         if (!key.repeat) {
           _picker.commit(origin: Origin.keyboard);
@@ -238,6 +248,7 @@ class _SinglePickerState extends State<SinglePicker> {
           'aria-expanded': '${state.isOpen}',
           if (state.isOpen) 'hidden': '',
         },
+        events: {'keydown': _onKey},
         onClick: () => _picker.open(),
         [.text(selection)],
       ),

@@ -111,8 +111,10 @@ heights or the popup should shrink to fit its contents.
   disabled matches. Keep the cursor by ID if possible, otherwise use the
   first enabled match or null. Filtering never clears committed choices.
 - Arrow keys clamp at the ends and skip disabled rows. The field keeps focus.
-  During IME composition leave Enter, Escape and arrows to the editor.
-- Enter commits the cursor. Pointer and semantic activation name a visible ID.
+  During IME composition leave Enter, Select, Escape and arrows to the editor.
+- Enter or Select commits the cursor. Holding Select across a focus change
+  does not activate the new control. Space belongs to the editor.
+  Pointer and semantic activation name a visible ID.
   Single selection replaces and closes. Multiple selection toggles and stays
   open. Command activation emits one ID and closes. The host runs the command.
 - Escape dismisses and returns focus to the opener. The single-select picker occupies one
@@ -175,9 +177,12 @@ loads the packaged native lab and uses its heading link and source disclosure
 as neighbors. It sends browser keyboard input so the browser can perform its
 default traversal. Neither suite verifies screen reader speech.
 
-CI runs the keyboard scenarios in Flutter and Chrome. Install Flutter
-3.50.3 or newer, Python 3, Node 24 and Google Chrome. From the repository
-root, run
+CI runs the keyboard scenarios in Flutter and Chrome. The browser fixture
+dispatches synthetic Select events to the focused control because Playwright
+has no desktop key for Select. Device mapping still needs a physical remote.
+
+Install Flutter 3.50.3 or newer, Python 3, Node 24 and Google Chrome.
+From the repository root, run
 
 ```sh
 bash tool/check.sh

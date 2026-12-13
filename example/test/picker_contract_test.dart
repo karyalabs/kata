@@ -52,6 +52,7 @@ Future<void> _press(WidgetTester tester, String key) async {
     await tester.sendKeyEvent(switch (key) {
       'Tab' => LogicalKeyboardKey.tab,
       'Enter' => LogicalKeyboardKey.enter,
+      'Select' => LogicalKeyboardKey.select,
       'Escape' => LogicalKeyboardKey.escape,
       'Delete' => LogicalKeyboardKey.delete,
       'ArrowDown' => LogicalKeyboardKey.arrowDown,
@@ -105,7 +106,9 @@ void _traversalContract() {
         }
         if (step['selection'] case final String label) {
           final picker = tester.widget<KataPicker>(find.byType(KataPicker));
-          expect(picker.controller.selectedItems.single.label, label);
+          expect(picker.controller.selectedItems.map((item) => item.label), [
+            label,
+          ]);
         }
         expect(
           editor,
