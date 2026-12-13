@@ -243,6 +243,39 @@ test('an external open and search in one turn focus the filtered editor', async 
   assert.equal(await page.locator(':focus').getAttribute('id'), 'source-trigger');
 });
 
+test('a parent can move focus elsewhere in the same turn as open and search', async (t) => {
+  const page = await load(t, { controlled: true, deferFocus: 'source' });
+  await page.evaluate(() => {
+    document.querySelector('#search').click();
+    document.querySelector('#city-trigger').focus();
+  });
+
+  const editor = page.locator('#source-editor');
+  assert.equal(await editor.inputValue(), 'or');
+  assert.equal(await editor.getAttribute('aria-activedescendant'), 'source-option-1');
+  assert.equal(await page.locator(':focus').getAttribute('id'), 'city-trigger');
+
+  await editor.focus();
+  await page.keyboard.press('Escape');
+  assert.equal(await page.locator(':focus').getAttribute('id'), 'source-trigger');
+});
+
+test('committing a choice respects the next field focused by the parent', async (t) => {
+  const page = await load(t);
+  await page.locator('#source-trigger').click();
+  await page.evaluate(() => {
+    document.querySelector('#source-option-2').click();
+    document.querySelector('#destination-trigger').focus();
+  });
+
+  assert.equal(await page.locator('#source-trigger').textContent(), 'Orbit');
+  assert.equal(await page.locator('#source-editor').count(), 0);
+  assert.equal(await page.locator(':focus').getAttribute('id'), 'destination-trigger');
+
+  await page.keyboard.press('Enter');
+  assert.equal(await page.locator(':focus').getAttribute('id'), 'destination-editor');
+});
+
 test('controller replacement detaches old events and preserves both owners', async (t) => {
   const page = await load(t, { controlled: true });
   const trigger = page.locator('#source-trigger');
