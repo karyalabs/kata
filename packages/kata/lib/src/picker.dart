@@ -31,14 +31,14 @@ final class PickerState {
     : isOpen = false,
       query = PickerQuery(''),
       visible = const [],
-      active = null;
+      activeIndex = null;
 
   const PickerState._open({
     required this.revision,
     required this.selected,
     required this.query,
     required this.visible,
-    required this.active,
+    required this.activeIndex,
   }) : isOpen = true;
 
   final int revision;
@@ -49,7 +49,11 @@ final class PickerState {
   final List<Choice> visible;
 
   /// The highlighted ID, or null if no visible choice is enabled.
-  final String? active;
+  String? get active => activeIndex == null ? null : visible[activeIndex!].id;
+
+  /// Position within [visible], including disabled rows. Use [active] for
+  /// persistent identity because a new query can change the position.
+  final int? activeIndex;
 
   /// Committed IDs, including any hidden by the current query.
   final Set<String> selected;
@@ -61,13 +65,13 @@ final class PickerState {
     );
   }
 
-  PickerState _updateOpen({String? cursor, Set<String>? selection}) {
+  PickerState _updateOpen({int? cursor, Set<String>? selection}) {
     return PickerState._open(
       revision: revision + 1,
       selected: selection ?? selected,
       query: query,
       visible: visible,
-      active: cursor ?? active,
+      activeIndex: cursor ?? activeIndex,
     );
   }
 }
@@ -125,13 +129,15 @@ final class PickerController {
       return _publish(PickerAction.open, origin);
     }
 
-    final selected = items.where((item) => state.selected.contains(item.id));
+    final selected = state.selected.isEmpty
+        ? -1
+        : items.indexWhere((item) => state.selected.contains(item.id));
     final next = PickerState._open(
       revision: state.revision + 1,
       selected: state.selected,
       query: PickerQuery(''),
       visible: items,
-      active: selected.firstOrNull?.id ?? _firstEnabled(items),
+      activeIndex: selected < 0 ? _firstEnabled(items) : selected,
     );
     return _publish(PickerAction.open, origin, next: next);
   }
@@ -150,34 +156,54 @@ final class PickerController {
 
     final query = PickerQuery(text);
     final matches = List<Choice>.unmodifiable(items.where(query.matches));
-    final keepCursor = matches.any((item) => item.id == state.active);
+    final active = state.active;
+    final index = active == null
+        ? -1
+        : matches.indexWhere((item) => item.id == active);
     final next = PickerState._open(
       revision: state.revision + 1,
       selected: state.selected,
       query: query,
       visible: matches,
-      active: keepCursor ? state.active : _firstEnabled(matches),
+      activeIndex: index < 0 ? _firstEnabled(matches) : index,
     );
     return _publish(PickerAction.search, origin, next: next);
   }
 
-  String? _firstEnabled(List<Choice> choices) {
-    return choices.where((item) => item.enabled).firstOrNull?.id;
+  int? _firstEnabled(List<Choice> choices) {
+    final index = choices.indexWhere((item) => item.enabled);
+    return index < 0 ? null : index;
   }
 
   /// Move by enabled rows, stopping at either end of the filtered list.
   Outcome move(int delta, {Origin origin = Origin.app}) {
-    if (state.active == null) {
+    final current = state.activeIndex;
+    if (current == null) {
       return _publish(PickerAction.move, origin);
     }
 
-    final enabled = state.visible.where((item) => item.enabled).toList();
-    final current = enabled.indexWhere((item) => item.id == state.active);
-    final destination = (current + delta).clamp(0, enabled.length - 1);
-    final target = enabled[destination].id;
+    // Walk only the rows crossed by this request. A disabled row advances
+    // the scan but never consumes a step or becomes the edge destination.
+    final rows = state.visible;
+    final step = delta.sign;
+    var remaining = delta;
+    var destination = current;
+    var index = current;
+    while (remaining != 0) {
+      index += step;
+      if (index < 0 || index >= rows.length) {
+        break;
+      }
+      if (rows[index].enabled) {
+        destination = index;
+        remaining -= step;
+      }
+    }
+
+    final target = rows[destination].id;
     final next = destination == current
         ? null
-        : state._updateOpen(cursor: target);
+        : state._updateOpen(cursor: destination);
 
     return _publish(PickerAction.move, origin, target: target, next: next);
   }
@@ -191,7 +217,14 @@ final class PickerController {
     }
 
     final item = _byId[id];
-    if (item == null || !state.visible.contains(item)) {
+    if (item == null) {
+      return _publish(action, origin, target: id, rejection: Outcome.unknown);
+    }
+
+    final index = id == state.active
+        ? state.activeIndex!
+        : state.visible.indexOf(item);
+    if (index < 0) {
       return _publish(action, origin, target: id, rejection: Outcome.unknown);
     }
     if (!item.enabled) {
@@ -201,7 +234,7 @@ final class PickerController {
     final next = switch (mode) {
       PickerMode.single => state._close(selection: Set.unmodifiable([id])),
       PickerMode.multiple => state._updateOpen(
-        cursor: id,
+        cursor: index,
         selection: _toggle(id),
       ),
       PickerMode.command => state._close(),

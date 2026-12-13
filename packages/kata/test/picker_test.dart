@@ -53,6 +53,29 @@ void main() {
         expect(picker.move(1), Outcome.unchanged);
       });
 
+      test(
+        'movement follows the latest filter through dismissal and reopen',
+        () {
+          picker.move(1);
+          picker.search('atlas');
+          picker.move(1);
+          expect(picker.state.active, 'other-atlas');
+
+          picker.search('arch');
+          expect(picker.move(-1), Outcome.unchanged);
+          expect(picker.state.active, isNull);
+
+          picker.search('orbit');
+          expect(picker.move(-1), Outcome.unchanged);
+          expect(picker.state.active, 'orbit');
+
+          picker.dismiss();
+          picker.open();
+          picker.move(1);
+          expect(picker.state.active, 'orbit');
+        },
+      );
+
       test('filtering preserves the active ID across duplicate labels', () {
         picker.move(2);
         picker.search(' atLAS ');
@@ -187,6 +210,85 @@ void main() {
       expect(picker.state.isOpen, isFalse);
       expect(picker.state.selected, isEmpty);
     });
+  });
+
+  test(
+    'visible indices include disabled edges and survive in old snapshots',
+    () {
+      final picker = PickerController(const [
+        Choice('first', 'Disabled', enabled: false),
+        ...choices,
+        Choice('last', 'Disabled', enabled: false),
+      ]);
+      addTearDown(picker.dispose);
+      expect(picker.state.activeIndex, isNull);
+      picker.open();
+      expect(picker.state.activeIndex, 1);
+
+      picker.move(100);
+      final before = picker.state;
+      expect(before.activeIndex, 4);
+      expect(picker.move(0), Outcome.unchanged);
+      expect(picker.state, same(before));
+
+      picker.search('atlas');
+      expect(picker.state.activeIndex, 1);
+      expect(picker.state.active, before.active);
+      expect(before.visible[before.activeIndex!].id, 'other-atlas');
+
+      picker.search('');
+      picker.move(-100);
+      expect(picker.state.activeIndex, 1);
+      picker.search('disabled');
+      expect(picker.state.activeIndex, isNull);
+    },
+  );
+
+  test(
+    'every five-row eligibility pattern agrees with the shared focus order',
+    () {
+      for (var mask = 0; mask < 32; mask++) {
+        final items = [
+          for (var i = 0; i < 5; i++)
+            Choice('$i', 'Row $i', enabled: (mask & (1 << i)) != 0),
+        ];
+        final order = KataFocusOrder([
+          for (final item in items)
+            if (item.enabled) item.id,
+        ]);
+        final picker = PickerController(items);
+        picker.open();
+        var expected = order.stops.firstOrNull;
+        for (final delta in [1, 2, -1, 0, 10, -2, -10]) {
+          expected = order.move(expected, delta);
+          picker.move(delta);
+          expect(
+            picker.state.active,
+            expected,
+            reason: 'mask $mask, delta $delta',
+          );
+        }
+        picker.dispose();
+      }
+    },
+  );
+
+  test('moving after an explicit tag commit starts from the committed ID', () {
+    final picker = createPicker(PickerMode.multiple);
+    final events = <PickerTransition>[];
+    picker.events.listen(events.add);
+    picker.open();
+    picker.move(1);
+    picker.commit(target: 'other-atlas');
+    picker.remove('other-atlas');
+    picker.move(-1, origin: Origin.keyboard);
+
+    expect(events, hasLength(5));
+    expect(events.last.target, 'orbit');
+    expect(events.last.origin, Origin.keyboard);
+    expect(events.last.before.active, 'other-atlas');
+    expect(events.last.after.active, 'orbit');
+    expect(events.last.after.visible, same(events.first.after.visible));
   });
 
   test('only a successful command emits an invocation', () {
