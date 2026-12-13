@@ -33,22 +33,23 @@ final class KataFocusOrder<T extends Object> {
   /// Restore a stop after the order changes. Prefer the same ID, then the
   /// next survivor in the previous order, then the previous survivor.
   /// A fresh or disjoint group starts at its first eligible stop.
+  /// Equal IDs resolve to the instance in the current [stops].
   T? restore(T? from, {required KataFocusOrder<T> previous}) {
-    if (_indices.containsKey(from)) {
-      return from;
+    if (_indices[from] case final current?) {
+      return stops[current];
     }
 
     final index = previous._indices[from];
     if (index != null) {
       for (final id in previous.stops.skip(index + 1)) {
-        if (_indices.containsKey(id)) {
-          return id;
+        if (_indices[id] case final current?) {
+          return stops[current];
         }
       }
       for (var i = index - 1; i >= 0; i--) {
         final id = previous.stops[i];
-        if (_indices.containsKey(id)) {
-          return id;
+        if (_indices[id] case final current?) {
+          return stops[current];
         }
       }
     }
