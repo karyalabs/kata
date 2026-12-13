@@ -110,6 +110,18 @@ agent access only to the operations and projects it needs.
 For a queued or serialized action, use a [versioned selection session](docs/0004-selection-sessions.md).
 It checks both the session and the revision when applying a request.
 
+### Updating a list
+
+Call `controller.replaceItems(choices)` when the host updates a list. Keep
+IDs stable across reorders. If the active item disappears or becomes disabled,
+Kata tries the next surviving enabled item in the old order, then the previous
+one, then the first enabled item in the new list. Disabled or missing items
+lose selection. An empty list has no cursor.
+
+A change to order, labels, IDs or eligibility closes existing selection ports
+and their agent sessions. Issue fresh grants after reviewing the new list.
+Equivalent input leaves the revision and grants intact.
+
 ## Project layout
 
 | Directory | Responsibility |

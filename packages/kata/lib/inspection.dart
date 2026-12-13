@@ -51,7 +51,7 @@ final class InspectionEvent {
 }
 
 /// An immutable local projection. Choice numbers are one-based positions
-/// in the original collection, stable across filtering within one target.
+/// on first observation, stable while an ID remains in the collection.
 final class InspectionSnapshot {
   InspectionSnapshot._({
     required this.target,
@@ -125,21 +125,23 @@ final class InteractionInspector {
     return target;
   }
 
-  /// Observe a fixed list from its current revision onwards.
+  /// Observe a list from its current revision onwards.
   int watchSelection(SelectionController controller) {
     final target = _register(controller.state.items);
     target.snapshot = () => target.selection(controller.state);
-    target.subscription = controller.events.listen(
-      (event) => target.record(
+    target.subscription = controller.events.listen((event) {
+      if (event.before.items != event.after.items) {
+        target.index(event.after.items);
+      }
+      target.record(
         action: event.action.name,
         origin: event.origin,
         outcome: event.outcome,
         id: event.target,
         before: event.before.revision,
         after: event.after.revision,
-      ),
-      onDone: () => _targets.remove(target.id),
-    );
+      );
+    }, onDone: () => _targets.remove(target.id));
     return target.id;
   }
 
@@ -180,8 +182,21 @@ final class InteractionInspector {
 
 class _Target {
   _Target(this.id, Iterable<Choice> items, this.limit) {
-    for (final item in items) {
-      _positions[item.id] = _positions.length + 1;
+    index(items);
+  }
+
+  int _nextPosition = 1;
+  Iterable<Choice>? _indexed;
+
+  void index(Iterable<Choice> items) {
+    if (identical(items, _indexed)) {
+      return;
+    }
+    _indexed = items;
+    final current = items.map((item) => item.id).toSet();
+    _positions.removeWhere((id, _) => !current.contains(id));
+    for (final id in current) {
+      _positions.putIfAbsent(id, () => _nextPosition++);
     }
   }
 
@@ -225,6 +240,9 @@ class _Target {
   }
 
   InspectionSnapshot selection(SelectionState state) {
+    // A listener registered before the inspector can read the new state
+    // while the replacement event is still being delivered.
+    index(state.items);
     final enabled = _numbers(state.items.where((row) => row.enabled)).toList();
     return InspectionSnapshot._(
       target: id,
@@ -236,7 +254,9 @@ class _Target {
       visible: _numbers(state.items),
       selected: _selected(state.selected),
       actions: [
-        for (final action in SelectionAction.values)
+        for (final action in SelectionAction.values.where(
+          (action) => action != SelectionAction.replace,
+        ))
           if (action == SelectionAction.clear)
             InspectionAction._(action.name, const [])
           else if (enabled.isNotEmpty)

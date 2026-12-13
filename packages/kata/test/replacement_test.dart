@@ -1,0 +1,114 @@
+import 'package:kata/inspection.dart';
+import 'package:kata/kata.dart';
+import 'package:test/test.dart';
+
+void main() {
+  const a = Choice('a', 'First');
+  const b = Choice('b', 'Middle');
+  const c = Choice('c', 'Last');
+  const locked = Choice('b', 'Middle', enabled: false);
+  late SelectionController list;
+
+  setUp(() {
+    list = SelectionController([a, b, c]);
+    addTearDown(list.dispose);
+    list.dispatch(SelectionAction.toggle, target: 'b');
+  });
+
+  test('reordering keeps the active ID, anchor and enabled selections', () {
+    final before = list.state;
+    final events = <Transition>[];
+    list.events.listen(events.add);
+    list.replaceItems([c, a, b]);
+    expect(list.state.active, 'b');
+    expect(list.state.anchor, 'b');
+    expect(list.state.selected, {'b'});
+    expect(events.single.before, same(before));
+    expect(events.single.after.revision, before.revision + 1);
+    expect(before.items, [a, b, c]);
+    list.move(-1, extend: true);
+    expect(list.state.selected, {'a', 'b'});
+  });
+
+  test(
+    'disabled focus moves forward, then backward when the end is removed',
+    () {
+      list.replaceItems([c, locked, a]);
+      expect(list.state.active, 'c');
+      expect(list.state.anchor, isNull);
+      expect(list.state.selected, isEmpty);
+      list.move(1);
+      list.replaceItems([c, locked]);
+      expect(list.state.active, 'c');
+    },
+  );
+
+  test(
+    'disjoint replacements and empty lists recover the first enabled ID',
+    () {
+      list.replaceItems(const [Choice('d', 'New')]);
+      expect(list.state.active, 'd');
+      list.replaceItems([locked]);
+      expect(list.state.active, isNull);
+      list.replaceItems([]);
+      expect(list.state.active, isNull);
+      list.replaceItems([locked, a]);
+      expect(list.state.active, 'a');
+    },
+  );
+
+  test('invalid and identical input preserve state and port access', () {
+    final port = SelectionPort(list, visible: ['a']);
+    final before = list.state;
+    expect(() => list.replaceItems([a, a]), throwsArgumentError);
+    expect(
+      list.replaceItems([const Choice('a', 'First'), b, c]),
+      Outcome.unchanged,
+    );
+    expect(list.dispatch(SelectionAction.replace), Outcome.denied);
+    expect(list.state, same(before));
+    expect(port.isClosed, isFalse);
+  });
+
+  test('an old grant cannot access a reused ID even at a fresh revision', () {
+    final port = SelectionPort(list, visible: ['b'], writable: ['b']);
+    list.replaceItems([a, c]);
+    list.replaceItems([a, b, c]);
+    expect(port.read, throwsStateError);
+    expect(
+      port.setSelected('b', selected: true, revision: list.state.revision),
+      Outcome.revoked,
+    );
+    expect(list.state.selected, isEmpty);
+  });
+
+  test('an earlier listener can inspect newly inserted choices', () {
+    final inspector = InteractionInspector();
+    addTearDown(inspector.dispose);
+    late int id;
+    InspectionSnapshot? during;
+    list.events.listen((_) {
+      during = inspector.read(id);
+    });
+    id = inspector.watchSelection(list);
+    list.replaceItems(const [Choice('d', 'New')]);
+    expect(during!.visible, [4]);
+    expect(inspector.read(id)!.active, 4);
+  });
+
+  test('inspection retains survivor numbers without recycling removed IDs', () {
+    final inspector = InteractionInspector();
+    addTearDown(inspector.dispose);
+    final id = inspector.watchSelection(list);
+    list.replaceItems([c, a]);
+    list.replaceItems([b, c, a]);
+    final snapshot = inspector.read(id)!;
+    expect(snapshot.visible, [4, 3, 1]);
+    expect(snapshot.active, 3);
+    expect(snapshot.history.last.action, 'replace');
+    expect(
+      snapshot.actions.map((action) => action.name),
+      isNot(contains('replace')),
+    );
+  });
+}
