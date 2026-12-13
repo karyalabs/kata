@@ -30,6 +30,14 @@ final class KataFocusOrder<T extends Object> {
     return stops[wrap ? next % stops.length : next.clamp(0, stops.length - 1)];
   }
 
+  // Both endpoints are eligible. A reverse gesture still yields reading order.
+  Iterable<T> _rangeBetween(T anchor, T target) {
+    final from = _indices[anchor]!;
+    final to = _indices[target]!;
+    final (start, end) = from <= to ? (from, to) : (to, from);
+    return stops.getRange(start, end + 1);
+  }
+
   /// Restore a stop after the order changes. Prefer the same ID, then the
   /// next survivor in the previous order, then the previous survivor.
   /// A fresh or disjoint group starts at its first eligible stop.

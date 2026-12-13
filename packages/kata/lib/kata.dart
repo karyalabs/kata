@@ -96,7 +96,7 @@ final class SelectionController {
     _state = SelectionState._(
       List.unmodifiable(_byId.values),
       0,
-      _enabled.firstOrNull,
+      _order.stops.firstOrNull,
       null,
       const [],
     );
@@ -105,7 +105,6 @@ final class SelectionController {
   late Map<String, Choice> _byId;
   int _generation = 0;
   late KataFocusOrder<String> _order;
-  List<String> get _enabled => _order.stops;
   late SelectionState _state;
   final _events = StreamController<Transition>.broadcast(sync: true);
   bool _dispatching = false;
@@ -226,11 +225,10 @@ final class SelectionController {
     }
     var active = before.active;
     var anchor = before.anchor;
-    // Highlighting and rejected requests never need a mutable selection.
-    late final next = {...before.selected};
+    final Set<String> next;
     if (action == SelectionAction.clear) {
       if (target != null) throw ArgumentError('Clear takes no target');
-      next.clear();
+      next = {};
       anchor = null;
     } else {
       final item = _byId[target];
@@ -246,20 +244,20 @@ final class SelectionController {
           return finish(Outcome.changed);
         case SelectionAction.extend:
           anchor ??= active ?? id;
-          final from = _enabled.indexOf(anchor);
-          final to = _enabled.indexOf(id);
-          final (start, end) = from <= to ? (from, to) : (to, from);
-          next
-            ..clear()
-            ..addAll(_enabled.getRange(start, end + 1));
+          next = _order._rangeBetween(anchor, id).toSet();
           active = id;
         case SelectionAction.toggle:
-          if (!next.add(id)) next.remove(id);
+          next = {...before.selected};
+          if (next.contains(id)) {
+            next.remove(id);
+          } else {
+            next.add(id);
+          }
           active = anchor = id;
         case SelectionAction.select:
-          next.add(id);
+          next = {...before.selected, id};
         case SelectionAction.deselect:
-          next.remove(id);
+          next = {...before.selected}..remove(id);
         case SelectionAction.clear:
         case SelectionAction.replace:
           throw StateError('Collection actions were handled above');

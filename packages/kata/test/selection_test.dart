@@ -49,6 +49,29 @@ void main() {
       expect(c.state.anchor, 'd');
     },
   );
+  test(
+    'a range follows the replacement order and drops unrelated selections',
+    () {
+      c.dispatch(SelectionAction.toggle, target: 'a');
+      c.dispatch(SelectionAction.select, target: 'd');
+      c.replaceItems([items[3], items[2], items[1], items[0]]);
+      final before = c.state;
+
+      expect(c.move(-1, extend: true), Outcome.changed);
+      expect(c.state.selected, orderedEquals(['c', 'a']));
+      expect(c.state.anchor, 'a');
+      expect(c.state.active, 'c');
+      expect(before.selected, {'a', 'd'});
+
+      final range = c.state;
+      expect(c.move(0, extend: true), Outcome.unchanged);
+      expect(c.state, same(range));
+      expect(c.move(1, extend: true), Outcome.changed);
+      expect(c.state.selected, {'a'});
+      expect(range.selected, orderedEquals(['c', 'a']));
+    },
+  );
+
   test('moving the highlight reuses the immutable range selection', () {
     c.move(2, extend: true);
     final range = c.state;
