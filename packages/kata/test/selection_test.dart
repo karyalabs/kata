@@ -15,6 +15,77 @@ void main() {
   setUp(() => c = SelectionController(items));
   tearDown(() => c.dispose());
 
+  test('saved membership is validated and copied at revision zero', () {
+    final saved = ['d', 'c', 'c'];
+    final list = SelectionController(items, initialSelection: saved);
+    addTearDown(list.dispose);
+    saved.clear();
+
+    expect(list.state.revision, 0);
+    expect(list.state.active, 'a');
+    expect(list.state.anchor, isNull);
+    expect(list.state.selected, {'c', 'd'});
+    for (final id in ['missing', 'b']) {
+      expect(
+        () => SelectionController(items, initialSelection: ['a', id]),
+        throwsArgumentError,
+      );
+    }
+  });
+
+  test('a form echo preserves the range while a new value resets it', () {
+    c.dispatch(SelectionAction.toggle, target: 'a');
+    c.move(1, extend: true);
+    final before = c.state;
+    expect(c.setSelection(['c', 'a', 'c']), Outcome.unchanged);
+    expect(c.state, same(before));
+    expect(c.state.anchor, 'a');
+
+    final events = <Transition>[];
+    final subscription = c.events.listen(events.add);
+    addTearDown(subscription.cancel);
+    expect(c.setSelection(['d']), Outcome.changed);
+    expect(events.single.action, SelectionAction.setSelection);
+    expect(events.single.origin, Origin.app);
+    expect(events.single.before, same(before));
+    expect(c.state.revision, before.revision + 1);
+    expect(c.state.active, 'c');
+    expect(c.state.anchor, isNull);
+    expect(c.state.selected, {'d'});
+
+    c.move(1, extend: true);
+    expect(c.state.selected, {'c', 'd'});
+    expect(c.setSelection([]), Outcome.changed);
+    expect(c.state.selected, isEmpty);
+    expect(c.state.active, 'd');
+  });
+
+  test('invalid replacements never apply a valid prefix', () {
+    c.setSelection(['c']);
+    final before = c.state;
+    expect(c.setSelection(['a', 'b']), Outcome.disabled);
+    expect(c.setSelection(['d', 'missing']), Outcome.unknown);
+    expect(c.dispatch(SelectionAction.setSelection), Outcome.denied);
+    expect(c.state, same(before));
+  });
+
+  test('restoring membership stales old offers but keeps the port open', () {
+    final port = SelectionPort(c, visible: ['a'], writable: ['a']);
+    final revision = port.read().revision;
+
+    c.setSelection(['d']);
+    expect(
+      port.setSelected('a', selected: true, revision: revision),
+      Outcome.stale,
+    );
+    expect(port.read().items.single.selected, isFalse);
+    expect(
+      port.setSelected('a', selected: true, revision: port.read().revision),
+      Outcome.changed,
+    );
+    expect(c.state.selected, {'a', 'd'});
+  });
+
   test('rejects unstable identities but accepts repeated labels', () {
     expect(
       () => SelectionController([items.first, items.first]),
@@ -49,6 +120,77 @@ void main() {
       expect(c.state.anchor, 'd');
     },
   );
+  test(
+    'a range follows the replacement order and drops unrelated selections',
+    () {
+      c.dispatch(SelectionAction.toggle, target: 'a');
+      c.dispatch(SelectionAction.select, target: 'd');
+      c.replaceItems([items[3], items[2], items[1], items[0]]);
+      final before = c.state;
+
+      expect(c.move(-1, extend: true), Outcome.changed);
+      expect(c.state.selected, orderedEquals(['c', 'a']));
+      expect(c.state.anchor, 'a');
+      expect(c.state.active, 'c');
+      expect(before.selected, {'a', 'd'});
+
+      final range = c.state;
+      expect(c.move(0, extend: true), Outcome.unchanged);
+      expect(c.state, same(range));
+      expect(c.move(1, extend: true), Outcome.changed);
+      expect(c.state.selected, {'a'});
+      expect(range.selected, orderedEquals(['c', 'a']));
+    },
+  );
+
+  test('moving the highlight reuses the immutable range selection', () {
+    c.move(2, extend: true);
+    final range = c.state;
+    final events = <Transition>[];
+    c.events.listen(events.add);
+
+    expect(c.move(-1, origin: Origin.keyboard), Outcome.changed);
+
+    final moved = c.state;
+    expect(moved.active, 'c');
+    expect(moved.anchor, 'a');
+    expect(moved.revision, range.revision + 1);
+    expect(moved.selected, same(range.selected));
+    expect(events.single.before, same(range));
+    expect(events.single.after, same(moved));
+    expect(events.single.origin, Origin.keyboard);
+
+    c.dispatch(SelectionAction.toggle, target: 'c');
+    expect(c.state.selected, {'a', 'd'});
+    expect(moved.selected, {'a', 'c', 'd'});
+    expect(moved.selected.clear, throwsUnsupportedError);
+  });
+
+  test('repeated and rejected highlights preserve the entire state', () {
+    c.move(2, extend: true);
+    final range = c.state;
+    final events = <Transition>[];
+    c.events.listen(events.add);
+
+    expect(c.move(1), Outcome.unchanged);
+    expect(
+      c.dispatch(SelectionAction.highlight, target: 'b'),
+      Outcome.disabled,
+    );
+    expect(c.dispatch(SelectionAction.highlight, target: 'x'), Outcome.unknown);
+
+    expect(c.state, same(range));
+    expect(events.map((event) => event.outcome), [
+      Outcome.unchanged,
+      Outcome.disabled,
+      Outcome.unknown,
+    ]);
+    for (final event in events) {
+      expect(event.before, same(range));
+      expect(event.after, same(range));
+    }
+  });
+
   test('a retained state stays immutable, including when requests fail', () {
     final old = c.state;
     expect(c.dispatch(SelectionAction.toggle, target: 'b'), Outcome.disabled);
@@ -129,11 +271,17 @@ void main() {
         final old = c.state;
         final action = SelectionAction
             .values[random.nextInt(SelectionAction.values.length)];
+        final needsTarget = switch (action) {
+          SelectionAction.select ||
+          SelectionAction.deselect ||
+          SelectionAction.toggle ||
+          SelectionAction.highlight ||
+          SelectionAction.extend => true,
+          _ => false,
+        };
         final outcome = c.dispatch(
           action,
-          target: action == SelectionAction.clear
-              ? null
-              : items[random.nextInt(items.length)].id,
+          target: needsTarget ? items[random.nextInt(items.length)].id : null,
         );
         expect(c.state.selected, isNot(contains('b')));
         expect(c.state.active, isNot('b'));

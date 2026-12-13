@@ -226,6 +226,20 @@ void main() {
     },
   );
 
+  test('saved values update inspection without offering a bulk write', () {
+    final id = inspector.watchSelection(list);
+    list.setSelection(['private-three']);
+
+    final snapshot = inspector.read(id)!;
+    expect(snapshot.selected, [3]);
+    expect(snapshot.active, 1);
+    expect(
+      snapshot.actions.map((a) => a.name),
+      isNot(contains('setSelection')),
+    );
+    expect(jsonEncode(snapshot), isNot(contains('private-three')));
+  });
+
   test('detach and disposal leave controller ownership with the caller', () {
     final id = inspector.watchSelection(list);
     inspector.detach(id);

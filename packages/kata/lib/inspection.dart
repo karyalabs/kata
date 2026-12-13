@@ -305,12 +305,17 @@ class _Target {
       selected: _selected(state.selected),
       actions: [
         for (final action in SelectionAction.values.where(
-          (action) => action != SelectionAction.replace,
+          (action) =>
+              action != SelectionAction.replace &&
+              action != SelectionAction.setSelection,
         ))
           if (action == SelectionAction.clear)
             InspectionAction._(action.name, const [])
           else if (enabled.isNotEmpty)
-            InspectionAction._(action.name, enabled),
+            InspectionAction._(
+              action.name,
+              action == SelectionAction.selectAll ? const [] : enabled,
+            ),
       ],
       history: _history,
     );

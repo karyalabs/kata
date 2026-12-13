@@ -153,11 +153,28 @@ final class BrowserLab {
   }
 
   void _onKey(KeyboardEvent event) {
-    if (event.altKey || event.ctrlKey || event.metaKey || event.isComposing) {
+    if (event.altKey || event.isComposing) {
       return;
     }
 
     final controller = lab.controller;
+    if (event.ctrlKey || event.metaKey) {
+      final selectAll =
+          event.ctrlKey != event.metaKey &&
+          !event.shiftKey &&
+          event.key.toLowerCase() == 'a';
+      if (selectAll) {
+        event.preventDefault();
+        if (!event.repeat) {
+          controller.dispatch(
+            SelectionAction.selectAll,
+            origin: Origin.keyboard,
+          );
+        }
+      }
+      return;
+    }
+
     final count = controller.state.items.length;
     final delta = switch (event.key) {
       'ArrowUp' => -1,

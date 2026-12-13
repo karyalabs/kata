@@ -25,6 +25,10 @@ typedef ChoiceBuilder =
 
 /// A collection with one keyboard stop.
 ///
+/// In selection mode, Control+A or Command+A selects all enabled choices,
+/// including rows outside the viewport. Action-only lists leave these
+/// shortcuts to their ancestors.
+///
 /// The caller owns the controller. Row content must be presentational.
 class KataList extends StatefulWidget {
   const KataList({
@@ -285,6 +289,23 @@ class _KataListState extends State<KataList> with _Inspected<KataList> {
 
     return CallbackShortcuts(
       bindings: {
+        if (!opensItem && active != null)
+          for (final shortcut in const [
+            SingleActivator(
+              LogicalKeyboardKey.keyA,
+              control: true,
+              includeRepeats: false,
+            ),
+            SingleActivator(
+              LogicalKeyboardKey.keyA,
+              meta: true,
+              includeRepeats: false,
+            ),
+          ])
+            shortcut: () => controller.dispatch(
+              SelectionAction.selectAll,
+              origin: Origin.keyboard,
+            ),
         for (final (key, delta) in [
           if (horizontal) ...[
             (LogicalKeyboardKey.arrowRight, rtl ? -1 : 1),

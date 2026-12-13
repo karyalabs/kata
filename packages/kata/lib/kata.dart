@@ -54,6 +54,11 @@ enum SelectionAction {
   highlight,
   clear,
   replace,
+  setSelection,
+
+  /// Select every currently enabled choice in one local transition.
+  /// Preserve the cursor and clear the range anchor. Takes no target.
+  selectAll,
 }
 
 /// A read-only view of one revision of an ordered collection.
@@ -65,6 +70,13 @@ final class SelectionState {
     this.anchor,
     Iterable<String> ids,
   ) : selected = Set.unmodifiable(ids);
+
+  SelectionState._highlight(SelectionState previous, String id)
+    : items = previous.items,
+      revision = previous.revision + 1,
+      active = id,
+      anchor = previous.anchor,
+      selected = previous.selected;
 
   final List<Choice> items;
   final int revision;
@@ -96,31 +108,66 @@ final class Transition {
 ///
 /// The owner disposes the controller. Observers are synchronous and read-only.
 final class SelectionController {
-  SelectionController(Iterable<Choice> items) {
+  /// Start at the first enabled row, independent of saved membership.
+  /// Unknown or disabled initial IDs throw [ArgumentError].
+  SelectionController(
+    Iterable<Choice> items, {
+    Iterable<String> initialSelection = const [],
+  }) {
     _byId = _indexChoices(items);
     _order = KataFocusOrder([
       for (final item in _byId.values)
         if (item.enabled) item.id,
     ]);
+    final selected = initialSelection.toSet();
+    if (_invalidSelection(selected) != null) {
+      throw ArgumentError('Initial selection must contain only enabled IDs');
+    }
     _state = SelectionState._(
       List.unmodifiable(_byId.values),
       0,
-      _enabled.firstOrNull,
+      _order.stops.firstOrNull,
       null,
-      const [],
+      selected,
     );
   }
 
   late Map<String, Choice> _byId;
   int _generation = 0;
   late KataFocusOrder<String> _order;
-  List<String> get _enabled => _order.stops;
   late SelectionState _state;
   final _events = StreamController<Transition>.broadcast(sync: true);
   bool _dispatching = false;
 
   SelectionState get state => _state;
   Stream<Transition> get events => _events.stream;
+
+  /// Restore membership in one transition without moving the active row.
+  ///
+  /// Duplicate IDs collapse. Unknown or disabled IDs reject the entire write.
+  /// A changed value resets the range anchor. Replaying the same membership
+  /// in any order preserves an in-progress range.
+  Outcome setSelection(Iterable<String> ids) {
+    return _apply(
+      SelectionAction.setSelection,
+      null,
+      Origin.app,
+      selection: ids.toSet(),
+    );
+  }
+
+  Outcome? _invalidSelection(Set<String> ids) {
+    for (final id in ids) {
+      final item = _byId[id];
+      if (item == null) {
+        return Outcome.unknown;
+      }
+      if (!item.enabled) {
+        return Outcome.disabled;
+      }
+    }
+    return null;
+  }
 
   /// Replace the ordered choices in one transition. A real change closes
   /// existing ports. Equivalent input preserves the revision and permissions.
@@ -194,6 +241,7 @@ final class SelectionController {
     Origin origin, {
     Outcome? rejection,
     Map<String, Choice>? replacement,
+    Set<String>? selection,
   }) {
     if (_events.isClosed) throw StateError('SelectionController disposed');
     if (_dispatching) {
@@ -220,10 +268,22 @@ final class SelectionController {
     }
     var active = before.active;
     var anchor = before.anchor;
-    final next = {...before.selected};
-    if (action == SelectionAction.clear) {
-      if (target != null) throw ArgumentError('Clear takes no target');
-      next.clear();
+    final Set<String> next;
+    if (action == SelectionAction.setSelection) {
+      if (selection == null) {
+        return finish(Outcome.denied);
+      }
+      final invalid = _invalidSelection(selection);
+      if (invalid != null) {
+        return finish(invalid);
+      }
+      next = selection;
+    } else if (action == SelectionAction.clear ||
+        action == SelectionAction.selectAll) {
+      if (target != null) {
+        throw ArgumentError('${action.name} takes no target');
+      }
+      next = action == SelectionAction.selectAll ? _order.stops.toSet() : {};
       anchor = null;
     } else {
       final item = _byId[target];
@@ -232,24 +292,30 @@ final class SelectionController {
       final id = item.id;
       switch (action) {
         case SelectionAction.highlight:
-          active = id;
+          if (active == id) {
+            return finish(Outcome.unchanged);
+          }
+          _state = SelectionState._highlight(before, id);
+          return finish(Outcome.changed);
         case SelectionAction.extend:
           anchor ??= active ?? id;
-          final from = _enabled.indexOf(anchor);
-          final to = _enabled.indexOf(id);
-          final (start, end) = from <= to ? (from, to) : (to, from);
-          next
-            ..clear()
-            ..addAll(_enabled.getRange(start, end + 1));
+          next = _order._rangeBetween(anchor, id).toSet();
           active = id;
         case SelectionAction.toggle:
-          if (!next.add(id)) next.remove(id);
+          next = {...before.selected};
+          if (next.contains(id)) {
+            next.remove(id);
+          } else {
+            next.add(id);
+          }
           active = anchor = id;
         case SelectionAction.select:
-          next.add(id);
+          next = {...before.selected, id};
         case SelectionAction.deselect:
-          next.remove(id);
+          next = {...before.selected}..remove(id);
         case SelectionAction.clear:
+        case SelectionAction.selectAll:
+        case SelectionAction.setSelection:
         case SelectionAction.replace:
           throw StateError('Collection actions were handled above');
       }
@@ -264,7 +330,7 @@ final class SelectionController {
       before.items,
       before.revision + 1,
       active,
-      anchor,
+      action == SelectionAction.setSelection ? null : anchor,
       next,
     );
     return finish(Outcome.changed);
