@@ -1,3 +1,5 @@
+import 'dart:convert';
+import 'dart:io';
 import 'dart:ui' show SemanticsAction;
 
 import 'package:flutter/services.dart';
@@ -37,7 +39,91 @@ enum _Example {
   };
 }
 
+Future<void> _press(WidgetTester tester, String key) async {
+  if (key == 'Shift+Tab') {
+    await tester.sendKeyDownEvent(LogicalKeyboardKey.shiftLeft);
+    try {
+      await tester.sendKeyEvent(LogicalKeyboardKey.tab);
+    } finally {
+      await tester.sendKeyUpEvent(LogicalKeyboardKey.shiftLeft);
+    }
+  } else {
+    await tester.sendKeyEvent(switch (key) {
+      'Tab' => LogicalKeyboardKey.tab,
+      'Enter' => LogicalKeyboardKey.enter,
+      'Escape' => LogicalKeyboardKey.escape,
+      'Delete' => LogicalKeyboardKey.delete,
+      'ArrowDown' => LogicalKeyboardKey.arrowDown,
+      _ => throw ArgumentError.value(key, 'key'),
+    });
+  }
+  await tester.pumpAndSettle();
+}
+
+void _traversalContract() {
+  final fixture = File('test/fixtures/picker_traversal.json');
+  final scenarios = jsonDecode(fixture.readAsStringSync()) as List<Object?>;
+  for (final scenario in scenarios.cast<Map<String, Object?>>()) {
+    final example = _Example.values.byName(scenario['host']! as String);
+    final steps = scenario['steps']! as List<Object?>;
+    testWidgets(scenario['name']! as String, (tester) async {
+      final commands = <String>[];
+      await tester.binding.setSurfaceSize(const Size(800, 1000));
+      addTearDown(() => tester.binding.setSurfaceSize(null));
+      await tester.pumpWidget(
+        WidgetsApp(
+          color: const Color(0xffffffff),
+          builder: (_, _) => Overlay.wrap(
+            child: Column(
+              children: [
+                const Focus(child: Text('Before')),
+                example.build(commands),
+                const Focus(child: Text('After')),
+              ],
+            ),
+          ),
+        ),
+      );
+
+      FocusNode focusOf(String label) =>
+          Focus.of(tester.element(find.text(label)));
+      final trigger = focusOf(example.trigger);
+      trigger.requestFocus();
+      await tester.pumpAndSettle();
+      expect(trigger.hasPrimaryFocus, isTrue);
+
+      final editor = find.byType(EditableText);
+      for (final step in steps.cast<Map<String, Object?>>()) {
+        final key = step['key']! as String;
+        final open = step['open']! as bool;
+        await _press(tester, key);
+        expect(
+          editor,
+          open ? findsOneWidget : findsNothing,
+          reason: 'Editor visibility after $key',
+        );
+        final destination = switch (step['focus']) {
+          'before' => focusOf('Before'),
+          'trigger' => trigger,
+          'editor' => tester.widget<EditableText>(editor).focusNode,
+          'close' => focusOf('Close'),
+          'tag' => focusOf('Atlas  ×'),
+          'after' => focusOf('After'),
+          final role => throw ArgumentError.value(role, 'focus'),
+        };
+        expect(
+          destination.hasPrimaryFocus,
+          isTrue,
+          reason: 'Expected focus on ${step['focus']} after $key',
+        );
+      }
+      expect(commands, isEmpty);
+    });
+  }
+}
+
 void main() {
+  group('Keyboard traversal', _traversalContract);
   for (final example in _Example.values) {
     group(example.name, () {
       late PickerController picker;

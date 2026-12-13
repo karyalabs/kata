@@ -19,6 +19,14 @@ jobs:
           channel: stable
           cache: true
       - run: bash tool/check.sh
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+      - name: Check picker traversal in Chrome
+        working-directory: tool/browser
+        run: |
+          npm ci --ignore-scripts
+          npm test
       - uses: actions/upload-artifact@v4
         if: github.event_name == 'push'
         with:
