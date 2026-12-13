@@ -1,5 +1,6 @@
 import 'dart:async';
 
+part 'src/focus_order.dart';
 part 'src/picker.dart';
 
 /// A stable identity and its display label. Labels may repeat.
@@ -80,10 +81,10 @@ final class Transition {
 final class SelectionController {
   SelectionController(Iterable<Choice> items) {
     _byId = _indexChoices(items);
-    _enabled = [
+    _order = KataFocusOrder([
       for (final item in _byId.values)
         if (item.enabled) item.id,
-    ];
+    ]);
     _state = SelectionState._(
       List.unmodifiable(_byId.values),
       0,
@@ -95,7 +96,8 @@ final class SelectionController {
 
   late Map<String, Choice> _byId;
   int _generation = 0;
-  late List<String> _enabled;
+  late KataFocusOrder<String> _order;
+  List<String> get _enabled => _order.stops;
   late SelectionState _state;
   final _events = StreamController<Transition>.broadcast(sync: true);
   bool _dispatching = false;
@@ -129,7 +131,8 @@ final class SelectionController {
       for (final item in rows)
         if (item.enabled) item.id,
     };
-    final active = _recoverActive(enabled);
+    final order = KataFocusOrder(enabled);
+    final active = order.restore(state.active, previous: _order);
     final anchor = enabled.contains(state.anchor) ? state.anchor : null;
     final selected = state.selected.where(enabled.contains);
 
@@ -141,7 +144,7 @@ final class SelectionController {
       selected,
     );
     _byId = indexed;
-    _enabled = enabled.toList();
+    _order = order;
     _generation++;
     return Outcome.changed;
   }
@@ -161,31 +164,9 @@ final class SelectionController {
     return true;
   }
 
-  String? _recoverActive(Set<String> enabled) {
-    final active = state.active;
-    if (active == null || enabled.contains(active)) {
-      return active ?? enabled.firstOrNull;
-    }
-    final index = _enabled.indexOf(active);
-    for (final id in _enabled.skip(index + 1)) {
-      if (enabled.contains(id)) {
-        return id;
-      }
-    }
-    for (var i = index - 1; i >= 0; i--) {
-      if (enabled.contains(_enabled[i])) {
-        return _enabled[i];
-      }
-    }
-    return enabled.firstOrNull;
-  }
-
   /// Move by enabled positions, stopping at either end.
   Outcome move(int delta, {bool extend = false, Origin origin = Origin.app}) {
-    final index = _enabled.indexOf(state.active ?? '');
-    final id = index < 0
-        ? null
-        : _enabled[(index + delta).clamp(0, _enabled.length - 1)];
+    final id = _order.move(state.active, delta);
     return dispatch(
       extend ? SelectionAction.extend : SelectionAction.highlight,
       target: id,

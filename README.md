@@ -133,6 +133,13 @@ A change to order, labels, IDs or eligibility closes existing selection ports
 and their agent sessions. Issue fresh grants after reviewing the new list.
 Equivalent input leaves the revision and grants intact.
 
+### Moving between Flutter controls
+
+Use a [focus region](docs/0005-focus-regions.md) to move between ordered
+groups with the arrow keys or a D-pad. In [Kata TV](example/lib/tv.dart),
+each horizontal list handles Left and Right. A vertical region handles Up
+and Down, remembers where you were and recovers if a shelf disappears.
+
 ## Project layout
 
 | Directory | Responsibility |

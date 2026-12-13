@@ -1,3 +1,6 @@
+import 'dart:math' as math;
+
+import 'package:flutter/foundation.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter/widgets.dart';
 import 'package:kata/kata.dart';
@@ -9,7 +12,7 @@ const _paper = Color(0xff101119);
 const _ink = Color(0xfffafafa);
 const _lime = Color(0xffd2ff70);
 
-/// Each shelf owns one focus stop and remembers its cursor independently.
+/// Each shelf remembers its own title while the region handles movement.
 class _Shelf {
   _Shelf(this.name, List<String> titles, {String? unavailable})
     : controller = SelectionController([
@@ -19,11 +22,9 @@ class _Shelf {
 
   final String name;
   final SelectionController controller;
-  final focus = FocusNode();
 
   void dispose() {
     controller.dispose();
-    focus.dispose();
   }
 }
 
@@ -66,21 +67,11 @@ class _TvCatalogState extends State<TvCatalog> {
     super.dispose();
   }
 
-  _Shelf? _neighbor(int from, int step) {
-    for (var i = from + step; i >= 0 && i < shelves.length; i += step) {
-      final shelf = shelves[i];
-      if (shelf.controller.state.active != null) {
-        return shelf;
-      }
-    }
-    return null;
-  }
-
   bool _saved(String title) {
     return watchlist.controller.state.items.any((item) => item.id == title);
   }
 
-  void _toggleSaved(_Shelf source, String title) {
+  void _toggleSaved(String title) {
     final saved = _saved(title);
     final updated = [
       for (final item in watchlist.controller.state.items)
@@ -88,12 +79,6 @@ class _TvCatalogState extends State<TvCatalog> {
       if (!saved) Choice(title, '$title, saved in My list'),
     ];
 
-    // Choose a destination before the focused shelf leaves the widget tree.
-    if (source == watchlist && updated.isEmpty) {
-      final index = shelves.indexOf(source);
-      final destination = _neighbor(index, 1) ?? _neighbor(index, -1);
-      destination?.focus.requestFocus();
-    }
     setState(() {
       watchlist.controller.replaceItems(updated);
       // KataList exposes the choice label to accessibility services. Keep
@@ -116,7 +101,7 @@ class _TvCatalogState extends State<TvCatalog> {
     });
   }
 
-  Future<void> _open(_Shelf shelf, String title) async {
+  Future<void> _open(String title) async {
     final toggle = await Navigator.of(context).push<bool>(
       PageRouteBuilder<bool>(
         pageBuilder: (_, _, _) => _Details(title, saved: _saved(title)),
@@ -127,10 +112,7 @@ class _TvCatalogState extends State<TvCatalog> {
     }
 
     if (toggle == true) {
-      _toggleSaved(shelf, title);
-    }
-    if (shelf.controller.state.active != null) {
-      shelf.focus.requestFocus();
+      _toggleSaved(title);
     }
   }
 
@@ -138,27 +120,41 @@ class _TvCatalogState extends State<TvCatalog> {
   Widget build(BuildContext context) {
     return _Screen(
       catalog: true,
-      child: SingleChildScrollView(
-        child: Column(
-          crossAxisAlignment: CrossAxisAlignment.start,
-          children: [
-            for (final (index, shelf) in shelves.indexed)
-              if (shelf.controller.state.active != null)
-                _buildShelf(index, shelf),
-          ],
-        ),
+      child: LayoutBuilder(
+        builder: (context, box) {
+          final rows = (box.maxHeight / 180).floor().clamp(1, 4);
+          final height = box.maxHeight / rows;
+          final columns = (box.maxWidth / 195).round().clamp(1, 7);
+          final width = box.maxWidth / columns;
+          return KataFocusRegion(
+            autofocus: true,
+            groups: [
+              for (final shelf in shelves)
+                if (shelf.controller.state.active != null)
+                  KataFocusGroup(
+                    id: shelf.name,
+                    child: _buildShelf(shelf, Size(width, height)),
+                  ),
+            ],
+            builder: (_, groups) => SingleChildScrollView(
+              primary: false,
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.stretch,
+                children: groups,
+              ),
+            ),
+          );
+        },
       ),
     );
   }
 
-  Widget _buildShelf(int index, _Shelf shelf) {
+  Widget _buildShelf(_Shelf shelf, Size slot) {
+    // Reserve the heading inside each card's reveal bounds. Scrolling to
+    // the first visible card then brings its entire shelf into view.
+    final headingHeight = math.min(42.0, slot.height * .22);
     return CallbackShortcuts(
-      key: ValueKey(shelf),
       bindings: {
-        const SingleActivator(LogicalKeyboardKey.arrowUp): () =>
-            _neighbor(index, -1)?.focus.requestFocus(),
-        const SingleActivator(LogicalKeyboardKey.arrowDown): () =>
-            _neighbor(index, 1)?.focus.requestFocus(),
         if (shelf == watchlist)
           const SingleActivator(
             LogicalKeyboardKey.delete,
@@ -166,31 +162,48 @@ class _TvCatalogState extends State<TvCatalog> {
           ): () {
             final title = shelf.controller.state.active;
             if (title != null) {
-              _toggleSaved(shelf, title);
+              _toggleSaved(title);
             }
           },
       },
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.start,
+      child: Stack(
+        fit: StackFit.passthrough,
         children: [
-          Padding(
-            padding: const EdgeInsets.fromLTRB(22, 16, 22, 6),
-            child: Semantics(
-              header: true,
-              child: Text(shelf.name, style: heading(24)),
-            ),
-          ),
           SingleChildScrollView(
+            primary: false,
             scrollDirection: Axis.horizontal,
-            padding: const EdgeInsets.symmetric(horizontal: 16),
             child: KataList(
               axis: Axis.horizontal,
               controller: shelf.controller,
-              autofocus: index == 0,
-              focusNode: shelf.focus,
-              onActivate: (title) => _open(shelf, title),
+              onActivate: _open,
               itemBuilder: (_, item, {required active, required selected}) =>
-                  _Tile(item, active: active, saved: _saved(item.id)),
+                  SizedBox.fromSize(
+                    size: slot,
+                    child: Padding(
+                      padding: EdgeInsets.fromLTRB(5, headingHeight, 5, 6),
+                      child: _Tile(
+                        item,
+                        active: active,
+                        saved: _saved(item.id),
+                      ),
+                    ),
+                  ),
+            ),
+          ),
+          Positioned(
+            top: 0,
+            left: 10,
+            right: 10,
+            height: headingHeight,
+            child: Align(
+              alignment: Alignment.centerLeft,
+              child: FittedBox(
+                fit: BoxFit.scaleDown,
+                child: Semantics(
+                  header: true,
+                  child: Text(shelf.name, style: heading(23)),
+                ),
+              ),
             ),
           ),
         ],
@@ -212,8 +225,6 @@ class _Tile extends StatelessWidget {
     return Opacity(
       opacity: item.enabled ? 1 : .52,
       child: Container(
-        width: 218,
-        margin: const EdgeInsets.only(right: 6),
         padding: const EdgeInsets.all(4),
         decoration: BoxDecoration(
           borderRadius: BorderRadius.circular(14),
@@ -221,42 +232,45 @@ class _Tile extends StatelessWidget {
         ),
         child: Column(
           children: [
-            Stack(
-              children: [
-                ClipRRect(
-                  borderRadius: BorderRadius.circular(7),
-                  child: CustomPaint(
-                    painter: Poster(item.id),
-                    size: const Size(204, 112),
+            Expanded(
+              child: Stack(
+                fit: StackFit.expand,
+                children: [
+                  ClipRRect(
+                    borderRadius: BorderRadius.circular(7),
+                    child: CustomPaint(painter: Poster(item.id)),
                   ),
-                ),
-                if (saved)
-                  const Positioned(
-                    top: 8,
-                    left: 8,
-                    child: ColoredBox(
-                      color: _paper,
-                      child: Padding(
-                        padding: EdgeInsets.symmetric(
-                          horizontal: 7,
-                          vertical: 3,
-                        ),
-                        child: Text(
-                          'Saved',
-                          style: TextStyle(color: _lime, fontSize: 13),
+                  if (saved)
+                    const Positioned(
+                      top: 8,
+                      left: 8,
+                      child: ColoredBox(
+                        color: _paper,
+                        child: Padding(
+                          padding: EdgeInsets.symmetric(
+                            horizontal: 7,
+                            vertical: 3,
+                          ),
+                          child: Text(
+                            'Saved',
+                            style: TextStyle(color: _lime, fontSize: 13),
+                          ),
                         ),
                       ),
                     ),
-                  ),
-              ],
+                ],
+              ),
             ),
-            const SizedBox(height: 6),
-            Text(
-              item.enabled ? item.id : 'Unavailable',
-              style: TextStyle(
-                color: active ? _lime : _ink,
-                fontSize: 17,
-                fontWeight: FontWeight.w600,
+            const SizedBox(height: 5),
+            FittedBox(
+              fit: BoxFit.scaleDown,
+              child: Text(
+                item.enabled ? item.id : 'Unavailable',
+                style: TextStyle(
+                  color: active ? _lime : _ink,
+                  fontSize: 17,
+                  fontWeight: FontWeight.w600,
+                ),
               ),
             ),
           ],
@@ -302,7 +316,9 @@ class _DetailsState extends State<_Details> {
                 ),
                 child: AspectRatio(
                   aspectRatio: 2,
-                  child: CustomPaint(painter: Poster(widget.title)),
+                  child: ClipRect(
+                    child: CustomPaint(painter: Poster(widget.title)),
+                  ),
                 ),
               ),
               const SizedBox(height: 12),
@@ -360,14 +376,22 @@ class _Screen extends StatelessWidget {
       bindings: {
         for (final key in [
           LogicalKeyboardKey.escape,
-          LogicalKeyboardKey.goBack,
-          LogicalKeyboardKey.browserBack,
+          // Fire OS also sends a platform pop for the remote Back key.
+          // Handling both events would close two routes with one press.
+          if (kIsWeb || defaultTargetPlatform != TargetPlatform.android) ...[
+            LogicalKeyboardKey.goBack,
+            LogicalKeyboardKey.browserBack,
+          ],
         ])
           SingleActivator(key, includeRepeats: false): back,
       },
       child: ColoredBox(
         color: _paper,
         child: SafeArea(
+          minimum: EdgeInsets.symmetric(
+            horizontal: MediaQuery.sizeOf(context).width * .05,
+            vertical: MediaQuery.sizeOf(context).height * .05,
+          ),
           child: DefaultTextStyle(
             style: const TextStyle(
               fontFamily: 'Geist',
@@ -377,18 +401,15 @@ class _Screen extends StatelessWidget {
             child: Column(
               children: [
                 Padding(
-                  padding: const EdgeInsets.symmetric(
-                    horizontal: 22,
-                    vertical: 8,
-                  ),
+                  padding: const EdgeInsets.symmetric(horizontal: 10),
                   child: Row(
                     children: [
-                      Flexible(child: Text('Kata TV', style: heading(27))),
-                      if (catalog && MediaQuery.sizeOf(context).width > 620)
+                      Text('Kata TV', style: heading(27)),
+                      if (catalog && MediaQuery.sizeOf(context).width > 760)
                         const Expanded(
                           flex: 3,
                           child: Text(
-                            'Arrows to browse   ·   Select to open   ·   Esc to exit',
+                            'D-pad to browse   ·   Select to open   ·   Back to exit',
                             textAlign: TextAlign.center,
                           ),
                         )

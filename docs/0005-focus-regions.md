@@ -1,0 +1,66 @@
+# RFC 0005 · Ordered focus regions
+
+**Experimental** · [Tracking issue](https://github.com/karyalabs/kata/issues/43)
+
+A shelf can remember a title without knowing which shelf comes next. The
+region handles movement between shelves. Flutter owns physical focus and
+route history. The app supplies the layout, content and activation behavior.
+
+## Compose a region
+
+This example accepts ordinary focusable Flutter widgets. A horizontal
+`KataList` also works as the child of any group.
+
+```dart
+import 'package:flutter/widgets.dart';
+import 'package:kata_flutter/kata_flutter.dart';
+
+Widget catalog({
+  required Widget recent,
+  required Widget? saved,
+  required Widget films,
+}) {
+  return KataFocusRegion(
+    autofocus: true,
+    groups: [
+      KataFocusGroup(id: 'recent', child: recent),
+      if (saved != null) KataFocusGroup(id: 'saved', child: saved),
+      KataFocusGroup(id: 'films', child: films),
+    ],
+    builder: (_, groups) => Column(children: groups),
+  );
+}
+```
+
+Use stable IDs independent of position and translated labels. Place each
+supplied widget once and keep it mounted. Use `enabled: false` to keep an
+unavailable group visible. The region excludes its descendants from focus.
+
+## What happens on a key press
+
+1. Child controls get the first chance to handle the key. A vertical region
+   handles unconsumed Up and Down. A horizontal region follows text direction.
+   Tab stays with Flutter.
+2. The binding collects eligible groups with mounted, traversable descendants.
+   Dart's `KataFocusOrder.move` steps through these IDs. At an edge the
+   region stays put by default. Set `wrap: true` to cross to the opposite end.
+3. The region requests the remembered descendant if it is still eligible.
+   Otherwise it uses the first eligible descendant in the Flutter focus tree.
+   A `KataList` has one focus stop and reveals its own active choice.
+
+When a focused group disappears during a region rebuild, the region waits
+for Flutter to attach the new children. `KataFocusOrder.restore` tries the
+next survivor in the previous order, then a previous survivor, then the first
+new stop. With no eligible destination it makes no request. The app still
+decides what happens if the entire region leaves the screen.
+
+## Verify it in Kata TV
+
+From Sunward, press Right, Down, Right. Monsoon now has focus. Press Up
+and save Night Swim. Press Down and remove the only saved title. Short
+films should regain focus on Monsoon. This path runs in the
+[TV tests](../example/test/tv_test.dart) and was exercised on a Fire TV Stick.
+
+This policy uses declared order. [Geometry-based movement](https://github.com/karyalabs/kata/issues/44)
+and virtualized, unmounted groups need separate policies. A focus region
+does not determine screen-reader reading order.

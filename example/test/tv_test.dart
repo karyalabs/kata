@@ -1,3 +1,4 @@
+import 'package:flutter/foundation.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:kata_lab/main.dart';
@@ -62,7 +63,10 @@ void main() {
     (tester) async {
       await openCatalog(tester);
       await press(tester, LogicalKeyboardKey.arrowRight);
-      await press(tester, LogicalKeyboardKey.select);
+      final activate = defaultTargetPlatform == TargetPlatform.android
+          ? LogicalKeyboardKey.select
+          : LogicalKeyboardKey.enter;
+      await press(tester, activate);
       expect(find.text('Back to titles'), findsOneWidget);
       expect(find.text('Night Swim'), findsOneWidget);
       await tester.binding.handlePopRoute();
@@ -75,9 +79,58 @@ void main() {
         platform: 'web',
       );
       await tester.pumpAndSettle();
+      if (defaultTargetPlatform == TargetPlatform.android) {
+        // The Fire TV remote sends a key event followed by a route pop.
+        expect(find.text('Back to titles'), findsOneWidget);
+        await tester.binding.handlePopRoute();
+        await tester.pumpAndSettle();
+      }
       expectCursor(tester, 'Night Swim');
       await press(tester, LogicalKeyboardKey.escape);
       expect(find.text('Selection lab'), findsOneWidget);
+    },
+    variant: TargetPlatformVariant({
+      TargetPlatform.android,
+      TargetPlatform.macOS,
+    }),
+  );
+
+  testWidgets(
+    'Fire TV keeps complete shelves and cards inside the safe frame',
+    (tester) async {
+      tester.view.devicePixelRatio = 2;
+      tester.view.physicalSize = const Size(1920, 1080);
+      addTearDown(tester.view.resetPhysicalSize);
+      addTearDown(tester.view.resetDevicePixelRatio);
+      await tester.pumpWidget(const Lab());
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('TV lab'));
+      await tester.pumpAndSettle();
+
+      void expectInside(String title, String heading) {
+        expectCursor(tester, title);
+        final tile = tester.getRect(find.bySemanticsLabel(title));
+        final label = tester.getRect(find.text(heading));
+        expect(tile.left, greaterThanOrEqualTo(48));
+        expect(tile.right, lessThanOrEqualTo(912));
+        expect(tile.bottom, lessThanOrEqualTo(513));
+        expect(label.top, greaterThanOrEqualTo(27));
+        expect(label.bottom, lessThan(tester.getTopLeft(find.text(title)).dy));
+      }
+
+      expectInside('Sunward', 'Continue watching');
+      final start = tester.getTopLeft(find.text('Continue watching'));
+      await press(tester, LogicalKeyboardKey.end);
+      expectInside('Halcyon', 'Continue watching');
+      for (var i = 0; i < 3; i++) {
+        await press(tester, LogicalKeyboardKey.arrowDown);
+      }
+      expectInside('Blue Hour', 'Late night');
+      expect(tester.getTopLeft(find.text('Late night')).dx, start.dx);
+      for (var i = 0; i < 3; i++) {
+        await press(tester, LogicalKeyboardKey.arrowUp);
+      }
+      expectInside('Halcyon', 'Continue watching');
     },
   );
 
@@ -85,6 +138,27 @@ void main() {
     await press(tester, LogicalKeyboardKey.select);
     await press(tester, LogicalKeyboardKey.select);
   }
+
+  testWidgets(
+    'removing a shelf restores the remembered title in its successor',
+    (tester) async {
+      await openCatalog(tester);
+      await press(tester, LogicalKeyboardKey.arrowRight);
+      await press(tester, LogicalKeyboardKey.arrowDown);
+      await press(tester, LogicalKeyboardKey.arrowRight);
+      expectCursor(tester, 'Monsoon');
+
+      await press(tester, LogicalKeyboardKey.arrowUp);
+      expectCursor(tester, 'Night Swim');
+      await toggleSaved(tester);
+      await press(tester, LogicalKeyboardKey.arrowDown);
+      expectCursor(tester, 'Night Swim, saved in My list');
+
+      await toggleSaved(tester);
+      expect(find.text('My list'), findsNothing);
+      expectCursor(tester, 'Monsoon');
+    },
+  );
 
   testWidgets('the last removal transfers focus and the shelf can return', (
     tester,
