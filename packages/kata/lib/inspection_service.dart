@@ -104,6 +104,7 @@ Map<String, Object?> _summary(InspectionSnapshot snapshot) {
   final data = snapshot.toJson();
   data.remove('visible');
   data['visibleCount'] = snapshot.visible.length;
+  data['activeSelected'] = snapshot.activeSelected;
   data['selectedCount'] = snapshot.selected.length;
   data['selected'] = snapshot.selected.take(limit).toList();
   data['actions'] = [

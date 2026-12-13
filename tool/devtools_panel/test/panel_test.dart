@@ -43,12 +43,35 @@ void main() {
     return {..._header, 'snapshot': inspector.read(id)?.toJson()};
   }
 
+  testWidgets('the cursor and range anchor can move independently', (
+    tester,
+  ) async {
+    inspector.watchSelection(list);
+    list.dispatch(SelectionAction.toggle, target: 'secret');
+    list.move(1);
+    await _show(tester, request);
+
+    expect(find.text('Range anchor'), findsOneWidget);
+    expect(find.text('#1'), findsNWidgets(2));
+    expect(find.text('#2 · unselected'), findsOneWidget);
+    expect(find.textContaining('secret'), findsNothing);
+
+    list.dispatch(SelectionAction.selectAll);
+    await tester.pump(const Duration(seconds: 2));
+    await tester.pumpAndSettle();
+
+    expect(find.text('#2 · selected'), findsOneWidget);
+    expect(find.text('None'), findsOneWidget);
+    expect(find.text('#1, #2'), findsOneWidget);
+  });
+
   testWidgets('summary reads preserve totals and fall back on older services', (
     tester,
   ) async {
     final id = inspector.watchSelection(list);
     final reads = <Map<String, String>>[];
     var supportsSummary = true;
+    var reportsMembership = true;
     await _show(tester, (params) async {
       final result = await request(params);
       if (params.isEmpty) {
@@ -64,6 +87,8 @@ void main() {
         'snapshot': {
           ...snapshot,
           'visibleCount': 10000,
+          'active': 9000,
+          if (reportsMembership) 'activeSelected': true,
           'selectedCount': 12,
           'selected': [2, 3, 4, 5, 6],
           'actions': [
@@ -84,11 +109,20 @@ void main() {
     expect(find.text('select  #1, #2, #3, #4, #5 +9994'), findsOneWidget);
     expect(find.text('clear'), findsOneWidget);
 
+    expect(find.text('#9000 · selected'), findsOneWidget);
+
+    // An older, truncated summary does not prove that a row is unselected.
+    reportsMembership = false;
+    await tester.pump(const Duration(seconds: 2));
+    await tester.pumpAndSettle();
+    expect(find.text('#9000'), findsOneWidget);
+
     supportsSummary = false;
     await tester.pump(const Duration(seconds: 2));
     await tester.pumpAndSettle();
     expect(reads.last, {'session': '7', 'target': '1'});
     expect(find.textContaining('2 visible'), findsOneWidget);
+    expect(find.text('#1 · unselected'), findsOneWidget);
     expect(find.text('select  #1, #2'), findsOneWidget);
   });
 
@@ -108,6 +142,7 @@ void main() {
         return result;
       });
       expect(find.text('Multi-select picker'), findsOneWidget);
+      expect(find.text('Range anchor'), findsNothing);
       expect(reads, ['$second']);
 
       for (final next in [null, 999, first]) {

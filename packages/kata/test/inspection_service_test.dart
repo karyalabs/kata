@@ -80,6 +80,7 @@ void main() {
       expect(summary['history'], snapshot['history']);
       expect(summary['active'], snapshot['active']);
       expect(summary['selectedCount'], 0);
+      expect(summary['activeSelected'], isFalse);
       expect(summary['visibleCount'], 1);
       expect(summary.containsKey('visible'), isFalse);
       expect((report['invalidSummary'] as _Json)['code'], -32602);
@@ -121,6 +122,7 @@ void _checkLargeList(_Json measurement) {
   expect(snapshot.containsKey('visible'), isFalse);
   expect(snapshot['visibleCount'], 10000);
   expect(snapshot['active'], 9999);
+  expect(snapshot['activeSelected'], isTrue);
   expect(snapshot['anchor'], 1);
   expect(snapshot['selectedCount'], 5000);
   expect(snapshot['selected'], [1, 3, 5, 7, 9]);
