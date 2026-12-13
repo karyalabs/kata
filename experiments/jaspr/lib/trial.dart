@@ -118,7 +118,16 @@ class _ProjectPickerState extends State<_ProjectPicker> {
 
   void _onInput(web.Event event) {
     if (!(event as web.InputEvent).isComposing) {
-      _picker.search(_editor.currentNode!.value, origin: Origin.keyboard);
+      _syncQuery();
+    }
+  }
+
+  // Some engines finish composition without another input event.
+  void _syncQuery() {
+    final value = _editor.currentNode?.value;
+    final state = _picker.state;
+    if (state.isOpen && value != null && value != state.query.text) {
+      _picker.search(value, origin: Origin.keyboard);
     }
   }
 
@@ -159,6 +168,7 @@ class _ProjectPickerState extends State<_ProjectPicker> {
       },
       events: {
         'input': _onInput,
+        'compositionend': (_) => _syncQuery(),
         'keydown': _onKey,
         'blur': (_) {
           if (_picker.state.isOpen) {

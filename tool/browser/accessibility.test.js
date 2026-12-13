@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict';
 import { after, before, test } from 'node:test';
 import { chromium } from 'playwright-core';
+import { checkComposition } from './composition.js';
 
 const lab = new URL('../../build/site/kata/app/index.html', import.meta.url);
 let browser;
@@ -75,3 +76,38 @@ for (const [fragment, label, active] of [
     assert.equal(activeOption(nodes, editor).name.value, active);
   });
 }
+
+test('the active descendant follows committed composition text', async (t) => {
+  const page = await browser.newPage();
+  t.after(() => page.close());
+  await page.goto(lab.href);
+  await checkComposition(
+    page,
+    page.locator('#picker-trigger'),
+    page.locator('#picker-search'),
+    'picker-option-',
+  );
+});
+
+test('composing a disabled command cannot run the previous command', async (t) => {
+  const page = await browser.newPage();
+  t.after(() => page.close());
+  await page.goto(lab.href);
+  await page.locator('#commands-trigger').click();
+  const session = await page.context().newCDPSession(page);
+  const editor = page.locator('#commands-search');
+  const active = () => editor.getAttribute('aria-activedescendant');
+
+  await session.send('Input.imeSetComposition', {
+    text: 'export',
+    selectionStart: 6,
+    selectionEnd: 6,
+  });
+  assert.equal(await active(), 'commands-option-theme');
+  await session.send('Input.insertText', { text: 'export' });
+  assert.equal(await active(), null);
+
+  await page.keyboard.press('Enter');
+  assert.ok(await editor.isVisible());
+  assert.equal(await page.locator('#commands-result').textContent(), '');
+});

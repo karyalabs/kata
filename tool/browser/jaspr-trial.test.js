@@ -3,6 +3,7 @@ import { readFile } from 'node:fs/promises';
 import { fileURLToPath } from 'node:url';
 import { after, before, test } from 'node:test';
 import { chromium } from 'playwright-core';
+import { checkComposition } from './composition.js';
 
 const build = new URL('../../experiments/jaspr/build/', import.meta.url);
 const fixture = new URL(
@@ -123,4 +124,14 @@ test('remounting discards the previous selection and editor', async (t) => {
   await page.locator('#trigger').click();
   await page.keyboard.press('ArrowDown');
   assert.equal(await page.locator('#editor').getAttribute('aria-activedescendant'), 'option-orbit');
+});
+
+test('the Jaspr editor filters once composition finishes', async (t) => {
+  const page = await load(t);
+  await checkComposition(
+    page,
+    page.locator('#trigger'),
+    page.locator('#editor'),
+    'option-',
+  );
 });

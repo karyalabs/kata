@@ -35,8 +35,9 @@ final class BrowserPicker {
       if (event.isA<InputEvent>() && (event as InputEvent).isComposing) {
         return;
       }
-      controller.search(input.value, origin: Origin.keyboard);
+      _syncQuery();
     });
+    input.addEventListener('compositionend', ((Event _) => _syncQuery()).toJS);
 
     if (_modal) {
       element('$id-close').onClick.listen((_) => controller.dismiss());
@@ -54,6 +55,15 @@ final class BrowserPicker {
       });
     } else {
       root.addEventListener('focusout', _onExit.toJS);
+    }
+  }
+
+  // The final input can precede compositionend and still be composing.
+  // Other engines send another input afterwards for the same value.
+  void _syncQuery() {
+    final state = controller.state;
+    if (state.isOpen && input.value != state.query.text) {
+      controller.search(input.value, origin: Origin.keyboard);
     }
   }
 
