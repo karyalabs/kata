@@ -12,7 +12,7 @@ const _paper = Color(0xff101119);
 const _ink = Color(0xfffafafa);
 const _lime = Color(0xffd2ff70);
 
-/// Each shelf owns one focus stop and remembers its cursor independently.
+/// Each shelf remembers its own title while the region handles movement.
 class _Shelf {
   _Shelf(this.name, List<String> titles, {String? unavailable})
     : controller = SelectionController([
@@ -22,11 +22,9 @@ class _Shelf {
 
   final String name;
   final SelectionController controller;
-  final focus = FocusNode();
 
   void dispose() {
     controller.dispose();
-    focus.dispose();
   }
 }
 
@@ -69,21 +67,11 @@ class _TvCatalogState extends State<TvCatalog> {
     super.dispose();
   }
 
-  _Shelf? _neighbor(int from, int step) {
-    for (var i = from + step; i >= 0 && i < shelves.length; i += step) {
-      final shelf = shelves[i];
-      if (shelf.controller.state.active != null) {
-        return shelf;
-      }
-    }
-    return null;
-  }
-
   bool _saved(String title) {
     return watchlist.controller.state.items.any((item) => item.id == title);
   }
 
-  void _toggleSaved(_Shelf source, String title) {
+  void _toggleSaved(String title) {
     final saved = _saved(title);
     final updated = [
       for (final item in watchlist.controller.state.items)
@@ -91,12 +79,6 @@ class _TvCatalogState extends State<TvCatalog> {
       if (!saved) Choice(title, '$title, saved in My list'),
     ];
 
-    // Choose a destination before the focused shelf leaves the widget tree.
-    if (source == watchlist && updated.isEmpty) {
-      final index = shelves.indexOf(source);
-      final destination = _neighbor(index, 1) ?? _neighbor(index, -1);
-      destination?.focus.requestFocus();
-    }
     setState(() {
       watchlist.controller.replaceItems(updated);
       // KataList exposes the choice label to accessibility services. Keep
@@ -119,7 +101,7 @@ class _TvCatalogState extends State<TvCatalog> {
     });
   }
 
-  Future<void> _open(_Shelf shelf, String title) async {
+  Future<void> _open(String title) async {
     final toggle = await Navigator.of(context).push<bool>(
       PageRouteBuilder<bool>(
         pageBuilder: (_, _, _) => _Details(title, saved: _saved(title)),
@@ -130,10 +112,7 @@ class _TvCatalogState extends State<TvCatalog> {
     }
 
     if (toggle == true) {
-      _toggleSaved(shelf, title);
-    }
-    if (shelf.controller.state.active != null) {
-      shelf.focus.requestFocus();
+      _toggleSaved(title);
     }
   }
 
@@ -147,15 +126,22 @@ class _TvCatalogState extends State<TvCatalog> {
           final height = box.maxHeight / rows;
           final columns = (box.maxWidth / 195).round().clamp(1, 7);
           final width = box.maxWidth / columns;
-          return SingleChildScrollView(
-            primary: false,
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.stretch,
-              children: [
-                for (final (index, shelf) in shelves.indexed)
-                  if (shelf.controller.state.active != null)
-                    _buildShelf(index, shelf, Size(width, height)),
-              ],
+          return KataFocusRegion(
+            autofocus: true,
+            groups: [
+              for (final shelf in shelves)
+                if (shelf.controller.state.active != null)
+                  KataFocusGroup(
+                    id: shelf.name,
+                    child: _buildShelf(shelf, Size(width, height)),
+                  ),
+            ],
+            builder: (_, groups) => SingleChildScrollView(
+              primary: false,
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.stretch,
+                children: groups,
+              ),
             ),
           );
         },
@@ -163,17 +149,12 @@ class _TvCatalogState extends State<TvCatalog> {
     );
   }
 
-  Widget _buildShelf(int index, _Shelf shelf, Size slot) {
+  Widget _buildShelf(_Shelf shelf, Size slot) {
     // Reserve the heading inside each card's reveal bounds. Scrolling to
     // the first visible card then brings its entire shelf into view.
     final headingHeight = math.min(42.0, slot.height * .22);
     return CallbackShortcuts(
-      key: ValueKey(shelf),
       bindings: {
-        const SingleActivator(LogicalKeyboardKey.arrowUp): () =>
-            _neighbor(index, -1)?.focus.requestFocus(),
-        const SingleActivator(LogicalKeyboardKey.arrowDown): () =>
-            _neighbor(index, 1)?.focus.requestFocus(),
         if (shelf == watchlist)
           const SingleActivator(
             LogicalKeyboardKey.delete,
@@ -181,7 +162,7 @@ class _TvCatalogState extends State<TvCatalog> {
           ): () {
             final title = shelf.controller.state.active;
             if (title != null) {
-              _toggleSaved(shelf, title);
+              _toggleSaved(title);
             }
           },
       },
@@ -194,9 +175,7 @@ class _TvCatalogState extends State<TvCatalog> {
             child: KataList(
               axis: Axis.horizontal,
               controller: shelf.controller,
-              autofocus: index == 0,
-              focusNode: shelf.focus,
-              onActivate: (title) => _open(shelf, title),
+              onActivate: _open,
               itemBuilder: (_, item, {required active, required selected}) =>
                   SizedBox.fromSize(
                     size: slot,

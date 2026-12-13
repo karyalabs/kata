@@ -139,6 +139,27 @@ void main() {
     await press(tester, LogicalKeyboardKey.select);
   }
 
+  testWidgets(
+    'removing a shelf restores the remembered title in its successor',
+    (tester) async {
+      await openCatalog(tester);
+      await press(tester, LogicalKeyboardKey.arrowRight);
+      await press(tester, LogicalKeyboardKey.arrowDown);
+      await press(tester, LogicalKeyboardKey.arrowRight);
+      expectCursor(tester, 'Monsoon');
+
+      await press(tester, LogicalKeyboardKey.arrowUp);
+      expectCursor(tester, 'Night Swim');
+      await toggleSaved(tester);
+      await press(tester, LogicalKeyboardKey.arrowDown);
+      expectCursor(tester, 'Night Swim, saved in My list');
+
+      await toggleSaved(tester);
+      expect(find.text('My list'), findsNothing);
+      expectCursor(tester, 'Monsoon');
+    },
+  );
+
   testWidgets('the last removal transfers focus and the shelf can return', (
     tester,
   ) async {
