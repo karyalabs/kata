@@ -91,6 +91,69 @@ void main() {
     },
   );
 
+  test('equivalent rows preserve a queued offer and its retry history', () {
+    final rows = [
+      for (final row in controller.state.items)
+        Choice(row.id, row.label, enabled: row.enabled),
+    ];
+    expect(controller.replaceItems(rows), Outcome.unchanged);
+    expect(session.apply(request), SelectionResult.changed);
+    final remove = session.snapshot().items.first.request!.toJson();
+
+    expect(controller.replaceItems(rows), Outcome.unchanged);
+    expect(session.apply(request), SelectionResult.stale);
+    expect(session.apply(remove), SelectionResult.changed);
+    expect(session.apply(remove), SelectionResult.stale);
+    expect(controller.state.selected, isEmpty);
+    expect(controller.state.revision, 2);
+  });
+
+  test('a hidden edit permanently closes all sessions before notification', () {
+    final peer = connect(controller);
+    final pending = peer.snapshot().items.first.request!.toJson();
+    final original = controller.state.items;
+    final events = <Transition>[];
+    final subscription = controller.events.listen((event) {
+      events.add(event);
+      expect(session.snapshot, throwsStateError);
+      expect(peer.snapshot, throwsStateError);
+    });
+    addTearDown(subscription.cancel);
+
+    controller.replaceItems([
+      const Choice('private', 'Renamed'),
+      ...original.skip(1),
+    ]);
+    controller.replaceItems(original);
+    expect(session.apply(request), SelectionResult.revoked);
+    expect(
+      peer.apply({...pending, 'revision': controller.state.revision}),
+      SelectionResult.revoked,
+    );
+    expect(events.map((event) => event.action), [
+      SelectionAction.replace,
+      SelectionAction.replace,
+    ]);
+    expect(controller.state.selected, isEmpty);
+    final fresh = connect(controller);
+    expect(fresh.apply(request), SelectionResult.wrongSession);
+  });
+
+  test('a peer write invalidates a retry without moving the user anchor', () {
+    controller.dispatch(SelectionAction.toggle, target: 'mesa');
+    final peer = connect(controller);
+    final queued = session.snapshot().items.first.request!.toJson();
+    final current = peer.snapshot().items.first.request!.toJson();
+    expect(peer.apply(current), SelectionResult.changed);
+    expect(session.apply(queued), SelectionResult.stale);
+    peer.revoke();
+    final remove = session.snapshot().items.first.request!.toJson();
+    expect(session.apply(remove), SelectionResult.changed);
+    expect(controller.state.active, 'mesa');
+    expect(controller.state.anchor, 'mesa');
+    expect(controller.state.selected, {'mesa'});
+  });
+
   test('unknown, hidden and read-only IDs receive the same denial', () {
     for (final id in ['unlisted', 'private', 'mesa']) {
       expect(session.apply({...request, 'id': id}), SelectionResult.denied);
