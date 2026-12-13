@@ -58,6 +58,55 @@ void main() {
     expect(view.items.first.selected, isFalse);
   });
 
+  test('a sparse grant keeps display order and reads live peer changes', () {
+    final visible = ['lumen', 'orbit', 'orbit'];
+    final writable = ['orbit', 'lumen'];
+    final peer = SelectionSession(
+      controller,
+      visible: visible,
+      writable: writable,
+    );
+    addTearDown(peer.revoke);
+    visible.add('private');
+    writable.add('private');
+
+    final before = peer.snapshot();
+    expect(before.items.map((row) => row.id), ['orbit', 'lumen']);
+    expect(before.items.last.request, isNull);
+    expect(before.items.first.request!.selected, isTrue);
+    expect(session.apply(request), SelectionResult.changed);
+
+    final after = peer.snapshot();
+    expect(after.revision, before.revision + 1);
+    expect(after.items.first.selected, isTrue);
+    expect(after.items.first.request!.selected, isFalse);
+    expect(after.items.first.request!.revision, after.revision);
+    expect(before.items.first.selected, isFalse);
+    expect(jsonEncode(after), isNot(contains('private')));
+
+    final hidden = {...after.items.first.request!.toJson(), 'id': 'private'};
+    expect(peer.apply(hidden), SelectionResult.denied);
+    expect(controller.state.selected, {'orbit'});
+  });
+
+  test('empty scopes expose revision changes without exposing any rows', () {
+    final empty = SelectionSession(controller, visible: const []);
+    addTearDown(empty.revoke);
+    expect(empty.snapshot().items, isEmpty);
+
+    controller.move(1);
+    final view = empty.snapshot();
+    expect(view.revision, 1);
+    expect(view.items, isEmpty);
+  });
+
+  test('mixed known and unknown visible IDs reject the entire grant', () {
+    expect(
+      () => SelectionSession(controller, visible: ['orbit', 'unknown']),
+      throwsArgumentError,
+    );
+  });
+
   test('a recreated list rejects a request even at the same revision', () {
     final fresh = projects();
     final replacement = connect(fresh);

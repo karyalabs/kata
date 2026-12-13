@@ -69,6 +69,17 @@ boundary. Use `SelectionResult.code` when sending the result to a client.
 | `invalid_request` | The decoded request has an invalid shape or action. |
 | `unsupported_version` | The integer version is unknown. |
 
+## Snapshot cost
+
+A port resolves its visible IDs in display order when the host creates it.
+This can scan the collection once. Repeated snapshots look up only those IDs
+and read the current revision, membership and permissions. The port keeps no
+copy of hidden rows. Duplicate grants produce one entry.
+
+Run `dart run packages/kata/benchmark/session.dart` from the repository root
+to measure repeated snapshots of the first and last rows. The benchmark
+excludes controller setup, granting access and JSON encoding.
+
 ## Refresh and retry
 
 Retry the original request unchanged. If a peer changes membership or the
