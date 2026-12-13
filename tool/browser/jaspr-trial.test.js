@@ -19,7 +19,7 @@ before(async () => {
 });
 after(async () => browser?.close());
 
-async function load(t, { defer = false } = {}) {
+async function load(t, { deferFocus } = {}) {
   const page = await browser.newPage();
   const errors = [];
   page.on('pageerror', (error) => errors.push(error.message));
@@ -34,7 +34,7 @@ async function load(t, { defer = false } = {}) {
 
   // Serve only the three real build artifacts, without a running dev server.
   const ready = Promise.withResolvers();
-  if (!defer) ready.resolve();
+  if (!deferFocus) ready.resolve();
   await page.route('**/*', async (route) => {
     const name = route.request().url().slice(origin.length) || 'index.html';
     if (name === 'main.client.dart.js') await ready.promise;
@@ -44,9 +44,8 @@ async function load(t, { defer = false } = {}) {
     await route.fulfill({ path: fileURLToPath(new URL(name, build)) });
   });
   await page.goto(origin, { waitUntil: 'commit' });
-  if (defer) {
-    await page.locator('#trigger').waitFor();
-    const trigger = await page.locator('#trigger').elementHandle();
+  if (deferFocus) {
+    const trigger = await page.locator(`#${deferFocus}-trigger`).elementHandle();
     assert.equal(await trigger.textContent(), 'Choose a project');
     assert.equal(await trigger.getAttribute('aria-expanded'), 'false');
     await trigger.focus();
@@ -59,43 +58,54 @@ async function load(t, { defer = false } = {}) {
   return page;
 }
 
-test('hydration preserves the original focused server button', async (t) => {
-  const page = await load(t, { defer: true });
-  await page.keyboard.press('Enter');
-  assert.equal(await page.locator(':focus').getAttribute('id'), 'editor');
-});
+const fields = [
+  { id: 'source', before: 'before', after: 'destination-trigger' },
+  { id: 'destination', before: 'source-trigger', after: 'after' },
+];
 
-for (const { name, steps } of scenarios.filter(({ host }) => host === 'dropdown')) {
-  test(name, async (t) => {
-    const page = await load(t);
-    await page.locator('#trigger').focus();
-    for (const { key, input, open, focus, selection } of steps) {
-      if (key) {
-        await page.keyboard.press(key);
-      } else {
-        await page.locator('#editor').fill(input);
-      }
-      if (selection) {
-        assert.equal(await page.locator('#trigger').textContent(), selection);
-      }
-      assert.equal(await page.locator('#editor').isVisible(), open, key);
-      assert.equal(await page.locator(':focus').getAttribute('id'), focus, key);
-    }
+for (const field of fields) {
+  const { id, before, after } = field;
+  test(`hydration preserves the original focused ${id} button`, async (t) => {
+    const page = await load(t, { deferFocus: id });
+    await page.keyboard.press('Enter');
+    assert.equal(await page.locator(':focus').getAttribute('id'), `${id}-editor`);
   });
+
+  for (const { name, steps } of scenarios.filter(({ host }) => host === 'dropdown')) {
+    test(`${id} / ${name}`, async (t) => {
+      const page = await load(t);
+      const trigger = page.locator(`#${id}-trigger`);
+      const editor = page.locator(`#${id}-editor`);
+      const stops = { before, after, trigger: `${id}-trigger`, editor: `${id}-editor` };
+      await trigger.focus();
+      for (const { key, input, open, focus, selection } of steps) {
+        if (key) {
+          await page.keyboard.press(key);
+        } else {
+          await editor.fill(input);
+        }
+        if (selection) {
+          assert.equal(await trigger.textContent(), selection);
+        }
+        assert.equal(await editor.isVisible(), open, key);
+        assert.equal(await page.locator(':focus').getAttribute('id'), stops[focus], key);
+      }
+    });
+  }
 }
 
 test('disabled results reject clicks and commits, arrows skip them', async (t) => {
   const page = await load(t);
-  await page.locator('#trigger').click();
-  const editor = page.getByRole('combobox', { name: 'Search projects' });
+  await page.locator('#source-trigger').click();
+  const editor = page.getByRole('combobox', { name: 'Source project' });
   const active = () => editor.getAttribute('aria-activedescendant');
-  assert.equal(await active(), 'option-atlas');
-  const disabled = page.locator('#option-lumen');
+  assert.equal(await active(), 'source-option-atlas');
+  const disabled = page.locator('#source-option-lumen');
   assert.equal(await disabled.getAttribute('aria-disabled'), 'true');
   await disabled.click({ force: true });
-  assert.equal(await active(), 'option-atlas');
+  assert.equal(await active(), 'source-option-atlas');
   await editor.press('ArrowDown');
-  assert.equal(await active(), 'option-orbit');
+  assert.equal(await active(), 'source-option-orbit');
   await editor.fill('lum');
   assert.equal(await active(), null);
   await editor.press('Enter');
@@ -103,35 +113,102 @@ test('disabled results reject clicks and commits, arrows skip them', async (t) =
   await editor.fill('none');
   assert.equal(await page.getByRole('status').textContent(), 'No projects found');
   await editor.fill(' ORB ');
-  assert.equal(await active(), 'option-orbit');
+  assert.equal(await active(), 'source-option-orbit');
   await editor.press('Enter');
-  assert.equal(await page.locator('#trigger').textContent(), 'Orbit');
-  await page.locator('#trigger').click();
-  assert.equal(await page.locator('#option-orbit').getAttribute('aria-selected'), 'true');
+  assert.equal(await page.locator('#source-trigger').textContent(), 'Orbit');
+  await page.locator('#source-trigger').click();
+  assert.equal(
+    await page.locator('#source-option-orbit').getAttribute('aria-selected'),
+    'true',
+  );
   assert.equal(await editor.inputValue(), '');
 });
 
 test('remounting discards the previous selection and editor', async (t) => {
   const page = await load(t);
-  await page.locator('#trigger').click();
-  await page.locator('#option-orbit').click();
-  assert.equal(await page.locator('#trigger').textContent(), 'Orbit');
-  await page.locator('#trigger').click();
+  await page.locator('#source-trigger').click();
+  await page.locator('#source-option-orbit').click();
+  assert.equal(await page.locator('#source-trigger').textContent(), 'Orbit');
+  await page.locator('#source-trigger').click();
   await page.locator('#after').click();
-  assert.equal(await page.locator('#trigger').count(), 0);
+  assert.equal(await page.locator('#source-trigger').count(), 0);
   await page.locator('#after').click();
-  assert.equal(await page.locator('#trigger').textContent(), 'Choose a project');
-  await page.locator('#trigger').click();
+  assert.equal(await page.locator('#source-trigger').textContent(), 'Choose a project');
+  await page.locator('#source-trigger').click();
   await page.keyboard.press('ArrowDown');
-  assert.equal(await page.locator('#editor').getAttribute('aria-activedescendant'), 'option-orbit');
+  assert.equal(
+    await page.locator('#source-editor').getAttribute('aria-activedescendant'),
+    'source-option-orbit',
+  );
 });
 
 test('the Jaspr editor filters once composition finishes', async (t) => {
   const page = await load(t);
   await checkComposition(
     page,
-    page.locator('#trigger'),
-    page.locator('#editor'),
-    'option-',
+    page.locator('#source-trigger'),
+    page.locator('#source-editor'),
+    'source-option-',
   );
+});
+
+test('unmounting the source preserves destination identity and selection', async (t) => {
+  const page = await load(t);
+  const source = page.locator('#source-trigger');
+  const destination = page.locator('#destination-trigger');
+  const original = await destination.elementHandle();
+
+  await source.click();
+  await page.locator('#source-option-atlas').click();
+  await destination.click();
+  const editor = page.getByRole('combobox', { name: 'Destination project' });
+  await editor.fill('orb');
+  assert.equal(await editor.getAttribute('aria-controls'), 'destination-projects');
+  assert.equal(
+    await editor.getAttribute('aria-activedescendant'),
+    'destination-option-orbit',
+  );
+  await page.keyboard.press('Enter');
+  assert.equal(await source.textContent(), 'Atlas');
+  assert.equal(await destination.textContent(), 'Orbit');
+
+  await page.locator('#after').click();
+  assert.equal(await source.count(), 0);
+  assert.ok(await original.evaluate((node) => node.isConnected));
+  await page.locator('#after').click();
+  assert.equal(await source.textContent(), 'Choose a project');
+  assert.equal(await destination.textContent(), 'Orbit');
+  assert.ok(await original.evaluate((node) => node.isConnected));
+
+  await destination.click();
+  assert.equal(await editor.inputValue(), '');
+  assert.equal(
+    await page.locator('#destination-option-orbit').getAttribute('aria-selected'),
+    'true',
+  );
+  const ids = await page
+    .locator('[id]')
+    .evaluateAll((nodes) => nodes.map((node) => node.id));
+  assert.equal(new Set(ids).size, ids.length);
+});
+
+test('switching fields abandons the previous draft and keeps the new focus', async (t) => {
+  const page = await load(t);
+  await page.setViewportSize({ width: 360, height: 800 });
+  const source = page.getByRole('button', { name: 'Source project, Choose a project' });
+  const destination = page.getByRole('button', {
+    name: 'Destination project, Choose a project',
+  });
+
+  await source.click();
+  await page.locator('#source-editor').fill('orb');
+  await destination.click();
+  assert.equal(await page.locator('#source-editor').count(), 0);
+  assert.equal(await page.locator(':focus').getAttribute('id'), 'destination-editor');
+  assert.equal(await page.locator('#destination-editor').inputValue(), '');
+  await page.keyboard.press('Shift+Tab');
+  assert.equal(await page.locator(':focus').getAttribute('id'), 'source-trigger');
+  await page.keyboard.press('Enter');
+  assert.equal(await page.locator('#source-editor').inputValue(), '');
+  assert.ok(await page.evaluate(() => document.body.scrollWidth <= innerWidth));
 });

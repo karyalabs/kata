@@ -14,19 +14,22 @@ class Trial extends StatefulComponent {
 }
 
 class _TrialState extends State<Trial> {
-  bool _showPicker = true;
+  bool _showSource = true;
 
   @override
   Component build(BuildContext context) {
     return div([
       p(classes: 'brand', [.text('Kata    /    Jaspr')]),
-      h1([.text('Switch project')]),
+      h1([.text('Compare projects')]),
       a(id: 'before', href: '#help', [.text('Keyboard help')]),
-      if (_showPicker) const _ProjectPicker(),
+      div(classes: 'fields', [
+        if (_showSource) _ProjectPicker(id: 'source', label: 'Source'),
+        _ProjectPicker(id: 'destination', label: 'Destination'),
+      ]),
       button(
         id: 'after',
-        onClick: () => setState(() => _showPicker = !_showPicker),
-        [.text(_showPicker ? 'Unmount picker' : 'Mount picker')],
+        onClick: () => setState(() => _showSource = !_showSource),
+        [.text(_showSource ? 'Unmount source' : 'Mount source')],
       ),
       p(id: 'help', [
         .text(
@@ -38,13 +41,19 @@ class _TrialState extends State<Trial> {
 }
 
 class _ProjectPicker extends StatefulComponent {
-  const _ProjectPicker();
+  _ProjectPicker({required this.id, required this.label}) : super(key: Key(id));
+
+  final String id;
+  final String label;
 
   @override
   State<_ProjectPicker> createState() => _ProjectPickerState();
 }
 
 class _ProjectPickerState extends State<_ProjectPicker> {
+  // Use the same IDs on the server and client, independent of mount order.
+  String _id(String part) => '${component.id}-$part';
+
   final _picker = PickerController(const [
     Choice('atlas', 'Atlas'),
     Choice('lumen', 'Lumen', enabled: false),
@@ -134,7 +143,7 @@ class _ProjectPickerState extends State<_ProjectPicker> {
   Component _option(Choice item) {
     final state = _picker.state;
     return div(
-      id: 'option-${item.id}',
+      id: _id('option-${item.id}'),
       classes: state.active == item.id ? 'active' : null,
       attributes: {
         'role': 'option',
@@ -153,16 +162,16 @@ class _ProjectPickerState extends State<_ProjectPicker> {
 
   Component _search(PickerState state) {
     return input<String>(
-      id: 'editor',
+      id: _id('editor'),
       key: _editor,
       attributes: {
         'role': 'combobox',
-        'aria-label': 'Search projects',
+        'aria-label': '${component.label} project',
         'aria-expanded': 'true',
-        'aria-controls': 'projects',
+        'aria-controls': _id('projects'),
         'aria-autocomplete': 'list',
         if (state.active != null)
-          'aria-activedescendant': 'option-${state.active}',
+          'aria-activedescendant': _id('option-${state.active}'),
         'placeholder': 'Search projects',
         'autocomplete': 'off',
       },
@@ -182,23 +191,30 @@ class _ProjectPickerState extends State<_ProjectPicker> {
   @override
   Component build(BuildContext context) {
     final state = _picker.state;
+    final selection =
+        _picker.selectedItems.firstOrNull?.label ?? 'Choose a project';
     return div(classes: 'picker', [
+      p(classes: 'field-label', [.text(component.label)]),
       button(
         key: _trigger,
-        id: 'trigger',
+        id: _id('trigger'),
         attributes: {
+          'aria-label': '${component.label} project, $selection',
           'aria-haspopup': 'listbox',
           'aria-expanded': '${state.isOpen}',
           if (state.isOpen) 'hidden': '',
         },
         onClick: () => _picker.open(),
-        [.text(_picker.selectedItems.firstOrNull?.label ?? 'Choose a project')],
+        [.text(selection)],
       ),
       if (state.isOpen) ...[
         _search(state),
         div(
-          id: 'projects',
-          attributes: const {'role': 'listbox', 'aria-label': 'Projects'},
+          id: _id('projects'),
+          attributes: {
+            'role': 'listbox',
+            'aria-label': '${component.label} projects',
+          },
           state.visible.map(_option).toList(),
         ),
         if (state.visible.isEmpty)

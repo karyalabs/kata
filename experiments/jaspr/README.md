@@ -2,7 +2,7 @@
 
 [Issue #18](https://github.com/karyalabs/kata/issues/18) asks whether a
 server-rendered Dart host can use Kata without a Flutter dependency. This
-experiment mounts a single project picker. It is outside the Flutter workspace,
+experiment mounts two project pickers. It is outside the Flutter workspace,
 owns its lockfile, and never ships in the browser lab.
 
 ## Run it
@@ -16,16 +16,21 @@ bash experiments/jaspr/check.sh
 python3 -m http.server 8080 --bind 127.0.0.1 --directory experiments/jaspr/build
 ```
 
-Open <http://127.0.0.1:8080/>. Tab to **Choose a project** and press Enter.
+Open <http://127.0.0.1:8080/>. Tab to the **Source** picker and press Enter.
 Filter to **Lumen**. Enter leaves the picker open because that project is
 archived. Clear the filter and press Down to skip to **Orbit**. Enter commits
-it and returns focus to the trigger. Unmount and remount to reset the picker.
+it and returns focus to the trigger. Tab to **Destination** and select Atlas.
+Unmount and remount the source. Its selection resets while the destination
+still shows Atlas.
 
 ## What belongs to each layer
 
 - [The component](lib/trial.dart) creates a Kata `PickerController` per mount.
   Kata owns filtering, eligibility, movement, selection and dismissal.
   The component maps DOM events, listbox semantics and post-render focus.
+  Each field has a stable key and prefixes its own DOM IDs. This keeps
+  the editor, listbox and active option linked across server rendering and
+  hydration, even though both controllers use the same project IDs.
   Only the browser subscribes to events. Unmount cancels the subscription
   and disposes the controller.
 - [The server entry point](bin/render.dart) uses Jaspr's `renderComponent`
@@ -43,17 +48,16 @@ it and returns focus to the trigger. Unmount and remount to reset the picker.
 ## Evidence and limits
 
 Five [dropdown scripts](../../example/test/fixtures/picker_traversal.json) run
-in Flutter, the native browser lab and this trial. [Chrome checks](../../tool/browser/jaspr-trial.test.js)
-also hold back JavaScript to test the original server node, verify disabled
-and selected options, and remount to check that selection does not leak.
-These are DOM checks. Screen reader speech, real IME sessions, other browsers,
-multiple picker instances and server-side persistence remain untested.
+in Flutter, the native browser lab and each field in this trial. [Chrome checks](../../tool/browser/jaspr-trial.test.js)
+also hold back JavaScript to check focus on each original server button,
+verify independent selections, and switch editors at a narrow viewport.
+Chrome's input protocol exercises composition. Platform IMEs, screen reader
+speech, other browsers and server-side persistence remain untested here.
 
-On Dart 3.14.3 with Jaspr 0.23.5, the initial HTML took 841 bytes and the
-standalone optimized JavaScript took 141,123 bytes (44,362 bytes gzip).
+On Dart 3.14.3 with Jaspr 0.23.5, the initial HTML took 1,279 bytes and the
+standalone optimized JavaScript took 142,194 bytes (44,773 bytes gzip).
 The script includes the framework, host and controller. The stylesheet is
-separate. The command prints fresh sizes so this is a reproducible observation,
-not an estimate of the incremental cost in an existing Jaspr app.
+separate. The command prints fresh sizes for each build.
 
 Keep this as a trial until a second composition can establish which pieces
 of DOM focus and event handling are genuinely reusable.
