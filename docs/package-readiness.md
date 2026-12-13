@@ -36,18 +36,12 @@ The examples also passed in separate projects using the local path instructions.
 | [kata](../packages/kata/README.md) | Printed `orbit` | Exit 0, no warnings, 20 KB |
 | [kata_flutter](../packages/kata_flutter/README.md) | Tap selected Orbit and updated its label | Exit 0, no warnings, 17 KB |
 
-Recheck from a clean repository root. Uncommitted manifest changes can
-produce a warning and exit 65.
+CI runs [the package checks](../tool/check_packages.sh) after the lab build.
+To repeat them locally, run the following from a clean repository root.
+Uncommitted manifest changes can produce a warning and exit 65.
 
 ```sh
-flutter pub get
-dart run packages/kata/example/example.dart
-(cd packages/kata_flutter && flutter test example/example.dart)
-for package in packages/kata packages/kata_flutter; do
-  cmp LICENSE "$package/LICENSE"
-done
-(cd packages/kata && dart pub publish --dry-run)
-(cd packages/kata_flutter && flutter pub publish --dry-run)
+bash tool/check_packages.sh
 ```
 
 ## Separate release decision
