@@ -45,3 +45,29 @@ for (const { name, steps } of scenarios) {
     }
   });
 }
+
+for (const key of ['Space', 'Control+a', 'Shift+Space']) {
+  test(`${key} reveals the active row after scrolling the page`, async (t) => {
+    const page = await browser.newPage({ viewport: { width: 800, height: 400 } });
+    t.after(() => page.close());
+    await page.goto(lab.href);
+    const list = page.locator('#projects');
+    await list.focus();
+    const row = page.locator('#atlas');
+    await row.evaluate((node) => {
+      window.scrollBy(0, node.getBoundingClientRect().bottom + 20);
+    });
+    const before = await row.boundingBox();
+    assert.ok(before.y + before.height < 0);
+
+    await page.keyboard.press(key);
+
+    assert.ok(await list.evaluate((node) => node === document.activeElement));
+    assert.equal(await list.getAttribute('aria-activedescendant'), 'atlas');
+    assert.equal(await row.getAttribute('aria-selected'), 'true');
+    const after = await row.boundingBox();
+    // WebKit rounds the scroll offset to whole CSS pixels.
+    assert.ok(Math.round(after.y) >= 0);
+    assert.ok(Math.round(after.y + after.height) <= page.viewportSize().height);
+  });
+}

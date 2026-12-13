@@ -84,7 +84,14 @@ final class BrowserLab {
     }
     projects.onKeyDown.listen(_onKey);
     projects.onBlur.listen((_) => _typeahead.reset());
-    lab.controller.events.listen((_) => _render());
+    lab.controller.events.listen((event) {
+      _render();
+      if (event.origin == Origin.keyboard &&
+          document.activeElement == projects) {
+        final row = element(event.after.active!);
+        row.scrollIntoView(ScrollIntoViewOptions(block: 'nearest'));
+      }
+    });
     element('request').onClick.listen((_) {
       lab.request();
       _renderRequest();
@@ -190,9 +197,6 @@ final class BrowserLab {
     if (delta != null) {
       event.preventDefault();
       controller.move(delta, extend: event.shiftKey, origin: Origin.keyboard);
-      element(
-        controller.state.active!,
-      ).scrollIntoView(ScrollIntoViewOptions(block: 'nearest'));
     } else if (event.key == ' ' || (event.key == 'Enter' && !event.shiftKey)) {
       event.preventDefault();
       if (!event.repeat) {
@@ -208,9 +212,6 @@ final class BrowserLab {
           timestamp: Duration(microseconds: (event.timeStamp * 1000).round()),
         )) {
       event.preventDefault();
-      element(
-        controller.state.active!,
-      ).scrollIntoView(ScrollIntoViewOptions(block: 'nearest'));
     }
   }
 

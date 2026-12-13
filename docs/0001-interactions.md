@@ -37,10 +37,17 @@ on the list. The cursor, range anchor and selected rows are independent.
 
 | Keys | Behavior |
 | --- | --- |
+| Type a label prefix | Move the cursor and preserve the anchor and selection. |
+| Ctrl+A or Command+A | Select all enabled rows, keep the cursor and clear the anchor. |
 | Up, Down, Home, End | Move among enabled rows without changing selection. |
 | Space, Enter, keypad Enter | Toggle the active row once per press and set the anchor. |
 | Shift with a movement key | Move and select the inclusive range from the anchor. |
 | Shift+Space | Select the range to the current row without moving it. |
+
+After scrolling a focused list by touch or pointer, the next handled keyboard
+action reveals the active row even if the cursor stays put. An unmatched
+prefix leaves the viewport alone. After Select All, the next Shift gesture
+starts a new range at the current cursor.
 
 Movement can repeat while held. With no existing anchor, range selection
 starts at the cursor before the gesture. The Flutter activation-only mode

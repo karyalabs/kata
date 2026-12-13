@@ -27,5 +27,16 @@
       { "key": "Home", "active": "atlas", "anchor": "orbit", "selected": ["atlas", "orbit"], "revision": 3 },
       { "key": "End", "active": "nova", "anchor": "orbit", "selected": ["atlas", "orbit"], "revision": 4 }
     ]
+  },
+  {
+    "name": "Typeahead preserves the anchor and Select All starts a fresh range",
+    "steps": [
+      { "key": "Space", "active": "atlas", "anchor": "atlas", "selected": ["atlas"], "revision": 1 },
+      { "key": "m", "active": "mesa", "anchor": "atlas", "selected": ["atlas"], "revision": 2 },
+      { "key": "Shift+Space", "active": "mesa", "anchor": "atlas", "selected": ["atlas", "orbit", "mesa"], "revision": 3 },
+      { "key": "Control+a", "active": "mesa", "anchor": null, "selected": ["atlas", "orbit", "mesa", "nova"], "revision": 4 },
+      { "key": "Meta+a", "active": "mesa", "anchor": null, "selected": ["atlas", "orbit", "mesa", "nova"], "revision": 4 },
+      { "key": "Shift+ArrowUp", "active": "orbit", "anchor": "mesa", "selected": ["orbit", "mesa"], "revision": 5 }
+    ]
   }
 ]

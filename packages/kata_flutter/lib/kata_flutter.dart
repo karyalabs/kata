@@ -125,16 +125,20 @@ class _KataListState extends State<KataList> with _Inspected<KataList> {
   void _listen() {
     _indexRows();
     _subscription = widget.controller.events.listen((event) {
-      // A parent scroll can hide a focused row. Reveal it on keyboard
-      // input even when the cursor stays put, including at an edge.
-      if (widget.itemExtent == null &&
-          event.origin == Origin.keyboard &&
-          _focus.hasFocus) {
+      final keyboard = event.origin == Origin.keyboard && _focus.hasFocus;
+      // Touch scrolling can evict the active row. Refresh the lazy viewport
+      // even when a handled key leaves the controller revision unchanged.
+      if (keyboard && event.outcome == Outcome.unchanged) {
+        if (widget.itemExtent != null) {
+          setState(() => _revision++);
+        }
         _revealActive();
+        return;
       }
       if (event.outcome != Outcome.changed) {
         return;
       }
+
       final replaced = !identical(event.before.items, event.after.items);
       if (replaced && widget.itemExtent != null) {
         _indexRows();
@@ -145,8 +149,8 @@ class _KataListState extends State<KataList> with _Inspected<KataList> {
 
       setState(() => _revision++);
       // Reordering can push an unchanged cursor outside the viewport.
-      if (_focus.hasFocus &&
-          (replaced || event.before.active != event.after.active)) {
+      final moved = event.before.active != event.after.active;
+      if (keyboard || (_focus.hasFocus && (replaced || moved))) {
         _revealActive();
       }
     });
@@ -361,16 +365,11 @@ class _KataListState extends State<KataList> with _Inspected<KataList> {
               final edge =
                   key == LogicalKeyboardKey.home ||
                   key == LogicalKeyboardKey.end;
-              final outcome = controller.move(
+              controller.move(
                 edge ? delta * controller.state.items.length : delta,
                 extend: shift && !opensItem,
                 origin: Origin.keyboard,
               );
-              // A touch scroll may have hidden the cursor at a logical edge.
-              if (widget.itemExtent != null && outcome != Outcome.changed) {
-                setState(() => _revision++);
-                _revealActive();
-              }
             },
         if (active != null) ...{
           for (final key in _activationKeys)
