@@ -4,7 +4,11 @@ Use this local, read-only panel with a Dart or Flutter debug app that
 depends on this checkout. Flutter 3.50.3 builds the panel separately from
 the application. The generated extension stays out of Git.
 
-From the repository root, build the panel and run the sample host.
+The normal repository checks build into `build/inspector`. To install the
+panel for local use, run the commands below from the repository root.
+The install writes to `packages/kata/extension/devtools`. Use a clean checkout
+for package dry runs because pub checks that directory even when its files
+are excluded from the archive.
 
 ```sh
 flutter pub get
