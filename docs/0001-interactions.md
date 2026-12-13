@@ -76,10 +76,16 @@ external effects. Snapshot labels are data. The lab makes no external changes.
 
 ## Costs, limitations and open decisions
 
-The current implementation favors small collections. It copies selected IDs
-for each action, searches enabled IDs linearly and builds all rows eagerly.
-The binding has no typeahead, scroll-to-active behavior or virtualization.
-Large lists need measurement and a deliberate focus model. Flutter tests
+Use `KataList(typeahead: true, ...)` or `KataList.lazy(typeahead: true, ...)`
+for keyboard prefix navigation. Other hosts can import
+`package:kata/typeahead.dart`, keep a `ListTypeahead` per list, pass printable
+keys and monotonic timestamps to `handle`, and call `reset` on blur. Exclude
+shortcuts and composition events. Matching scans labels linearly and uses
+Dart lowercase comparison without locale-specific folding. Repeating an initial
+cycles matches. A 700 ms pause starts a new prefix. Space still toggles selection.
+
+The lazy binding builds a bounded viewport and reveals the active row.
+Flutter tests
 exercise semantic activation. Manual platform screen reader testing remains
 open. No accessibility certification is implied.
 

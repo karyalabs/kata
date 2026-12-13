@@ -1,6 +1,7 @@
 import 'dart:js_interop';
 
 import 'package:kata/kata.dart';
+import 'package:kata/typeahead.dart';
 import 'package:kata_lab/commands.dart';
 import 'package:kata_lab/selection_lab.dart';
 import 'package:web/web.dart';
@@ -34,6 +35,7 @@ void _followLink() {
 /// The browser draws the controls. Selection and permissions live in Dart.
 final class BrowserLab {
   final lab = SelectionLab();
+  late final _typeahead = ListTypeahead(lab.controller);
   final projects = element('projects');
   final theme = element('theme');
   final systemDark = window.matchMedia('(prefers-color-scheme: dark)');
@@ -75,6 +77,7 @@ final class BrowserLab {
       _mountInspector(id);
     }
     projects.onKeyDown.listen(_onKey);
+    projects.onBlur.listen((_) => _typeahead.reset());
     lab.controller.events.listen((_) => _render());
     element('request').onClick.listen((_) {
       lab.request();
@@ -176,6 +179,15 @@ final class BrowserLab {
           origin: Origin.keyboard,
         );
       }
+    } else if (!event.repeat &&
+        _typeahead.handle(
+          event.key,
+          timestamp: Duration(microseconds: (event.timeStamp * 1000).round()),
+        )) {
+      event.preventDefault();
+      element(
+        controller.state.active!,
+      ).scrollIntoView(ScrollIntoViewOptions(block: 'nearest'));
     }
   }
 

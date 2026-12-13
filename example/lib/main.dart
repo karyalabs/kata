@@ -130,6 +130,7 @@ class _WorkbenchState extends State<Workbench> {
         KataList(
           controller: lab.controller,
           autofocus: true,
+          typeahead: true,
           itemBuilder: (_, item, {required active, required selected}) {
             final color = !item.enabled
                 ? colors.muted
@@ -175,7 +176,7 @@ class _WorkbenchState extends State<Workbench> {
         rule,
         const SizedBox(height: 20),
         Text(
-          'Move with ↑ and ↓. Press Space to toggle a row or hold Shift and use the arrows to select a range.',
+          'Type a project name or move with ↑ and ↓. Press Space to toggle a row or hold Shift and use the arrows to select a range.',
           style: muted,
         ),
       ],

@@ -1,0 +1,90 @@
+import 'package:kata/kata.dart';
+import 'package:kata/typeahead.dart';
+import 'package:test/test.dart';
+
+void main() {
+  late SelectionController controller;
+  late ListTypeahead search;
+
+  setUp(() {
+    controller = SelectionController(const [
+      Choice('a', 'Atlas'),
+      Choice('locked', 'Mars', enabled: false),
+      Choice('m', ' Mesa'),
+      Choice('m2', 'Moon'),
+      Choice('o', 'Orbit'),
+      Choice('e', 'Étoile'),
+    ]);
+    search = ListTypeahead(controller);
+    addTearDown(controller.dispose);
+  });
+
+  bool type(String key, int ms) =>
+      search.handle(key, timestamp: Duration(milliseconds: ms));
+
+  test(
+    'cycling wraps past disabled rows without disturbing the range anchor',
+    () {
+      controller.dispatch(
+        SelectionAction.toggle,
+        target: 'a',
+        origin: Origin.keyboard,
+      );
+      final anchor = controller.state.anchor;
+
+      expect(type('M', 0), isTrue);
+      expect(controller.state.active, 'm');
+      type('m', 100);
+      expect(controller.state.active, 'm2');
+      type('m', 200);
+      expect(controller.state.active, 'm');
+      expect(controller.state.selected, {'a'});
+      expect(controller.state.anchor, anchor);
+    },
+  );
+
+  test('refines in place and retries a missed suffix as a fresh prefix', () {
+    type('m', 0);
+    type('o', 699);
+    expect(controller.state.active, 'm2');
+    type('é', 700);
+    expect(controller.state.active, 'e');
+  });
+
+  test('the timeout boundary and a clock rewind both start fresh', () {
+    for (final end in [800, 99]) {
+      type('m', 100);
+      type('o', end);
+      expect(controller.state.active, 'o');
+    }
+  });
+
+  test('blur and intervening navigation discard a partial prefix', () {
+    type('m', 0);
+    search.reset();
+    type('o', 100);
+    expect(controller.state.active, 'o');
+
+    type('m', 200);
+    controller.move(-1, origin: Origin.keyboard);
+    type('o', 300);
+    expect(controller.state.active, 'o');
+  });
+
+  test('ignores controls, key names, whitespace and missing matches', () {
+    for (final key in ['', ' ', 'ArrowDown', '\u0000', '\u007f', 'z']) {
+      expect(type(key, 0), isFalse);
+    }
+    expect(controller.state.revision, 0);
+  });
+
+  test('an empty collection cannot consume a key', () {
+    final empty = SelectionController([]);
+    addTearDown(empty.dispose);
+    expect(ListTypeahead(empty).handle('a', timestamp: Duration.zero), isFalse);
+    expect(
+      () => ListTypeahead(empty, timeout: Duration.zero),
+      throwsArgumentError,
+    );
+  });
+}

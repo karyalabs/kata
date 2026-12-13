@@ -4,6 +4,7 @@ import 'package:flutter/rendering.dart' show RenderOffstage;
 import 'package:flutter/services.dart';
 import 'package:flutter/widgets.dart';
 import 'package:kata/kata.dart';
+import 'package:kata/typeahead.dart';
 
 part 'src/focus_region.dart';
 part 'src/focus_target.dart';
@@ -30,6 +31,7 @@ class KataList extends StatefulWidget {
     this.onActivate,
     this.focusNode,
     this.autofocus = false,
+    this.typeahead = false,
   }) : itemExtent = null;
 
   /// Build only the viewport and cache of a bounded, scrollable list.
@@ -46,6 +48,7 @@ class KataList extends StatefulWidget {
     this.onActivate,
     this.focusNode,
     this.autofocus = false,
+    this.typeahead = false,
   }) : assert(itemExtent > 0 && itemExtent < double.infinity),
        itemExtent = itemExtent;
 
@@ -54,6 +57,10 @@ class KataList extends StatefulWidget {
   final SelectionController controller;
   final ChoiceBuilder itemBuilder;
   final bool autofocus;
+
+  /// Type a label prefix to move the active row. Space still activates it.
+  /// Leave disabled when the host owns printable-key shortcuts.
+  final bool typeahead;
 
   /// Layout and arrow-key axis. Horizontal lists follow ambient text direction.
   /// The host handles movement on the other axis.
@@ -80,6 +87,7 @@ class _KataListState extends State<KataList> {
   double? _viewport;
   bool _revealPending = false;
   late StreamSubscription<Transition> _subscription;
+  ListTypeahead? _typeahead;
 
   @override
   void initState() {
@@ -178,6 +186,10 @@ class _KataListState extends State<KataList> {
   @override
   void didUpdateWidget(KataList oldWidget) {
     super.didUpdateWidget(oldWidget);
+    if (oldWidget.controller != widget.controller ||
+        oldWidget.typeahead != widget.typeahead) {
+      _typeahead = null;
+    }
     if (oldWidget.controller != widget.controller) {
       _subscription.cancel();
       _listen();
@@ -199,6 +211,26 @@ class _KataListState extends State<KataList> {
     _scroll.dispose();
     _defaultFocus.dispose();
     super.dispose();
+  }
+
+  KeyEventResult _onTypeahead(FocusNode node, KeyEvent event) {
+    if (event is! KeyDownEvent || !_focus.hasPrimaryFocus) {
+      return KeyEventResult.ignored;
+    }
+    final keyboard = HardwareKeyboard.instance;
+    if (keyboard.isControlPressed ||
+        keyboard.isAltPressed ||
+        keyboard.isMetaPressed) {
+      return KeyEventResult.ignored;
+    }
+    final character = event.character;
+    if (character == null || event.logicalKey == LogicalKeyboardKey.space) {
+      return KeyEventResult.ignored;
+    }
+    final search = _typeahead ??= ListTypeahead(widget.controller);
+    return search.handle(character, timestamp: event.timeStamp)
+        ? KeyEventResult.handled
+        : KeyEventResult.ignored;
   }
 
   void _activate(String id, Origin origin, {bool extend = false}) {
@@ -281,7 +313,7 @@ class _KataListState extends State<KataList> {
       );
     }
 
-    return CallbackShortcuts(
+    final list = CallbackShortcuts(
       bindings: {
         for (final (key, delta) in [
           if (horizontal) ...[
@@ -331,13 +363,24 @@ class _KataListState extends State<KataList> {
           includeSemantics: false,
           onFocusChange: (focused) {
             setState(() {});
-            if (focused) {
+            if (!focused) {
+              _typeahead?.reset();
+            } else {
               _revealActive();
             }
           },
           child: _buildChoices(state, buildRow),
         ),
       ),
+    );
+    if (!widget.typeahead) {
+      return list;
+    }
+    return Focus(
+      canRequestFocus: false,
+      includeSemantics: false,
+      onKeyEvent: _onTypeahead,
+      child: list,
     );
   }
 
