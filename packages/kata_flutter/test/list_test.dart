@@ -1,4 +1,5 @@
 import 'dart:ui' show SemanticsAction;
+
 import 'package:flutter/services.dart';
 import 'package:flutter/widgets.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -47,6 +48,43 @@ void main() {
     await tester.pumpAndSettle();
     expect(node.hasPrimaryFocus, isTrue);
     expect(node.skipTraversal, isTrue);
+  });
+
+  testWidgets('restoring list values updates semantics without moving focus', (
+    tester,
+  ) async {
+    final controller = SelectionController(
+      const [Choice('a', 'First'), Choice('b', 'Second')],
+      initialSelection: const ['a'],
+    );
+    final node = FocusNode();
+    addTearDown(controller.dispose);
+    addTearDown(node.dispose);
+
+    await tester.pumpWidget(host(controller, node: node));
+    node.requestFocus();
+    await tester.pumpAndSettle();
+    final first = find.bySemanticsLabel('First');
+    final second = find.bySemanticsLabel('Second');
+    expect(
+      tester.getSemantics(first),
+      isSemantics(isFocused: true, isSelected: true),
+    );
+    expect(tester.getSemantics(second), isSemantics(isSelected: false));
+
+    controller.setSelection(['b']);
+    await tester.pump();
+
+    expect(node.hasPrimaryFocus, isTrue);
+    expect(controller.state.active, 'a');
+    expect(
+      tester.getSemantics(first),
+      isSemantics(isFocused: true, isSelected: false),
+    );
+    expect(
+      tester.getSemantics(second),
+      isSemantics(isFocused: false, isSelected: true),
+    );
   });
 
   testWidgets('Home and End reveal the active row in a short viewport', (
