@@ -171,6 +171,22 @@ void main() {
     expect(find.text('*Title 0').hitTestable(), findsOneWidget);
   });
 
+  testWidgets('activation reveals a hidden row without moving the cursor', (
+    tester,
+  ) async {
+    await mount(tester, rail());
+    await tester.drag(find.byType(ListView), const Offset(-600, 0));
+    await tester.pumpAndSettle();
+    expect(find.text('*Title 0').hitTestable(), findsNothing);
+
+    await tester.sendKeyEvent(LogicalKeyboardKey.select);
+    await tester.pumpAndSettle();
+
+    expect(opened, ['0']);
+    expect(controller.state.revision, 0);
+    expect(find.text('*Title 0').hitTestable(), findsOneWidget);
+  });
+
   testWidgets('shrinking the viewport keeps the active choice fully visible', (
     tester,
   ) async {

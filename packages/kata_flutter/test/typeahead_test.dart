@@ -35,6 +35,24 @@ void main() {
     expect(controller.state.active, 'a');
   });
 
+  testWidgets('only a matching prefix reveals a hidden current row', (
+    tester,
+  ) async {
+    await tester.pumpWidget(host(enabled: true));
+    await tester.pumpAndSettle();
+    await tester.drag(find.byType(ListView), const Offset(0, -800));
+    await tester.pumpAndSettle();
+
+    await tester.sendKeyEvent(LogicalKeyboardKey.keyZ, character: 'z');
+    await tester.pumpAndSettle();
+    expect(find.text('Atlas').hitTestable(), findsNothing);
+
+    await tester.sendKeyEvent(LogicalKeyboardKey.keyA, character: 'a');
+    await tester.pumpAndSettle();
+    expect(controller.state.revision, 0);
+    expect(find.text('Atlas').hitTestable(), findsOneWidget);
+  });
+
   testWidgets('typing reveals a distant match and Space still selects it', (
     tester,
   ) async {

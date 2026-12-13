@@ -8,6 +8,9 @@ import 'package:kata_flutter/kata_flutter.dart';
 import 'package:kata_lab/main.dart';
 
 const _keys = {
+  'a': LogicalKeyboardKey.keyA,
+  'm': LogicalKeyboardKey.keyM,
+  'Meta': LogicalKeyboardKey.metaLeft,
   'Control': LogicalKeyboardKey.controlLeft,
   'Shift': LogicalKeyboardKey.shiftLeft,
   'Enter': LogicalKeyboardKey.enter,
@@ -26,7 +29,10 @@ Future<void> _press(
 }) async {
   final keys = shortcut.split('+').map((name) => _keys[name]!).toList();
   for (final key in keys) {
-    await tester.sendKeyDownEvent(key);
+    final character = key.keyLabel.length == 1
+        ? key.keyLabel.toLowerCase()
+        : null;
+    await tester.sendKeyDownEvent(key, character: character);
   }
   if (repeat) {
     await tester.sendKeyRepeatEvent(keys.last);
