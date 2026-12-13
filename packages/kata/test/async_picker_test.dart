@@ -1,0 +1,154 @@
+import 'dart:async';
+
+import 'package:kata/kata.dart';
+import 'package:test/test.dart';
+
+const atlas = Choice('atlas', 'Atlas');
+const orbit = Choice('orbit', 'Orbit');
+const mesa = Choice('mesa', 'Mesa');
+
+void main() {
+  late PickerController picker;
+
+  setUp(() {
+    picker = PickerController([atlas, orbit], mode: PickerMode.multiple)
+      ..open();
+    addTearDown(picker.dispose);
+  });
+
+  test('the newest request wins even if its results are unchanged', () async {
+    final events = <PickerTransition>[];
+    picker.events.listen(events.add);
+    final older = Completer<List<Choice>>();
+    final first = picker.refreshItems(older.future);
+    final before = picker.state;
+
+    expect(
+      await picker.refreshItems(Future.value([atlas, orbit])),
+      Outcome.unchanged,
+    );
+    older.complete([mesa]);
+    expect(await first, Outcome.stale);
+    expect(picker.state, same(before));
+    expect(events.single.action, PickerAction.replace);
+  });
+
+  test(
+    'an older response cannot publish while a newer request is pending',
+    () async {
+      final newer = Completer<List<Choice>>();
+      final first = picker.refreshItems(Future.value([mesa]));
+      final second = picker.refreshItems(newer.future);
+      expect(await first, Outcome.stale);
+      expect(picker.items, [atlas, orbit]);
+
+      newer.complete([orbit]);
+      expect(await second, Outcome.changed);
+      expect(picker.items, [orbit]);
+    },
+  );
+
+  test(
+    'navigation and tag edits while loading survive the new snapshot',
+    () async {
+      final pending = picker.refreshItems(Future.value([mesa, orbit, atlas]));
+      picker.move(1);
+      picker.commit();
+      expect(await pending, Outcome.changed);
+      expect(picker.state.active, 'orbit');
+      expect(picker.selectedItems, [orbit]);
+    },
+  );
+
+  test(
+    'returning to the same text or reopening cannot revive a response',
+    () async {
+      final oldQuery = picker.refreshItems(Future.value([mesa]));
+      picker.search('or');
+      picker.search('');
+      expect(await oldQuery, Outcome.stale);
+
+      final oldSession = picker.refreshItems(Future.value([mesa]));
+      picker.dismiss();
+      picker.open();
+      expect(await oldSession, Outcome.stale);
+      expect(picker.items, [atlas, orbit]);
+    },
+  );
+
+  test(
+    'even an identical direct replacement supersedes pending work',
+    () async {
+      final pending = picker.refreshItems(Future.value([mesa]));
+      picker.replaceItems([atlas, orbit]);
+      expect(await pending, Outcome.stale);
+    },
+  );
+
+  test('a failed request never falls back to an older result', () async {
+    final older = picker.refreshItems(Future.value([mesa]));
+    final failed = picker.refreshItems(Future.error(StateError('offline')));
+    await expectLater(failed, throwsStateError);
+    expect(await older, Outcome.stale);
+    expect(picker.items, [atlas, orbit]);
+    await expectLater(
+      picker.refreshItems(Future.value([mesa, mesa])),
+      throwsArgumentError,
+    );
+    expect(picker.items, [atlas, orbit]);
+  });
+
+  test('a direct update during lazy iteration takes precedence', () async {
+    Iterable<Choice> rows() sync* {
+      picker.replaceItems([orbit]);
+      yield mesa;
+    }
+
+    expect(await picker.refreshItems(Future.value(rows())), Outcome.stale);
+    expect(picker.items, [orbit]);
+  });
+
+  test(
+    'a search observer can schedule a refresh without nested delivery',
+    () async {
+      final actions = <PickerAction>[];
+      late Future<Outcome> response;
+      picker.events.listen((event) {
+        actions.add(event.action);
+        if (event.action == PickerAction.search) {
+          response = picker.refreshItems(Future.value([atlas, orbit, mesa]));
+        }
+      });
+
+      picker.search('mes');
+      expect(actions, [PickerAction.search]);
+      expect(await response, Outcome.changed);
+      expect(actions, [PickerAction.search, PickerAction.replace]);
+      expect(picker.state.visible, [mesa]);
+    },
+  );
+
+  test(
+    'command activation closes the session before delayed results arrive',
+    () async {
+      final commands = PickerController([atlas], mode: PickerMode.command)
+        ..open();
+      addTearDown(commands.dispose);
+      final events = <PickerTransition>[];
+      commands.events.listen(events.add);
+
+      final pending = commands.refreshItems(Future.value([orbit]));
+      commands.commit();
+      expect(await pending, Outcome.stale);
+      expect(events.single.command, 'atlas');
+      expect(commands.state.isOpen, isFalse);
+    },
+  );
+
+  test('disposing a picker ignores late data before iterating it', () async {
+    final owner = PickerController([atlas]);
+    final lateData = owner.refreshItems(Future.value([mesa, mesa]));
+    owner.dispose();
+    expect(await lateData, Outcome.stale);
+  });
+}

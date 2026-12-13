@@ -177,5 +177,29 @@ compare `event.before.items` and `event.after.items` by identity to detect
 stale actions. A custom binding should discard callbacks captured for an
 older collection and avoid overwriting an in-progress IME composition.
 
-This operation replaces local data. The host still owns fetching, discarding
-out-of-order responses and deciding when a complete snapshot is ready.
+## Overlapping requests
+
+Use `refreshItems` when two complete snapshots might arrive out of order.
+Pass the future as soon as the request starts. Awaiting the data before
+calling the controller loses the order in which requests started.
+
+```dart
+Future<Outcome> refreshProjects(
+  PickerController picker,
+  Future<List<Choice>> Function() loadProjects,
+) {
+  return picker.refreshItems(loadProjects());
+}
+```
+
+Only the latest request may replace choices. A direct replacement, a changed
+query or a new open or closed session also invalidates earlier work. A late
+response returns `Outcome.stale` without publishing an interaction, even
+after disposal. Movement and tag edits remain live during loading. Eligible
+selections and the current cursor are reconciled when the snapshot arrives.
+
+The host owns fetching, cancellation, loading indicators and error handling.
+Errors from the supplied future still reach the caller. An older response
+cannot take over when a newer request fails. Supply the full collection,
+including selected items outside the filter. A single page of search results
+could remove tags that are absent from that page.

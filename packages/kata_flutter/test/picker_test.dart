@@ -1,3 +1,4 @@
+import 'dart:async';
 import 'dart:ui' show SemanticsAction;
 
 import 'package:flutter/services.dart';
@@ -166,6 +167,37 @@ void main() {
     expect(picker.state.isOpen, isTrue);
     expect(find.text('New command'), findsOneWidget);
   });
+
+  testWidgets(
+    'late results cannot replace the focused editor’s current match',
+    (tester) async {
+      final picker = projects();
+      await openPicker(tester, picker);
+      final editor = find.byType(EditableText);
+      final originalFocus = tester.widget<EditableText>(editor).focusNode;
+
+      await tester.enterText(editor, 'or');
+      final earlier = Completer<List<Choice>>();
+      final stale = picker.refreshItems(earlier.future);
+      await tester.enterText(editor, 'me');
+      final current = picker.refreshItems(
+        Future.value(const [Choice('mercury', 'Mercury')]),
+      );
+      await tester.pumpAndSettle();
+      expect(await current, Outcome.changed);
+
+      earlier.complete(const [Choice('orbit', 'Orbit')]);
+      await tester.pumpAndSettle();
+      expect(await stale, Outcome.stale);
+      expect(originalFocus.hasPrimaryFocus, isTrue);
+      expect(tester.widget<EditableText>(editor).controller.text, 'me');
+      expect(find.text('Mercury').hitTestable(), findsOneWidget);
+
+      await tester.sendKeyEvent(LogicalKeyboardKey.enter);
+      await tester.pumpAndSettle();
+      expect(picker.state.selected, {'mercury'});
+    },
+  );
 
   testWidgets('refresh keeps the composing range and draft text intact', (
     tester,

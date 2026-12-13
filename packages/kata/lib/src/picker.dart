@@ -127,6 +127,7 @@ final class PickerController {
 
   final _events = StreamController<PickerTransition>.broadcast(sync: true);
   bool _notifying = false;
+  Object? _pendingRefresh;
   late PickerState _state;
 
   PickerState get state => _state;
@@ -138,13 +139,45 @@ final class PickerController {
   /// Synchronous observers can read the new state but cannot change it.
   Stream<PickerTransition> get events => _events.stream;
 
+  /// Apply a complete snapshot when it arrives, using the latest cursor and
+  /// selection. The host owns fetching, cancellation and error handling.
+  ///
+  /// Returns [Outcome.stale] without emitting a transition if a newer request,
+  /// direct replacement, query change, open, dismissal or disposal intervenes.
+  /// Loading errors propagate to the caller even for superseded requests.
+  Future<Outcome> refreshItems(Future<Iterable<Choice>> snapshot) async {
+    final request = Object();
+    _pendingRefresh = request;
+    bool isCurrent() => !_events.isClosed && _pendingRefresh == request;
+
+    try {
+      final choices = await snapshot;
+      if (!isCurrent()) {
+        return Outcome.stale;
+      }
+      final indexed = _indexChoices(choices);
+      // Iterating a lazy collection can itself run host code.
+      if (!isCurrent()) {
+        return Outcome.stale;
+      }
+      return _replaceItems(indexed);
+    } finally {
+      if (_pendingRefresh == request) {
+        _pendingRefresh = null;
+      }
+    }
+  }
+
   /// Replace the complete collection without closing or rewriting the query.
   ///
   /// Keep selected IDs that are still enabled, even outside the filter. When
   /// the cursor disappears, prefer its next surviving visible neighbor, then
   /// the previous one, then the first available result. Never invoke a command.
   Outcome replaceItems(Iterable<Choice> choices) {
-    final indexed = _indexChoices(choices);
+    return _replaceItems(_indexChoices(choices));
+  }
+
+  Outcome _replaceItems(Map<String, Choice> indexed) {
     final rows = List<Choice>.unmodifiable(indexed.values);
     if (_sameRows(items, rows)) {
       return _publish(PickerAction.replace, Origin.app);
@@ -383,6 +416,11 @@ final class PickerController {
       _byId = replacement;
     }
     _state = next ?? before;
+    // A new query object also distinguishes separate openings with equal text.
+    // Cursor movement and tag edits keep the same query.
+    if (action == PickerAction.replace || before.query != _state.query) {
+      _pendingRefresh = null;
+    }
     final event = PickerTransition._(
       before: before,
       after: state,
