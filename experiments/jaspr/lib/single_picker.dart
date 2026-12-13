@@ -144,7 +144,16 @@ class _SinglePickerState extends State<SinglePicker> {
       case 'ArrowDown':
       case 'ArrowUp':
         key.preventDefault();
-        _picker.move(key.key == 'ArrowDown' ? 1 : -1, origin: Origin.keyboard);
+        final outcome = _picker.move(
+          key.key == 'ArrowDown' ? 1 : -1,
+          origin: Origin.keyboard,
+        );
+        if (outcome == Outcome.changed) {
+          context.binding.addPostFrameCallback(_revealActive);
+        } else {
+          // A clamped move has no render to wait for.
+          _revealActive();
+        }
       case 'Enter':
         key.preventDefault();
         if (!key.repeat) {
@@ -153,6 +162,18 @@ class _SinglePickerState extends State<SinglePicker> {
       case 'Escape':
         key.preventDefault();
         _picker.dismiss(origin: Origin.keyboard);
+    }
+  }
+
+  void _revealActive() {
+    if (!mounted || _editor.currentNode != web.document.activeElement) {
+      return;
+    }
+    final id = _editor.currentNode?.getAttribute('aria-activedescendant');
+    if (id != null) {
+      web.document
+          .getElementById(id)
+          ?.scrollIntoView(web.ScrollIntoViewOptions(block: 'nearest'));
     }
   }
 
