@@ -19,3 +19,16 @@ takes one step even in a large list. Crossing a long disabled run or
 jumping to the end can still visit the entire filtered list. Filtering
 still checks every label. The benchmark makes no claim about frame time
 or the number of widgets a host builds.
+
+## Inspection during keyboard movement
+
+```sh
+dart compile exe packages/kata/benchmark/inspection.dart -o build/inspection-bench
+./build/inspection-bench
+```
+
+Each trial alternates 20 cursor moves and local inspector reads. Every other
+row is disabled and every enabled row is selected. The median of five trials
+excludes setup, the first read, serialization, VM transport and panel rendering.
+The benchmark checks the cursor and counts after every move. It does not
+measure filtering or changing the selection.

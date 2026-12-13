@@ -135,6 +135,87 @@ void main() {
     expect(reads, 1);
   });
 
+  test('cursor movement reuses ordinals but samples focus and history', () {
+    var focused = false;
+    final id = inspector.watchSelection(list, readFocus: () => focused);
+    list.dispatch(SelectionAction.selectAll);
+    final before = inspector.read(id)!;
+
+    focused = true;
+    list.move(1);
+    final after = inspector.read(id)!;
+    expect(after.active, 3);
+    expect(after.hasFocus, isTrue);
+    expect(after.history.last.action, 'highlight');
+    expect(before.history.single.action, 'selectAll');
+    expect(after.visible, same(before.visible));
+    expect(after.selected, same(before.selected));
+    expect(after.actions.first.targets, same(before.actions.first.targets));
+    expect(after.visible.clear, throwsUnsupportedError);
+
+    list.dispatch(SelectionAction.toggle, target: 'private-one');
+    final toggled = inspector.read(id)!;
+    expect(toggled.visible, same(after.visible));
+    expect(toggled.selected, [3]);
+    expect(after.selected, [1, 3]);
+  });
+
+  test('a filter changes commit targets independently of selected tags', () {
+    final id = inspector.watchPicker(picker);
+    picker.open();
+    picker.commit(target: 'private-three');
+    final before = inspector.read(id)!;
+
+    picker.move(1);
+    final moved = inspector.read(id)!;
+    expect(moved.visible, same(before.visible));
+    expect(moved.selected, same(before.selected));
+    expect(moved.actions.last.targets, same(moved.selected));
+
+    picker.search('Unavailable');
+    final filtered = inspector.read(id)!;
+    expect(filtered.visible, [2]);
+    expect(filtered.selected, same(before.selected));
+    expect(
+      filtered.actions.map((action) => action.name),
+      isNot(contains('commit')),
+    );
+    expect(before.visible, [1, 2, 3]);
+
+    picker.dismiss();
+    expect(inspector.read(id)!.visible, isEmpty);
+    picker.open();
+    expect(inspector.read(id)!.visible, [1, 2, 3]);
+  });
+
+  test('replacement refreshes ordinals even during earlier event delivery', () {
+    late int id;
+    late InspectionSnapshot during;
+    final subscription = list.events.listen((event) {
+      if (event.action == SelectionAction.replace) {
+        during = inspector.read(id)!;
+      }
+    });
+    addTearDown(subscription.cancel);
+    id = inspector.watchSelection(list);
+    list.dispatch(SelectionAction.selectAll);
+    final before = inspector.read(id)!;
+
+    list.replaceItems(const [
+      Choice('private-three', 'Disabled', enabled: false),
+      Choice('private-new', 'New'),
+      Choice('private-one', 'First'),
+    ]);
+    final after = inspector.read(id)!;
+    expect(during.visible, [3, 4, 1]);
+    expect(after.visible, same(during.visible));
+    expect(after.actions.first.targets, [4, 1]);
+    expect(after.selected, [1]);
+    expect(after.history.last.action, 'replace');
+    expect(before.visible, [1, 2, 3]);
+    expect(before.selected, [1, 3]);
+  });
+
   test('stable ordinals distinguish duplicate labels through filtering', () {
     final id = inspector.watchPicker(picker);
     picker.open();
