@@ -117,6 +117,13 @@ class _KataListState extends State<KataList> with _Inspected<KataList> {
   void _listen() {
     _indexRows();
     _subscription = widget.controller.events.listen((event) {
+      // A parent scroll can hide a focused row. Reveal it on keyboard
+      // input even when the cursor stays put, including at an edge.
+      if (widget.itemExtent == null &&
+          event.origin == Origin.keyboard &&
+          _focus.hasFocus) {
+        _revealActive();
+      }
       if (event.outcome != Outcome.changed) {
         return;
       }

@@ -25,7 +25,58 @@ Widget host(SelectionController controller, {FocusNode? node}) =>
       ),
     );
 
+Future<void> mountScrollableList(
+  WidgetTester tester,
+  SelectionController controller,
+) async {
+  await tester.pumpWidget(
+    WidgetsApp(
+      color: const Color(0xffffffff),
+      builder: (_, _) => Center(
+        child: SizedBox(
+          height: 64,
+          child: SingleChildScrollView(
+            child: KataList(
+              controller: controller,
+              autofocus: true,
+              itemBuilder: (_, item, {required active, required selected}) =>
+                  SizedBox(height: 56, child: Text(item.label)),
+            ),
+          ),
+        ),
+      ),
+    ),
+  );
+  await tester.pumpAndSettle();
+}
+
 void main() {
+  for (final (key, revision) in [
+    (LogicalKeyboardKey.arrowUp, 0),
+    (LogicalKeyboardKey.space, 1),
+  ]) {
+    testWidgets(
+      '${key.keyLabel} reveals an unmoved cursor after a touch scroll',
+      (tester) async {
+        final controller = make();
+        addTearDown(controller.dispose);
+        await mountScrollableList(tester, controller);
+        await tester.drag(
+          find.byType(SingleChildScrollView),
+          const Offset(0, -120),
+        );
+        await tester.pumpAndSettle();
+        expect(find.text('First').hitTestable(), findsNothing);
+
+        await tester.sendKeyEvent(key);
+        await tester.pumpAndSettle();
+        expect(find.text('First').hitTestable(), findsOneWidget);
+        expect(controller.state.active, 'a');
+        expect(controller.state.revision, revision);
+      },
+    );
+  }
+
   testWidgets('a host can focus the list and reuse its node after unmount', (
     tester,
   ) async {
@@ -92,25 +143,7 @@ void main() {
   ) async {
     final controller = make();
     addTearDown(controller.dispose);
-    await tester.pumpWidget(
-      WidgetsApp(
-        color: const Color(0xffffffff),
-        builder: (_, _) => Center(
-          child: SizedBox(
-            height: 64,
-            child: SingleChildScrollView(
-              child: KataList(
-                controller: controller,
-                autofocus: true,
-                itemBuilder: (_, item, {required active, required selected}) =>
-                    SizedBox(height: 56, child: Text(item.label)),
-              ),
-            ),
-          ),
-        ),
-      ),
-    );
-    await tester.pumpAndSettle();
+    await mountScrollableList(tester, controller);
     expect(find.text('Last').hitTestable(), findsNothing);
 
     await tester.sendKeyEvent(LogicalKeyboardKey.end);
