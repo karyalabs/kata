@@ -15,6 +15,77 @@ void main() {
   setUp(() => c = SelectionController(items));
   tearDown(() => c.dispose());
 
+  test('saved membership is validated and copied at revision zero', () {
+    final saved = ['d', 'c', 'c'];
+    final list = SelectionController(items, initialSelection: saved);
+    addTearDown(list.dispose);
+    saved.clear();
+
+    expect(list.state.revision, 0);
+    expect(list.state.active, 'a');
+    expect(list.state.anchor, isNull);
+    expect(list.state.selected, {'c', 'd'});
+    for (final id in ['missing', 'b']) {
+      expect(
+        () => SelectionController(items, initialSelection: ['a', id]),
+        throwsArgumentError,
+      );
+    }
+  });
+
+  test('a form echo preserves the range while a new value resets it', () {
+    c.dispatch(SelectionAction.toggle, target: 'a');
+    c.move(1, extend: true);
+    final before = c.state;
+    expect(c.setSelection(['c', 'a', 'c']), Outcome.unchanged);
+    expect(c.state, same(before));
+    expect(c.state.anchor, 'a');
+
+    final events = <Transition>[];
+    final subscription = c.events.listen(events.add);
+    addTearDown(subscription.cancel);
+    expect(c.setSelection(['d']), Outcome.changed);
+    expect(events.single.action, SelectionAction.setSelection);
+    expect(events.single.origin, Origin.app);
+    expect(events.single.before, same(before));
+    expect(c.state.revision, before.revision + 1);
+    expect(c.state.active, 'c');
+    expect(c.state.anchor, isNull);
+    expect(c.state.selected, {'d'});
+
+    c.move(1, extend: true);
+    expect(c.state.selected, {'c', 'd'});
+    expect(c.setSelection([]), Outcome.changed);
+    expect(c.state.selected, isEmpty);
+    expect(c.state.active, 'd');
+  });
+
+  test('invalid replacements never apply a valid prefix', () {
+    c.setSelection(['c']);
+    final before = c.state;
+    expect(c.setSelection(['a', 'b']), Outcome.disabled);
+    expect(c.setSelection(['d', 'missing']), Outcome.unknown);
+    expect(c.dispatch(SelectionAction.setSelection), Outcome.denied);
+    expect(c.state, same(before));
+  });
+
+  test('restoring membership stales old offers but keeps the port open', () {
+    final port = SelectionPort(c, visible: ['a'], writable: ['a']);
+    final revision = port.read().revision;
+
+    c.setSelection(['d']);
+    expect(
+      port.setSelected('a', selected: true, revision: revision),
+      Outcome.stale,
+    );
+    expect(port.read().items.single.selected, isFalse);
+    expect(
+      port.setSelected('a', selected: true, revision: port.read().revision),
+      Outcome.changed,
+    );
+    expect(c.state.selected, {'a', 'd'});
+  });
+
   test('rejects unstable identities but accepts repeated labels', () {
     expect(
       () => SelectionController([items.first, items.first]),
