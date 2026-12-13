@@ -90,6 +90,19 @@ Shift+Tab from the field reaches the preceding tag. Delete, Backspace, Enter
 and Space remove it and return focus to the field, or to the trigger when
 closed. Leaving the group dismisses the popup without reclaiming focus.
 
+## Large Flutter result lists
+
+Set `KataPicker.itemExtent` to the full height of a result, including padding.
+Give `parts.options` a bounded height, for example with
+`SizedBox(height: 144, child: parts.options)` for three 48-pixel rows.
+The viewport builds nearby rows and reveals the active ID even when its
+widget has been evicted. Keyboard focus stays with the editor.
+
+The binding indexes IDs when the visible collection changes. Filtering
+still considers the whole collection. Choose an extent that accommodates
+the user's text scale. Leave it unset when rows can wrap to different
+heights or the popup should shrink to fit its contents.
+
 ## What one gesture means
 
 - Opening starts an empty query on the first enabled selected row in display
