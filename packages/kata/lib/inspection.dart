@@ -58,6 +58,7 @@ final class InspectionSnapshot {
     required this.kind,
     required this.revision,
     required this.active,
+    required this.activeSelected,
     required this.hasFocus,
     required this.anchor,
     required this.isOpen,
@@ -76,6 +77,10 @@ final class InspectionSnapshot {
 
   /// Logical cursor, which can remain active after keyboard focus leaves.
   final int? active;
+
+  /// Whether the logical cursor points to a selected choice.
+  /// False when there is no active choice.
+  final bool activeSelected;
 
   /// Whether keyboard focus is inside the component at the time of the read.
   /// Null when the host did not report focus. This value is independent of
@@ -298,6 +303,7 @@ class _Target {
       kind: 'selection',
       revision: state.revision,
       active: _positions[state.active],
+      activeSelected: state.selected.contains(state.active),
       hasFocus: readFocus?.call(),
       anchor: _positions[state.anchor],
       isOpen: null,
@@ -331,6 +337,7 @@ class _Target {
       kind: mode.name,
       revision: state.revision,
       active: _positions[state.active],
+      activeSelected: state.selected.contains(state.active),
       hasFocus: readFocus?.call(),
       anchor: null,
       isOpen: state.isOpen,

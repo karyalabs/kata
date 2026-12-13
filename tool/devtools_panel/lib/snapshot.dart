@@ -26,6 +26,26 @@ String _choices(List<int> items, {int? total}) {
   return count <= limit ? prefix : '$prefix +${count - limit}';
 }
 
+String _activeChoice(Map<String, dynamic> data) {
+  final active = data['active'] as int?;
+  final label = _choice(active);
+  if (active == null || data['kind'] == 'command') {
+    return label;
+  }
+
+  // A legacy summary can prove membership, but an absent choice might
+  // simply be outside its preview. Full snapshots always have all IDs.
+  final preview = data['selected'] as List;
+  final total = data['selectedCount'] as int? ?? preview.length;
+  final selected = data['activeSelected'] as bool?;
+  if (selected == null && total > preview.length && !preview.contains(active)) {
+    return label;
+  }
+  return (selected ?? preview.contains(active))
+      ? '$label · selected'
+      : '$label · unselected';
+}
+
 String _actionLabel(Map<String, dynamic> action) {
   final name = action['name'] as String;
   final targets = List<int>.from(action['targets'] as List);
@@ -50,7 +70,10 @@ class Snapshot {
         false => 'Outside',
         _ => 'Unknown',
       },
-      active = _choice(data['active'] as int?),
+      active = _activeChoice(data),
+      anchor = data['kind'] == 'selection'
+          ? _choice(data['anchor'] as int?)
+          : null,
       selected = _choices(
         List<int>.from(data['selected'] as List),
         total: data['selectedCount'] as int?,
@@ -81,6 +104,7 @@ class Snapshot {
   final int revision;
   final String focus;
   final String active;
+  final String? anchor;
   final String selected;
   final int visible;
   final bool? open;
@@ -134,6 +158,8 @@ class SnapshotView extends StatelessWidget {
               for (final (label, value) in [
                 ('Keyboard focus', snapshot.focus),
                 ('Active choice', snapshot.active),
+                if (snapshot.anchor case final anchor?)
+                  ('Range anchor', anchor),
                 ('Selected', snapshot.selected),
               ])
                 Column(

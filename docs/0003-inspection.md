@@ -50,7 +50,8 @@ void main() {
   to null. Choice numbers have meaning only within the same registration.
 - `active` reports the logical cursor. A list can retain that cursor after
   focus leaves. A focused search field can have zero active results.
-  An anchor applies only to lists.
+  A list also reports its range anchor. Toggling a row off can leave it
+  as the anchor, and moving the cursor alone preserves that anchor.
 - Actions describe supported operations. An empty target list means a
   component-level operation such as search. A permitted operation can
   still be a no-op. The inspector has no action dispatch API.
@@ -153,6 +154,11 @@ includes `type: KataInspection` and `version: 1`.
   `visible` with `visibleCount`. It includes the first five ordinals in
   `selected` and each action's `targets`, with exact totals in
   `selectedCount` and `targetCount`. Focus, cursor and history are unchanged.
+  The summary also reports `activeSelected` directly from the controller
+  so a choice beyond the preview can still be identified as selected.
+  For older summaries the panel leaves membership unspecified when the
+  cursor is missing from a truncated preview. A complete snapshot lets
+  clients check membership in `selected` directly.
   Omit the parameter to retrieve complete lists or talk to older services.
   This limits the data sent over the VM connection. The debug isolate
   still constructs the local snapshot.
