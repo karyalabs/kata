@@ -358,17 +358,24 @@ final class SelectionPort {
     required Iterable<String> visible,
     Iterable<String> writable = const [],
   }) : _generation = _controller._generation,
-       _visible = Set.unmodifiable(visible),
        _writable = Set.unmodifiable(writable) {
-    if (!_visible.containsAll(_writable) ||
-        !_controller._byId.keys.toSet().containsAll(_visible)) {
+    final granted = Set<String>.of(visible);
+    final choices = _controller._byId;
+    if (!granted.containsAll(_writable) ||
+        !granted.every(choices.containsKey)) {
       throw ArgumentError('Expected writable ⊆ visible ⊆ known IDs');
     }
+
+    // A change to the collection closes this port, so the display order
+    // is valid for its entire lifetime. Keep only IDs within the grant.
+    _visible = granted.isEmpty
+        ? const []
+        : choices.keys.where(granted.contains).toList(growable: false);
   }
 
   final SelectionController _controller;
   final int _generation;
-  final Set<String> _visible;
+  late final List<String> _visible;
   final Set<String> _writable;
   bool _revoked = false;
 
@@ -387,11 +394,9 @@ final class SelectionPort {
     }
     final state = _controller.state;
     final items = <PortItem>[];
-    for (final item in state.items) {
-      if (!_visible.contains(item.id)) {
-        continue;
-      }
-      final selected = state.selected.contains(item.id);
+    for (final id in _visible) {
+      final item = _controller._byId[id]!;
+      final selected = state.selected.contains(id);
       SelectionAction? action;
       if (item.enabled && _writable.contains(item.id)) {
         action = selected ? SelectionAction.deselect : SelectionAction.select;
