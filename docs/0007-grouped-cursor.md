@@ -55,3 +55,11 @@ draw it.
 Enter, keypad Enter, Space and Select activate once per press. If manual
 scrolling has hidden the active choice, activation reveals it again while
 the list retains focus. Modified shortcuts remain available to the host.
+
+## Pointer and accessibility actions in Flutter
+
+A press on one task must never open another task that reused its IDs.
+Replacing a `ChoiceGroup` or swapping the cursor cancels pending taps and
+retires the old accessibility nodes for those cards. Flutter remounts the
+affected card content. Reuse unchanged group instances across refreshes
+to preserve their mounted cards and accessibility nodes.

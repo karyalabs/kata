@@ -1,3 +1,5 @@
+import 'dart:ui' show SemanticsAction;
+
 import 'package:flutter/services.dart';
 import 'package:flutter/widgets.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -65,6 +67,22 @@ void main() {
         ),
       ),
     );
+    await tester.pumpAndSettle();
+  }
+
+  Future<void> replaceTarget(
+    WidgetTester tester, {
+    required bool swapCursor,
+  }) async {
+    if (swapCursor) {
+      // Reuse even the same group instances to isolate cursor identity.
+      cursor = GroupedCursor(cursor.groups);
+      addTearDown(cursor.dispose);
+      await mount(tester);
+      return;
+    }
+
+    cursor.replaceGroups([cursor.groups.first, column(99)]);
     await tester.pumpAndSettle();
   }
 
@@ -244,4 +262,67 @@ void main() {
     expect(opened, [(groupId: '99', itemId: '0')]);
     expect(find.text('*99/0'), findsOneWidget);
   });
+
+  testWidgets(
+    'a reused group keeps its semantic action across unrelated updates',
+    (tester) async {
+      cursor.replaceGroups([column(0), column(99)]);
+      await mount(tester);
+      final target = tester.getSemantics(
+        find.bySemanticsLabel('Column 99, Task 0'),
+      );
+      final owner = target.owner!;
+
+      cursor.replaceGroups([column(0), cursor.groups.last]);
+      await tester.pumpAndSettle();
+      owner.performAction(target.id, SemanticsAction.tap);
+
+      expect(opened, [(groupId: '99', itemId: '0')]);
+    },
+  );
+
+  for (final swapCursor in [false, true]) {
+    final change = swapCursor ? 'cursor swap' : 'group refresh';
+    testWidgets('pending tap cannot activate reused IDs after a $change', (
+      tester,
+    ) async {
+      cursor.replaceGroups([column(0), column(99)]);
+      await mount(tester);
+      final tap = await tester.startGesture(
+        tester.getCenter(find.text('99/0')),
+      );
+      await replaceTarget(tester, swapCursor: swapCursor);
+      await tap.up();
+      await tester.pumpAndSettle();
+
+      expect(opened, isEmpty);
+      expect(cursor.active, (groupId: '0', itemId: '0'));
+
+      await tester.tap(find.text('99/0'));
+      expect(opened, [(groupId: '99', itemId: '0')]);
+    });
+
+    testWidgets('old semantic tap cannot activate reused IDs after a $change', (
+      tester,
+    ) async {
+      cursor.replaceGroups([column(0), column(99)]);
+      await mount(tester);
+      final old = tester.getSemantics(
+        find.bySemanticsLabel('Column 99, Task 0'),
+      );
+      final owner = old.owner!;
+      await replaceTarget(tester, swapCursor: swapCursor);
+      owner.performAction(old.id, SemanticsAction.tap);
+      await tester.pumpAndSettle();
+
+      expect(opened, isEmpty);
+      expect(cursor.active, (groupId: '0', itemId: '0'));
+
+      final current = tester.getSemantics(
+        find.bySemanticsLabel('Column 99, Task 0'),
+      );
+      owner.performAction(current.id, SemanticsAction.tap);
+      expect(opened, [(groupId: '99', itemId: '0')]);
+    });
+  }
 }
