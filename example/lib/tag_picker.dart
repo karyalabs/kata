@@ -22,6 +22,14 @@ class _TagPickerState extends State<TagPicker> {
   );
 
   @override
+  void didUpdateWidget(TagPicker oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    if (widget.items != oldWidget.items) {
+      _picker.replaceItems(widget.items);
+    }
+  }
+
+  @override
   void dispose() {
     _picker.dispose();
     super.dispose();

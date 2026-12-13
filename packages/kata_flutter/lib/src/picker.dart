@@ -27,15 +27,19 @@ final class PickerParts {
     required this.input,
     required this.options,
     required this.tags,
-    required this.hasResults,
+    required this.state,
   });
 
   final Widget trigger;
   final Widget? input;
   final Widget? options;
 
+  /// The immutable snapshot used to build these parts. Use it to localize
+  /// result counts and active choice feedback without moving editor focus.
+  final PickerState state;
+
   /// True when the open popup contains matches, including disabled choices.
-  final bool hasResults;
+  bool get hasResults => state.visible.isNotEmpty;
 
   /// Removal buttons in selection order, including filtered-out choices.
   /// Place them outside the conditional that hides the options on close.
@@ -128,6 +132,7 @@ class _KataPickerState extends State<KataPicker> with _Inspected<KataPicker> {
     super.didUpdateWidget(oldWidget);
     if (oldWidget.controller != _picker) {
       _subscription.cancel();
+      _focusedTag = null;
       _rows.clear();
       _attach();
     } else if (oldWidget.itemExtent != widget.itemExtent) {
@@ -175,7 +180,14 @@ class _KataPickerState extends State<KataPicker> with _Inspected<KataPicker> {
       return;
     }
     if (_text.text != _picker.state.query.text) {
-      _picker.search(_text.text, origin: Origin.keyboard);
+      try {
+        _picker.search(_text.text, origin: Origin.keyboard);
+      } catch (_) {
+        // A failed matcher leaves the previous results active. Keep the
+        // editor aligned with the query that Enter would commit against.
+        _syncText();
+        rethrow;
+      }
     }
   }
 
@@ -205,9 +217,14 @@ class _KataPickerState extends State<KataPicker> with _Inspected<KataPicker> {
       _syncText();
     }
 
+    if (event.action == PickerAction.replace) {
+      final ids = event.after.items.map((item) => item.id).toSet();
+      _rows.removeWhere((id, _) => !ids.contains(id));
+    }
+
     // A host can remove a tag through the controller without activating
     // its button. Recover focus only if that button is about to disappear.
-    if (event.action == PickerAction.remove && event.target == _focusedTag) {
+    if (_focusedTag != null && !event.after.selected.contains(_focusedTag)) {
       _focusedTag = null;
       _focusAfterRemoval();
     }
@@ -351,17 +368,23 @@ class _KataPickerState extends State<KataPicker> with _Inspected<KataPicker> {
       onKeyEvent: _onKey,
       child: Semantics(
         label: widget.label,
+        // Flutter web disables bare EditableText inputs without this flag.
+        enabled: true,
         child: widget.inputBuilder(context, _text, _input, _submit),
       ),
     );
   }
 
   Widget _buildOption(Choice item) {
+    final snapshot = _picker.items;
     final selected = _picker.state.selected.contains(item.id);
     final active = _picker.state.active == item.id;
 
     void commit(Origin origin) {
-      _picker.commit(target: item.id, origin: origin);
+      // A stale semantics callback can outlive a row that reused this ID.
+      if (mounted && identical(snapshot, _picker.items)) {
+        _picker.commit(target: item.id, origin: origin);
+      }
     }
 
     return Semantics(
@@ -393,6 +416,7 @@ class _KataPickerState extends State<KataPicker> with _Inspected<KataPicker> {
   }
 
   List<Widget> _buildTags() {
+    final snapshot = _picker.items;
     final tags = widget.tags;
     if (tags == null || _picker.mode != PickerMode.multiple) {
       return const [];
@@ -411,6 +435,9 @@ class _KataPickerState extends State<KataPicker> with _Inspected<KataPicker> {
             }
           },
           onRemove: (origin) {
+            if (!mounted || !identical(snapshot, _picker.items)) {
+              return;
+            }
             if (_focusedTag != item.id) {
               _focusAfterRemoval();
             }
@@ -454,7 +481,7 @@ class _KataPickerState extends State<KataPicker> with _Inspected<KataPicker> {
       input: open ? _buildInput() : null,
       options: open ? _buildOptions() : null,
       tags: _buildTags(),
-      hasResults: _picker.state.visible.isNotEmpty,
+      state: _picker.state,
     );
 
     // Keep the editor at the trigger's position even though Flutter attaches

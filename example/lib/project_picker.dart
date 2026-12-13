@@ -29,6 +29,14 @@ class _ProjectPickerState extends State<ProjectPicker> {
   }
 
   @override
+  void didUpdateWidget(ProjectPicker oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    if (widget.items != oldWidget.items) {
+      picker.replaceItems(widget.items);
+    }
+  }
+
+  @override
   void dispose() {
     picker.dispose();
     super.dispose();

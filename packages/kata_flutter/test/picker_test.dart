@@ -1,3 +1,4 @@
+import 'dart:async';
 import 'dart:ui' show SemanticsAction;
 
 import 'package:flutter/services.dart';
@@ -87,6 +88,17 @@ Future<void> openPicker(
 }
 
 void main() {
+  testWidgets('bare editable inputs expose an enabled text field', (
+    tester,
+  ) async {
+    await openPicker(tester, projects());
+
+    expect(
+      tester.getSemantics(find.byType(EditableText)),
+      isSemantics(isTextField: true, hasEnabledState: true, isEnabled: true),
+    );
+  });
+
   testWidgets('a host can enter the picker and recover its trigger on Escape', (
     tester,
   ) async {
@@ -157,6 +169,142 @@ void main() {
     await tester.pumpAndSettle();
     expect(find.text('Atlas'), findsOneWidget);
     expect(tester.widget<EditableText>(editor).controller.text, isEmpty);
+  });
+
+  testWidgets('a stale option cannot invoke a command with a recycled ID', (
+    tester,
+  ) async {
+    final picker = projects(mode: PickerMode.command);
+    await openPicker(tester, picker);
+    final old = tester.getSemantics(find.bySemanticsLabel('Orbit'));
+    picker.replaceItems(const [Choice('orbit', 'New command')]);
+    old.owner!.performAction(old.id, SemanticsAction.tap);
+    await tester.pumpAndSettle();
+    expect(picker.state.isOpen, isTrue);
+    expect(find.text('New command'), findsOneWidget);
+  });
+
+  testWidgets(
+    'late results cannot replace the focused editor’s current match',
+    (tester) async {
+      final picker = projects();
+      await openPicker(tester, picker);
+      final editor = find.byType(EditableText);
+      final originalFocus = tester.widget<EditableText>(editor).focusNode;
+
+      await tester.enterText(editor, 'or');
+      final earlier = Completer<List<Choice>>();
+      final stale = picker.refreshItems(earlier.future);
+      await tester.enterText(editor, 'me');
+      final current = picker.refreshItems(
+        Future.value(const [Choice('mercury', 'Mercury')]),
+      );
+      await tester.pumpAndSettle();
+      expect(await current, Outcome.changed);
+
+      earlier.complete(const [Choice('orbit', 'Orbit')]);
+      await tester.pumpAndSettle();
+      expect(await stale, Outcome.stale);
+      expect(originalFocus.hasPrimaryFocus, isTrue);
+      expect(tester.widget<EditableText>(editor).controller.text, 'me');
+      expect(find.text('Mercury').hitTestable(), findsOneWidget);
+
+      await tester.sendKeyEvent(LogicalKeyboardKey.enter);
+      await tester.pumpAndSettle();
+      expect(picker.state.selected, {'mercury'});
+    },
+  );
+
+  testWidgets('refresh keeps the composing range and draft text intact', (
+    tester,
+  ) async {
+    final picker = projects();
+    await openPicker(tester, picker);
+    const draft = TextEditingValue(
+      text: 'orb',
+      composing: TextRange(start: 0, end: 3),
+      selection: TextSelection.collapsed(offset: 3),
+    );
+    tester.testTextInput.updateEditingValue(draft);
+    await tester.pump();
+    picker.replaceItems(const [
+      Choice('orbit', 'Orbit'),
+      Choice('nova', 'Nova'),
+    ]);
+    await tester.pumpAndSettle();
+    final field = tester.widget<EditableText>(editor);
+    expect(field.controller.value, draft);
+    expect(field.focusNode.hasPrimaryFocus, isTrue);
+    expect(picker.state.query.text, isEmpty);
+    await tester.enterText(editor, 'orb');
+    await tester.pumpAndSettle();
+    expect(picker.state.visible.single.id, 'orbit');
+  });
+
+  testWidgets('only committed aliases match and keep the spoken label', (
+    tester,
+  ) async {
+    final queries = <String>{};
+    final picker = PickerController(
+      const [Choice('fr', 'Paris'), Choice('jp', '東京')],
+      matcher: (query, city) {
+        queries.add(query.text);
+        return query.matches(city) ||
+            (city.id == 'jp' && query.matchesText('Tokyo'));
+      },
+    );
+    addTearDown(picker.dispose);
+    await openPicker(tester, picker);
+
+    tester.testTextInput.updateEditingValue(
+      const TextEditingValue(
+        text: 'tok',
+        composing: TextRange(start: 0, end: 3),
+        selection: TextSelection.collapsed(offset: 3),
+      ),
+    );
+    await tester.pump();
+    expect(queries, isEmpty);
+    expect(picker.state.active, 'fr');
+
+    await tester.enterText(editor, 'tokyo');
+    await tester.pump();
+    expect(queries, {'tokyo'});
+    expect(picker.state.active, 'jp');
+    expect(find.bySemanticsLabel('東京'), findsOneWidget);
+    await tester.sendKeyEvent(LogicalKeyboardKey.enter);
+    await tester.pumpAndSettle();
+    expect(picker.state.selected, {'jp'});
+  });
+
+  testWidgets('a failed matcher restores the last committed editor text', (
+    tester,
+  ) async {
+    final picker = PickerController(
+      const [Choice('fr', 'Paris'), Choice('jp', 'Tokyo')],
+      matcher: (query, city) {
+        if (query.text == 'fail') {
+          throw FormatException('Invalid alias');
+        }
+        return query.matches(city);
+      },
+    );
+    addTearDown(picker.dispose);
+    await openPicker(tester, picker);
+    await tester.enterText(editor, 'tok');
+    await tester.pump();
+
+    await tester.enterText(editor, 'fail');
+    expect(tester.takeException(), isA<FormatException>());
+    await tester.pump();
+    final field = tester.widget<EditableText>(editor);
+    expect(field.controller.text, 'tok');
+    expect(field.focusNode.hasFocus, isTrue);
+    expect(picker.state.active, 'jp');
+
+    await tester.enterText(editor, 'par');
+    await tester.pump();
+    expect(picker.state.active, 'fr');
   });
 
   testWidgets('IME edits reach the query only after composition ends', (

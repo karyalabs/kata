@@ -175,3 +175,126 @@ control, it should request focus on the next logical field before unmounting.
 When reusing a trigger node after unmounting an open picker, attach it with
 `Focus.withExternalFocusNode`. A plain `Focus` can copy the previous
 ancestor's traversal exclusion into the node during attachment.
+
+## Updating choices while the picker is open
+
+Call `picker.replaceItems(choices)` with the complete current collection.
+The controller retains the query and eligible selected IDs, including tags
+hidden by the filter. It keeps the active ID when possible. Otherwise it
+tries the next surviving visible choice in the old order, then the previous
+one, then the first enabled match. It never executes a command on refresh.
+
+Each valid call emits one `PickerAction.replace` transition. Identical rows
+keep the previous revision. Invalid IDs throw before any change. Hosts can
+compare `event.before.items` and `event.after.items` by identity to detect
+stale actions. A custom binding should discard callbacks captured for an
+older collection and avoid overwriting an in-progress IME composition.
+
+## Overlapping requests
+
+Use `refreshItems` when two complete snapshots might arrive out of order.
+Pass the future as soon as the request starts. Awaiting the data before
+calling the controller loses the order in which requests started.
+
+```dart
+Future<Outcome> refreshProjects(
+  PickerController picker,
+  Future<List<Choice>> Function() loadProjects,
+) {
+  return picker.refreshItems(loadProjects());
+}
+```
+
+Only the latest request may replace choices. A direct replacement, a changed
+query or a new open or closed session also invalidates earlier work. A late
+response returns `Outcome.stale` without publishing an interaction, even
+after disposal. Movement and tag edits remain live during loading. Eligible
+selections and the current cursor are reconciled when the snapshot arrives.
+
+The host owns fetching, cancellation, loading indicators and error handling.
+Errors from the supplied future still reach the caller. An older response
+cannot take over when a newer request fails. Supply the full collection,
+including selected items outside the filter. A single page of search results
+could remove tags that are absent from that page.
+
+## Result feedback while typing
+
+`PickerParts.state` is the immutable snapshot used to draw the current
+Flutter picker. Use `state.activeChoice` for the highlighted row and
+`state.activeIndex` for its zero-based position among all visible choices.
+Both are null when there is no enabled match. `parts.hasResults` distinguishes
+an empty list from a list containing only unavailable rows.
+
+The [lab presentation](../example/lib/picker_view.dart) keeps a single
+Flutter live region mounted around the results. It reports the active label,
+position, count and selected state. Disabled choices count towards position
+because they remain visible. The status changes to an unavailable or empty
+message when appropriate. Option nodes retain their own semantic actions,
+and keyboard focus stays on the editor.
+
+Localize this feedback in the host. Avoid repeating private query text in a
+status or announcing the same empty message twice. The widget tests verify
+the semantics tree. Actual speech and timing depend on the platform and
+screen reader and need separate verification.
+
+The Flutter binding sets the enabled semantics flag for the open editor.
+Flutter web 3.50.3 otherwise maps a bare `EditableText` to a disabled browser
+input when accessibility is active. Check typing with browser semantics
+enabled as well as in widget tests.
+
+## Saved form values
+
+Use stable IDs to restore a saved selection and apply later resets. For
+example, a project tag field can load and clear a value without opening.
+
+```dart
+final tags = PickerController(
+  const [Choice('a', 'Atlas'), Choice('o', 'Orbit')],
+  mode: PickerMode.multiple,
+  initialSelection: const ['o'],
+);
+tags.setSelection(['o', 'a']);
+tags.setSelection([]);
+tags.dispose();
+```
+
+The constructor copies the IDs at revision zero. Invalid defaults throw
+`ArgumentError`. If stored values may be stale, start empty and check the
+outcome of `setSelection` after loading the collection. Unknown or disabled
+IDs reject the entire write. Single pickers accept at most one distinct ID.
+Command pickers deny every write, including a reset.
+
+Each write emits one `PickerAction.setSelection` transition from `Origin.app`.
+Include this case in exhaustive switches. A duplicate ID keeps its first
+position. Reordering tags advances the revision, while replaying the same
+order returns `Outcome.unchanged`. The open editor retains its query and
+cursor. A pending collection refresh reconciles the latest value when it
+arrives. On the next open, the first selected row in display order is active.
+
+## Search aliases and localized labels
+
+A picker can accept a transliteration while keeping the original label
+on screen and in the accessibility tree. Key aliases by stable ID so that
+choices with identical labels can have different search terms.
+
+```dart
+const aliases = {'jp': 'Tokyo', 'de': 'Munich'};
+final cities = PickerController(
+  const [Choice('jp', '東京'), Choice('de', 'München')],
+  matcher: (query, city) {
+    final alias = aliases[city.id];
+    return query.matches(city) ||
+        (alias != null && query.matchesText(alias));
+  },
+);
+```
+
+Both helpers use the default trimmed, case-insensitive substring rule.
+Use `query.text` for a different policy. Empty and whitespace-only queries
+show every row without calling the matcher. Flutter waits for IME composition
+to finish before sending a query.
+
+Keep matching synchronous, deterministic and free of side effects. A search
+or changed collection evaluates the policy in source order, including
+disabled choices. Matching affects visibility only. If the matcher throws,
+the error reaches the caller and the previous snapshot stays intact.

@@ -12,7 +12,16 @@ enum PickerMode {
   command,
 }
 
-enum PickerAction { open, search, move, commit, remove, dismiss }
+enum PickerAction {
+  open,
+  search,
+  move,
+  commit,
+  remove,
+  dismiss,
+  replace,
+  setSelection,
+}
 
 /// Committed search text. The editor owns intermediate IME text.
 final class PickerQuery {
@@ -22,52 +31,80 @@ final class PickerQuery {
   final String text;
   final String _needle;
 
-  bool matches(Choice item) => item.label.toLowerCase().contains(_needle);
+  /// The default label match, also available inside a custom [PickerMatcher].
+  bool matches(Choice item) => matchesText(item.label);
+
+  /// Apply the default case-insensitive substring search to an alias.
+  bool matchesText(String candidate) =>
+      candidate.toLowerCase().contains(_needle);
 }
 
-/// An immutable snapshot. Only the selection survives dismissal.
+/// Decide whether a choice matches a nonblank committed query.
+///
+/// Keep this synchronous and side-effect free. Matching controls visibility
+/// only. The controller still owns ordering, eligibility and selection.
+typedef PickerMatcher = bool Function(PickerQuery query, Choice item);
+
+/// An immutable snapshot. Choices and selection survive dismissal.
 final class PickerState {
-  PickerState._closed({required this.revision, required this.selected})
-    : isOpen = false,
-      query = PickerQuery(''),
-      visible = const [],
-      active = null;
+  PickerState._closed({
+    required this.items,
+    required this.revision,
+    required this.selected,
+  }) : isOpen = false,
+       query = PickerQuery(''),
+       visible = const [],
+       activeIndex = null;
 
   const PickerState._open({
+    required this.items,
     required this.revision,
     required this.selected,
     required this.query,
     required this.visible,
-    required this.active,
+    required this.activeIndex,
   }) : isOpen = true;
 
   final int revision;
   final bool isOpen;
   final PickerQuery query;
 
+  /// All choices at this revision, including those hidden by the query.
+  final List<Choice> items;
+
   /// Matching choices in display order, including disabled rows.
   final List<Choice> visible;
 
   /// The highlighted ID, or null if no visible choice is enabled.
-  final String? active;
+  String? get active => activeChoice?.id;
+
+  /// The active row in this snapshot, independent of committed selection.
+  Choice? get activeChoice =>
+      activeIndex == null ? null : visible[activeIndex!];
+
+  /// Position within [visible], including disabled rows. Use [active] for
+  /// persistent identity because a new query can change the position.
+  final int? activeIndex;
 
   /// Committed IDs, including any hidden by the current query.
   final Set<String> selected;
 
   PickerState _close({Set<String>? selection}) {
     return PickerState._closed(
+      items: items,
       revision: revision + 1,
       selected: selection ?? selected,
     );
   }
 
-  PickerState _updateOpen({String? cursor, Set<String>? selection}) {
+  PickerState _updateOpen({int? cursor, Set<String>? selection}) {
     return PickerState._open(
+      items: items,
       revision: revision + 1,
       selected: selection ?? selected,
       query: query,
       visible: visible,
-      active: cursor ?? active,
+      activeIndex: cursor ?? activeIndex,
     );
   }
 }
@@ -97,18 +134,45 @@ final class PickerTransition {
   final String? command;
 }
 
-/// A local picker over a fixed collection. Dispose with its owner.
+/// A local picker over an ordered collection. Dispose with its owner.
 final class PickerController {
-  PickerController(Iterable<Choice> choices, {this.mode = PickerMode.single})
-    : _byId = _indexChoices(choices);
+  /// Start closed at revision zero, optionally with a saved value.
+  /// Invalid initial IDs or a selection incompatible with [mode] throw
+  /// [ArgumentError]. For untrusted values, use [setSelection] after creation.
+  PickerController(
+    Iterable<Choice> choices, {
+    this.mode = PickerMode.single,
+    this.matcher,
+    Iterable<String> initialSelection = const [],
+  }) : _byId = _indexChoices(choices) {
+    final selected = Set<String>.unmodifiable(initialSelection);
+    final rejection = _validateSelection(selected);
+    if (rejection != null) {
+      throw ArgumentError('Invalid initialSelection: ${rejection.name}');
+    }
+
+    _state = PickerState._closed(
+      revision: 0,
+      items: List.unmodifiable(_byId.values),
+      selected: selected,
+    );
+  }
 
   final PickerMode mode;
-  final Map<String, Choice> _byId;
-  late final List<Choice> items = List.unmodifiable(_byId.values);
+
+  /// Overrides [PickerQuery.matches] during search and collection refresh.
+  /// A blank query always shows every row. If matching throws, the error
+  /// propagates and no partial results or transitions are published.
+  final PickerMatcher? matcher;
+
+  Map<String, Choice> _byId;
+  List<Choice> get items => state.items;
 
   final _events = StreamController<PickerTransition>.broadcast(sync: true);
   bool _notifying = false;
-  PickerState _state = PickerState._closed(revision: 0, selected: const {});
+  bool _matching = false;
+  Object? _pendingRefresh;
+  late PickerState _state;
 
   PickerState get state => _state;
 
@@ -119,19 +183,116 @@ final class PickerController {
   /// Synchronous observers can read the new state but cannot change it.
   Stream<PickerTransition> get events => _events.stream;
 
+  /// Apply a complete snapshot when it arrives, using the latest cursor and
+  /// selection. The host owns fetching, cancellation and error handling.
+  ///
+  /// Returns [Outcome.stale] without emitting a transition if a newer request,
+  /// direct replacement, query change, open, dismissal or disposal intervenes.
+  /// Loading errors propagate to the caller even for superseded requests.
+  Future<Outcome> refreshItems(Future<Iterable<Choice>> snapshot) async {
+    if (_matching) {
+      snapshot.ignore();
+      throw StateError('Cannot start a refresh from a picker matcher');
+    }
+    final request = Object();
+    _pendingRefresh = request;
+    bool isCurrent() => !_events.isClosed && _pendingRefresh == request;
+
+    try {
+      final choices = await snapshot;
+      if (!isCurrent()) {
+        return Outcome.stale;
+      }
+      final indexed = _indexChoices(choices);
+      // Iterating a lazy collection can itself run host code.
+      if (!isCurrent()) {
+        return Outcome.stale;
+      }
+      return _replaceItems(indexed);
+    } finally {
+      if (_pendingRefresh == request) {
+        _pendingRefresh = null;
+      }
+    }
+  }
+
+  /// Replace the complete collection without closing or rewriting the query.
+  ///
+  /// Keep selected IDs that are still enabled, even outside the filter. When
+  /// the cursor disappears, prefer its next surviving visible neighbor, then
+  /// the previous one, then the first available result. Never invoke a command.
+  Outcome replaceItems(Iterable<Choice> choices) {
+    _checkWrite(Origin.app);
+    return _replaceItems(_indexChoices(choices));
+  }
+
+  Outcome _replaceItems(Map<String, Choice> indexed) {
+    final rows = List<Choice>.unmodifiable(indexed.values);
+    if (_sameRows(items, rows)) {
+      return _publish(PickerAction.replace, Origin.app);
+    }
+
+    final selected = Set<String>.unmodifiable(
+      state.selected.where((id) => indexed[id]?.enabled == true),
+    );
+    final next = state.isOpen
+        ? _refreshOpen(rows, selected)
+        : PickerState._closed(
+            revision: state.revision + 1,
+            items: rows,
+            selected: selected,
+          );
+    return _publish(
+      PickerAction.replace,
+      Origin.app,
+      next: next,
+      replacement: indexed,
+    );
+  }
+
+  PickerState _refreshOpen(List<Choice> rows, Set<String> selected) {
+    final query = state.query;
+    final matches = _filter(rows, query);
+    final order = _enabledOrder(matches);
+    final active = order.restore(
+      state.active,
+      previous: _enabledOrder(state.visible),
+    );
+    return PickerState._open(
+      items: rows,
+      revision: state.revision + 1,
+      selected: selected,
+      query: query,
+      visible: matches,
+      activeIndex: active == null
+          ? null
+          : matches.indexWhere((row) => row.id == active),
+    );
+  }
+
+  KataFocusOrder<String> _enabledOrder(List<Choice> rows) {
+    return KataFocusOrder([
+      for (final row in rows)
+        if (row.enabled) row.id,
+    ]);
+  }
+
   /// Reopen at the first selected choice in display order.
   Outcome open({Origin origin = Origin.app}) {
     if (state.isOpen) {
       return _publish(PickerAction.open, origin);
     }
 
-    final selected = items.where((item) => state.selected.contains(item.id));
+    final selected = state.selected.isEmpty
+        ? -1
+        : items.indexWhere((item) => state.selected.contains(item.id));
     final next = PickerState._open(
+      items: items,
       revision: state.revision + 1,
       selected: state.selected,
       query: PickerQuery(''),
       visible: items,
-      active: selected.firstOrNull?.id ?? _firstEnabled(items),
+      activeIndex: selected < 0 ? _firstEnabled(items) : selected,
     );
     return _publish(PickerAction.open, origin, next: next);
   }
@@ -148,36 +309,75 @@ final class PickerController {
       return _publish(PickerAction.search, origin);
     }
 
+    _checkWrite(origin);
     final query = PickerQuery(text);
-    final matches = List<Choice>.unmodifiable(items.where(query.matches));
-    final keepCursor = matches.any((item) => item.id == state.active);
+    final matches = _filter(items, query);
+    final active = state.active;
+    final index = active == null
+        ? -1
+        : matches.indexWhere((item) => item.id == active);
     final next = PickerState._open(
+      items: items,
       revision: state.revision + 1,
       selected: state.selected,
       query: query,
       visible: matches,
-      active: keepCursor ? state.active : _firstEnabled(matches),
+      activeIndex: index < 0 ? _firstEnabled(matches) : index,
     );
     return _publish(PickerAction.search, origin, next: next);
   }
 
-  String? _firstEnabled(List<Choice> choices) {
-    return choices.where((item) => item.enabled).firstOrNull?.id;
+  List<Choice> _filter(List<Choice> rows, PickerQuery query) {
+    if (query._needle.isEmpty) {
+      return rows;
+    }
+    final match = matcher;
+    if (match == null) {
+      return List.unmodifiable(rows.where(query.matches));
+    }
+
+    _matching = true;
+    try {
+      return List.unmodifiable(rows.where((row) => match(query, row)));
+    } finally {
+      _matching = false;
+    }
+  }
+
+  int? _firstEnabled(List<Choice> choices) {
+    final index = choices.indexWhere((item) => item.enabled);
+    return index < 0 ? null : index;
   }
 
   /// Move by enabled rows, stopping at either end of the filtered list.
   Outcome move(int delta, {Origin origin = Origin.app}) {
-    if (state.active == null) {
+    final current = state.activeIndex;
+    if (current == null) {
       return _publish(PickerAction.move, origin);
     }
 
-    final enabled = state.visible.where((item) => item.enabled).toList();
-    final current = enabled.indexWhere((item) => item.id == state.active);
-    final destination = (current + delta).clamp(0, enabled.length - 1);
-    final target = enabled[destination].id;
+    // Walk only the rows crossed by this request. A disabled row advances
+    // the scan but never consumes a step or becomes the edge destination.
+    final rows = state.visible;
+    final step = delta.sign;
+    var remaining = delta;
+    var destination = current;
+    var index = current;
+    while (remaining != 0) {
+      index += step;
+      if (index < 0 || index >= rows.length) {
+        break;
+      }
+      if (rows[index].enabled) {
+        destination = index;
+        remaining -= step;
+      }
+    }
+
+    final target = rows[destination].id;
     final next = destination == current
         ? null
-        : state._updateOpen(cursor: target);
+        : state._updateOpen(cursor: destination);
 
     return _publish(PickerAction.move, origin, target: target, next: next);
   }
@@ -191,7 +391,14 @@ final class PickerController {
     }
 
     final item = _byId[id];
-    if (item == null || !state.visible.contains(item)) {
+    if (item == null) {
+      return _publish(action, origin, target: id, rejection: Outcome.unknown);
+    }
+
+    final index = id == state.active
+        ? state.activeIndex!
+        : state.visible.indexOf(item);
+    if (index < 0) {
       return _publish(action, origin, target: id, rejection: Outcome.unknown);
     }
     if (!item.enabled) {
@@ -201,7 +408,7 @@ final class PickerController {
     final next = switch (mode) {
       PickerMode.single => state._close(selection: Set.unmodifiable([id])),
       PickerMode.multiple => state._updateOpen(
-        cursor: id,
+        cursor: index,
         selection: _toggle(id),
       ),
       PickerMode.command => state._close(),
@@ -225,6 +432,64 @@ final class PickerController {
     return Set.unmodifiable(selected);
   }
 
+  /// Apply a complete form value without committing a row or moving the cursor.
+  ///
+  /// The first occurrence of each ID defines tag order. Pass an empty iterable
+  /// to clear a single or multiple picker. Command pickers reject all writes.
+  /// Invalid values leave the entire selection intact.
+  Outcome setSelection(Iterable<String> ids) {
+    const action = PickerAction.setSelection;
+    if (mode == PickerMode.command) {
+      return _publish(action, Origin.app, rejection: Outcome.denied);
+    }
+
+    final selected = Set<String>.unmodifiable(ids);
+    final rejection = _validateSelection(selected);
+    if (rejection != null) {
+      return _publish(action, Origin.app, rejection: rejection);
+    }
+    if (_sameSelectionOrder(selected)) {
+      return _publish(action, Origin.app);
+    }
+
+    final next = state.isOpen
+        ? state._updateOpen(selection: selected)
+        : state._close(selection: selected);
+    return _publish(action, Origin.app, next: next);
+  }
+
+  Outcome? _validateSelection(Set<String> ids) {
+    if (ids.isNotEmpty && mode == PickerMode.command) {
+      return Outcome.denied;
+    }
+    if (ids.length > 1 && mode == PickerMode.single) {
+      return Outcome.denied;
+    }
+    for (final id in ids) {
+      final row = _byId[id];
+      if (row == null) {
+        return Outcome.unknown;
+      }
+      if (!row.enabled) {
+        return Outcome.disabled;
+      }
+    }
+    return null;
+  }
+
+  bool _sameSelectionOrder(Set<String> ids) {
+    if (ids.length != state.selected.length) {
+      return false;
+    }
+    final current = state.selected.iterator;
+    for (final id in ids) {
+      if (!current.moveNext() || current.current != id) {
+        return false;
+      }
+    }
+    return true;
+  }
+
   /// A tag can be removed even when its row is hidden or the picker is closed.
   Outcome remove(String id, {Origin origin = Origin.app}) {
     const action = PickerAction.remove;
@@ -246,15 +511,7 @@ final class PickerController {
     return _publish(action, origin, target: id, next: next);
   }
 
-  /// Publish exactly once per intent. Only a new snapshot advances the revision.
-  Outcome _publish(
-    PickerAction action,
-    Origin origin, {
-    String? target,
-    PickerState? next,
-    String? command,
-    Outcome? rejection,
-  }) {
+  void _checkWrite(Origin origin) {
     if (_events.isClosed) {
       throw StateError('PickerController disposed');
     }
@@ -264,14 +521,39 @@ final class PickerController {
     if (origin == Origin.agent) {
       throw ArgumentError('No agent port is available for pickers');
     }
+    if (_matching) {
+      throw StateError('Cannot write from a picker matcher');
+    }
+  }
 
+  /// Publish exactly once per intent. Only a new snapshot advances the revision.
+  Outcome _publish(
+    PickerAction action,
+    Origin origin, {
+    String? target,
+    PickerState? next,
+    String? command,
+    Outcome? rejection,
+    Map<String, Choice>? replacement,
+  }) {
+    _checkWrite(origin);
     assert(next == null || rejection == null);
     final before = state;
     final outcome = next == null
         ? rejection ?? Outcome.unchanged
         : Outcome.changed;
 
+    if (replacement != null) {
+      _byId = replacement;
+    }
     _state = next ?? before;
+    // Closed selection edits create a fresh empty query but do not supersede
+    // an in-flight collection request.
+    if (action == PickerAction.replace ||
+        before.isOpen != _state.isOpen ||
+        before.query.text != _state.query.text) {
+      _pendingRefresh = null;
+    }
     final event = PickerTransition._(
       before: before,
       after: state,
@@ -292,8 +574,8 @@ final class PickerController {
   }
 
   void dispose() {
-    if (_notifying) {
-      throw StateError('Cannot dispose from an observer');
+    if (_notifying || _matching) {
+      throw StateError('Cannot dispose from a picker callback');
     }
     unawaited(_events.close());
   }

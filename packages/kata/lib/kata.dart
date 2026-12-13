@@ -25,6 +25,21 @@ Map<String, Choice> _indexChoices(Iterable<Choice> items) {
   return byId;
 }
 
+bool _sameRows(List<Choice> before, List<Choice> after) {
+  if (before.length != after.length) {
+    return false;
+  }
+  for (final (index, row) in before.indexed) {
+    final other = after[index];
+    if (row.id != other.id ||
+        row.label != other.label ||
+        row.enabled != other.enabled) {
+      return false;
+    }
+  }
+  return true;
+}
+
 /// The origin is diagnostic metadata, never an authorization credential.
 enum Origin { app, pointer, keyboard, accessibility, agent }
 
@@ -149,21 +164,6 @@ final class SelectionController {
     _order = order;
     _generation++;
     return Outcome.changed;
-  }
-
-  bool _sameRows(List<Choice> before, List<Choice> after) {
-    if (before.length != after.length) {
-      return false;
-    }
-    for (final (index, row) in before.indexed) {
-      final other = after[index];
-      if (row.id != other.id ||
-          row.label != other.label ||
-          row.enabled != other.enabled) {
-        return false;
-      }
-    }
-    return true;
   }
 
   /// Move by enabled positions, stopping at either end.
