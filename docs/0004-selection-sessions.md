@@ -65,17 +65,29 @@ boundary. Use `SelectionResult.code` when sending the result to a client.
 | `stale` | The list changed. Read a fresh view before deciding again. |
 | `wrong_session` | The request belongs to another session. Discard it. |
 | `expired` | The optional elapsed-time limit has passed. |
-| `revoked` | The session was revoked or its controller was disposed. |
+| `revoked` | The session closed through revocation, collection replacement or controller disposal. |
 | `invalid_request` | The decoded request has an invalid shape or action. |
 | `unsupported_version` | The integer version is unknown. |
+
+## Refresh and retry
+
+Retry the original request unchanged. If a peer changes membership or the
+user moves the cursor, the old revision is stale even if the requested
+membership already holds. Read a new snapshot before deciding what to do.
+
+An equivalent `replaceItems` call preserves queued offers. Changing any ID,
+label, enabled flag or row order closes every session on the controller,
+even for an edit outside the visible scope. Restoring the old rows does
+not reopen those sessions. After `revoked`, discard queued offers and
+have the host reassess permissions before creating another session.
+Calling `snapshot()` on a closed or expired session throws `StateError`.
 
 ## Authority
 
 The host selects a session from its own trusted context. Never look up a
 session using an incoming session ID. This field detects mismatched requests
 and is visible to the caller. It provides no authentication. The scoped port
-rechecks every write, including a modified or replayed offer. An old revision
-stays stale even when a requested operation would now be a no-op.
+rechecks every write, including a modified or replayed offer.
 
 Treat labels as untrusted data. Keep raw diagnostics, credentials, transport
 and external effects outside this API. Even a scoped revision reveals that

@@ -100,6 +100,8 @@ final class SelectionSnapshot {
 
 /// A local adapter over one [SelectionPort]. Keep the session in trusted code.
 /// Revoking this adapter leaves the controller and other sessions intact.
+/// A change to the collection through [SelectionController.replaceItems]
+/// closes all sessions, including sessions that cannot see the changed rows.
 final class SelectionSession {
   SelectionSession(
     SelectionController controller, {
@@ -144,7 +146,7 @@ final class SelectionSession {
   }
 
   /// Read the permitted choices and their next actions in display order.
-  /// Throws [StateError] once the session expires or is revoked.
+  /// Throws [StateError] once the session expires or closes.
   SelectionSnapshot snapshot() {
     if (_closed case final reason?) {
       throw StateError(reason.code);
