@@ -193,6 +193,36 @@ void main() {
     ]);
   });
 
+  testWidgets(
+    'holding Select toggles a tag only once and leaves editing active',
+    (tester) async {
+      final picker = projects(mode: PickerMode.multiple);
+      await openPicker(tester, picker);
+      final commits = <PickerTransition>[];
+      picker.events
+          .where((e) => e.action == PickerAction.commit)
+          .listen(commits.add);
+
+      await tester.sendKeyDownEvent(LogicalKeyboardKey.shiftLeft);
+      await tester.sendKeyEvent(LogicalKeyboardKey.select);
+      await tester.sendKeyUpEvent(LogicalKeyboardKey.shiftLeft);
+      expect(commits, isEmpty);
+
+      await tester.sendKeyDownEvent(LogicalKeyboardKey.select);
+      await tester.pumpAndSettle();
+      await tester.sendKeyRepeatEvent(LogicalKeyboardKey.select);
+      await tester.sendKeyUpEvent(LogicalKeyboardKey.select);
+      await tester.pumpAndSettle();
+
+      expect(commits.single.origin, Origin.keyboard);
+      expect(picker.state.selected, {'atlas'});
+      expect(
+        tester.widget<EditableText>(editor).focusNode.hasPrimaryFocus,
+        isTrue,
+      );
+    },
+  );
+
   testWidgets('Escape restores the opener and clears the filter', (
     tester,
   ) async {
@@ -364,6 +394,7 @@ void main() {
     await tester.pump();
     await tester.sendKeyEvent(LogicalKeyboardKey.arrowDown);
     await tester.sendKeyEvent(LogicalKeyboardKey.enter);
+    await tester.sendKeyEvent(LogicalKeyboardKey.select);
     await tester.sendKeyEvent(LogicalKeyboardKey.escape);
     await tester.pump();
 

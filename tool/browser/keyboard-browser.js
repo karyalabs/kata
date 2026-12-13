@@ -43,3 +43,18 @@ export async function launchKeyboardBrowser() {
       throw new Error(`Unsupported KATA_BROWSER: ${engine}`);
   }
 }
+
+// Playwright's desktop keyboard map has no remote Select key. Dispatch it
+// to the actual focused control and let the binding handle the event.
+export async function pressPickerKey(page, key) {
+  if (key !== 'Select') {
+    await page.keyboard.press(key);
+    return;
+  }
+  const focused = page.locator(':focus');
+  const event = { key, bubbles: true, cancelable: true };
+  await focused.dispatchEvent('keydown', event);
+  // A held key can repeat on the editor or trigger that just gained focus.
+  await focused.dispatchEvent('keydown', { ...event, repeat: true });
+  await focused.dispatchEvent('keyup', event);
+}

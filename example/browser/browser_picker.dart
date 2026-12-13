@@ -128,11 +128,17 @@ final class BrowserPicker {
   }
 
   void _onKey(KeyboardEvent event) {
-    if (!controller.state.isOpen ||
-        event.isComposing ||
-        event.ctrlKey ||
-        event.altKey ||
-        event.metaKey) {
+    if (event.isComposing || event.ctrlKey || event.altKey || event.metaKey) {
+      return;
+    }
+
+    if (!controller.state.isOpen) {
+      if (event.target == trigger && event.key == 'Select' && !event.shiftKey) {
+        event.preventDefault();
+        if (!event.repeat) {
+          controller.open(origin: Origin.keyboard);
+        }
+      }
       return;
     }
 
@@ -168,6 +174,7 @@ final class BrowserPicker {
           origin: Origin.keyboard,
         );
       case 'Enter':
+      case 'Select':
         event.preventDefault();
         if (!event.repeat && controller.state.active != null) {
           controller.commit(origin: Origin.keyboard);

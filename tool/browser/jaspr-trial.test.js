@@ -2,7 +2,7 @@ import assert from 'node:assert/strict';
 import { readFile } from 'node:fs/promises';
 import { fileURLToPath } from 'node:url';
 import { after, before, test } from 'node:test';
-import { launchKeyboardBrowser } from './keyboard-browser.js';
+import { launchKeyboardBrowser, pressPickerKey } from './keyboard-browser.js';
 import { checkComposition } from './composition.js';
 
 const build = new URL('../../experiments/jaspr/build/', import.meta.url);
@@ -85,7 +85,7 @@ for (const field of fields) {
       await trigger.focus();
       for (const { key, input, open, focus, selection } of steps) {
         if (key) {
-          await page.keyboard.press(key);
+          await pressPickerKey(page, key);
         } else {
           await editor.fill(input);
         }
