@@ -109,6 +109,7 @@ class _KataPickerState extends State<KataPicker> {
     super.didUpdateWidget(oldWidget);
     if (oldWidget.controller != _picker) {
       _subscription.cancel();
+      _focusedTag = null;
       _rows.clear();
       _attach();
     }
@@ -168,9 +169,14 @@ class _KataPickerState extends State<KataPicker> {
       _syncText();
     }
 
+    if (event.action == PickerAction.replace) {
+      final ids = event.after.items.map((item) => item.id).toSet();
+      _rows.removeWhere((id, _) => !ids.contains(id));
+    }
+
     // A host can remove a tag through the controller without activating
     // its button. Recover focus only if that button is about to disappear.
-    if (event.action == PickerAction.remove && event.target == _focusedTag) {
+    if (_focusedTag != null && !event.after.selected.contains(_focusedTag)) {
       _focusedTag = null;
       _focusAfterRemoval();
     }
@@ -310,11 +316,15 @@ class _KataPickerState extends State<KataPicker> {
   }
 
   Widget _buildOption(Choice item) {
+    final snapshot = _picker.items;
     final selected = _picker.state.selected.contains(item.id);
     final active = _picker.state.active == item.id;
 
     void commit(Origin origin) {
-      _picker.commit(target: item.id, origin: origin);
+      // A stale semantics callback can outlive a row that reused this ID.
+      if (mounted && identical(snapshot, _picker.items)) {
+        _picker.commit(target: item.id, origin: origin);
+      }
     }
 
     return Semantics(
@@ -344,6 +354,7 @@ class _KataPickerState extends State<KataPicker> {
   }
 
   List<Widget> _buildTags() {
+    final snapshot = _picker.items;
     final tags = widget.tags;
     if (tags == null || _picker.mode != PickerMode.multiple) {
       return const [];
@@ -362,6 +373,9 @@ class _KataPickerState extends State<KataPicker> {
             }
           },
           onRemove: (origin) {
+            if (!mounted || !identical(snapshot, _picker.items)) {
+              return;
+            }
             if (_focusedTag != item.id) {
               _focusAfterRemoval();
             }

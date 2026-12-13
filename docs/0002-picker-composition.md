@@ -162,3 +162,20 @@ control, it should request focus on the next logical field before unmounting.
 When reusing a trigger node after unmounting an open picker, attach it with
 `Focus.withExternalFocusNode`. A plain `Focus` can copy the previous
 ancestor's traversal exclusion into the node during attachment.
+
+## Updating choices while the picker is open
+
+Call `picker.replaceItems(choices)` with the complete current collection.
+The controller retains the query and eligible selected IDs, including tags
+hidden by the filter. It keeps the active ID when possible. Otherwise it
+tries the next surviving visible choice in the old order, then the previous
+one, then the first enabled match. It never executes a command on refresh.
+
+Each valid call emits one `PickerAction.replace` transition. Identical rows
+keep the previous revision. Invalid IDs throw before any change. Hosts can
+compare `event.before.items` and `event.after.items` by identity to detect
+stale actions. A custom binding should discard callbacks captured for an
+older collection and avoid overwriting an in-progress IME composition.
+
+This operation replaces local data. The host still owns fetching, discarding
+out-of-order responses and deciding when a complete snapshot is ready.

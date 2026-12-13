@@ -51,6 +51,24 @@ void main() {
     );
   }
 
+  testWidgets('refreshing away a focused tag restores the filtered editor', (
+    tester,
+  ) async {
+    await filterOutSelectedTag(tester);
+    await focusTag(tester);
+    await tester.pumpWidget(
+      WidgetsApp(
+        color: const Color(0xffffffff),
+        builder: (_, _) => const TagPicker(
+          colors: Palette(false),
+          items: [Choice('orbit', 'Orbit')],
+        ),
+      ),
+    );
+    await tester.pumpAndSettle();
+    expectFilteredEditor(tester);
+  });
+
   testWidgets(
     'external removal of a focused tag restores the filtered editor',
     (tester) async {

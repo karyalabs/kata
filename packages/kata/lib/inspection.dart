@@ -149,17 +149,19 @@ final class InteractionInspector {
   int watchPicker(PickerController controller) {
     final target = _register(controller.items);
     target.snapshot = () => target.picker(controller.mode, controller.state);
-    target.subscription = controller.events.listen(
-      (event) => target.record(
+    target.subscription = controller.events.listen((event) {
+      if (event.action == PickerAction.replace) {
+        target.index(event.after.items);
+      }
+      target.record(
         action: event.action.name,
         origin: event.origin,
         outcome: event.outcome,
         id: event.target,
         before: event.before.revision,
         after: event.after.revision,
-      ),
-      onDone: () => _targets.remove(target.id),
-    );
+      );
+    }, onDone: () => _targets.remove(target.id));
     return target.id;
   }
 
@@ -267,6 +269,7 @@ class _Target {
   }
 
   InspectionSnapshot picker(PickerMode mode, PickerState state) {
+    index(state.items);
     final enabled = _numbers(
       state.visible.where((row) => row.enabled),
     ).toList();

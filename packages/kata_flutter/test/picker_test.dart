@@ -154,6 +154,45 @@ void main() {
     expect(tester.widget<EditableText>(editor).controller.text, isEmpty);
   });
 
+  testWidgets('a stale option cannot invoke a command with a recycled ID', (
+    tester,
+  ) async {
+    final picker = projects(mode: PickerMode.command);
+    await openPicker(tester, picker);
+    final old = tester.getSemantics(find.bySemanticsLabel('Orbit'));
+    picker.replaceItems(const [Choice('orbit', 'New command')]);
+    old.owner!.performAction(old.id, SemanticsAction.tap);
+    await tester.pumpAndSettle();
+    expect(picker.state.isOpen, isTrue);
+    expect(find.text('New command'), findsOneWidget);
+  });
+
+  testWidgets('refresh keeps the composing range and draft text intact', (
+    tester,
+  ) async {
+    final picker = projects();
+    await openPicker(tester, picker);
+    const draft = TextEditingValue(
+      text: 'orb',
+      composing: TextRange(start: 0, end: 3),
+      selection: TextSelection.collapsed(offset: 3),
+    );
+    tester.testTextInput.updateEditingValue(draft);
+    await tester.pump();
+    picker.replaceItems(const [
+      Choice('orbit', 'Orbit'),
+      Choice('nova', 'Nova'),
+    ]);
+    await tester.pumpAndSettle();
+    final field = tester.widget<EditableText>(editor);
+    expect(field.controller.value, draft);
+    expect(field.focusNode.hasPrimaryFocus, isTrue);
+    expect(picker.state.query.text, isEmpty);
+    await tester.enterText(editor, 'orb');
+    await tester.pumpAndSettle();
+    expect(picker.state.visible.single.id, 'orbit');
+  });
+
   testWidgets('IME edits reach the query only after composition ends', (
     tester,
   ) async {

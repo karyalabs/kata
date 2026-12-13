@@ -12,7 +12,7 @@ enum PickerMode {
   command,
 }
 
-enum PickerAction { open, search, move, commit, remove, dismiss }
+enum PickerAction { open, search, move, commit, remove, dismiss, replace }
 
 /// Committed search text. The editor owns intermediate IME text.
 final class PickerQuery {
@@ -25,15 +25,19 @@ final class PickerQuery {
   bool matches(Choice item) => item.label.toLowerCase().contains(_needle);
 }
 
-/// An immutable snapshot. Only the selection survives dismissal.
+/// An immutable snapshot. Choices and selection survive dismissal.
 final class PickerState {
-  PickerState._closed({required this.revision, required this.selected})
-    : isOpen = false,
-      query = PickerQuery(''),
-      visible = const [],
-      activeIndex = null;
+  PickerState._closed({
+    required this.items,
+    required this.revision,
+    required this.selected,
+  }) : isOpen = false,
+       query = PickerQuery(''),
+       visible = const [],
+       activeIndex = null;
 
   const PickerState._open({
+    required this.items,
     required this.revision,
     required this.selected,
     required this.query,
@@ -44,6 +48,9 @@ final class PickerState {
   final int revision;
   final bool isOpen;
   final PickerQuery query;
+
+  /// All choices at this revision, including those hidden by the query.
+  final List<Choice> items;
 
   /// Matching choices in display order, including disabled rows.
   final List<Choice> visible;
@@ -60,6 +67,7 @@ final class PickerState {
 
   PickerState _close({Set<String>? selection}) {
     return PickerState._closed(
+      items: items,
       revision: revision + 1,
       selected: selection ?? selected,
     );
@@ -67,6 +75,7 @@ final class PickerState {
 
   PickerState _updateOpen({int? cursor, Set<String>? selection}) {
     return PickerState._open(
+      items: items,
       revision: revision + 1,
       selected: selection ?? selected,
       query: query,
@@ -101,18 +110,24 @@ final class PickerTransition {
   final String? command;
 }
 
-/// A local picker over a fixed collection. Dispose with its owner.
+/// A local picker over an ordered collection. Dispose with its owner.
 final class PickerController {
   PickerController(Iterable<Choice> choices, {this.mode = PickerMode.single})
-    : _byId = _indexChoices(choices);
+    : _byId = _indexChoices(choices) {
+    _state = PickerState._closed(
+      revision: 0,
+      items: List.unmodifiable(_byId.values),
+      selected: const {},
+    );
+  }
 
   final PickerMode mode;
-  final Map<String, Choice> _byId;
-  late final List<Choice> items = List.unmodifiable(_byId.values);
+  Map<String, Choice> _byId;
+  List<Choice> get items => state.items;
 
   final _events = StreamController<PickerTransition>.broadcast(sync: true);
   bool _notifying = false;
-  PickerState _state = PickerState._closed(revision: 0, selected: const {});
+  late PickerState _state;
 
   PickerState get state => _state;
 
@@ -122,6 +137,63 @@ final class PickerController {
 
   /// Synchronous observers can read the new state but cannot change it.
   Stream<PickerTransition> get events => _events.stream;
+
+  /// Replace the complete collection without closing or rewriting the query.
+  ///
+  /// Keep selected IDs that are still enabled, even outside the filter. When
+  /// the cursor disappears, prefer its next surviving visible neighbor, then
+  /// the previous one, then the first available result. Never invoke a command.
+  Outcome replaceItems(Iterable<Choice> choices) {
+    final indexed = _indexChoices(choices);
+    final rows = List<Choice>.unmodifiable(indexed.values);
+    if (_sameRows(items, rows)) {
+      return _publish(PickerAction.replace, Origin.app);
+    }
+
+    final selected = Set<String>.unmodifiable(
+      state.selected.where((id) => indexed[id]?.enabled == true),
+    );
+    final next = state.isOpen
+        ? _refreshOpen(rows, selected)
+        : PickerState._closed(
+            revision: state.revision + 1,
+            items: rows,
+            selected: selected,
+          );
+    return _publish(
+      PickerAction.replace,
+      Origin.app,
+      next: next,
+      replacement: indexed,
+    );
+  }
+
+  PickerState _refreshOpen(List<Choice> rows, Set<String> selected) {
+    final query = state.query;
+    final matches = List<Choice>.unmodifiable(rows.where(query.matches));
+    final order = _enabledOrder(matches);
+    final active = order.restore(
+      state.active,
+      previous: _enabledOrder(state.visible),
+    );
+    return PickerState._open(
+      items: rows,
+      revision: state.revision + 1,
+      selected: selected,
+      query: query,
+      visible: matches,
+      activeIndex: active == null
+          ? null
+          : matches.indexWhere((row) => row.id == active),
+    );
+  }
+
+  KataFocusOrder<String> _enabledOrder(List<Choice> rows) {
+    return KataFocusOrder([
+      for (final row in rows)
+        if (row.enabled) row.id,
+    ]);
+  }
 
   /// Reopen at the first selected choice in display order.
   Outcome open({Origin origin = Origin.app}) {
@@ -133,6 +205,7 @@ final class PickerController {
         ? -1
         : items.indexWhere((item) => state.selected.contains(item.id));
     final next = PickerState._open(
+      items: items,
       revision: state.revision + 1,
       selected: state.selected,
       query: PickerQuery(''),
@@ -161,6 +234,7 @@ final class PickerController {
         ? -1
         : matches.indexWhere((item) => item.id == active);
     final next = PickerState._open(
+      items: items,
       revision: state.revision + 1,
       selected: state.selected,
       query: query,
@@ -287,6 +361,7 @@ final class PickerController {
     PickerState? next,
     String? command,
     Outcome? rejection,
+    Map<String, Choice>? replacement,
   }) {
     if (_events.isClosed) {
       throw StateError('PickerController disposed');
@@ -304,6 +379,9 @@ final class PickerController {
         ? rejection ?? Outcome.unchanged
         : Outcome.changed;
 
+    if (replacement != null) {
+      _byId = replacement;
+    }
     _state = next ?? before;
     final event = PickerTransition._(
       before: before,

@@ -1,0 +1,131 @@
+import 'dart:convert';
+
+import 'package:kata/inspection.dart';
+import 'package:kata/kata.dart';
+import 'package:test/test.dart';
+
+const atlas = Choice('atlas', 'Project Atlas');
+const orbit = Choice('orbit', 'Project Orbit');
+const mesa = Choice('mesa', 'Project Mesa');
+const nova = Choice('nova', 'Project Nova');
+
+void main() {
+  PickerController create([PickerMode mode = PickerMode.single]) {
+    final picker = PickerController([atlas, orbit, mesa], mode: mode);
+    addTearDown(picker.dispose);
+    return picker;
+  }
+
+  for (final mode in PickerMode.values) {
+    test(
+      '${mode.name} keeps the query and prefers old neighbors to new arrivals',
+      () {
+        final picker = create(mode);
+        final events = <PickerTransition>[];
+        picker.events.listen(events.add);
+        picker.open();
+        picker.search(' ProJect ');
+        picker.move(1);
+        final before = picker.state;
+
+        picker.replaceItems([
+          nova,
+          atlas,
+          mesa,
+          const Choice('orbit', 'Hidden'),
+        ]);
+        expect(events, hasLength(4));
+        expect(events.last.action, PickerAction.replace);
+        expect(events.last.command, isNull);
+        expect(events.last.before, same(before));
+        expect(before.active, 'orbit');
+        expect(before.items, [atlas, orbit, mesa]);
+        expect(picker.state.query, same(before.query));
+        expect(picker.state.isOpen, isTrue);
+        expect(picker.state.active, 'mesa');
+        expect(picker.state.activeIndex, 2);
+        expect(picker.commit(target: 'orbit'), Outcome.unknown);
+        picker.replaceItems([nova, atlas]);
+        expect(picker.state.active, 'atlas');
+        picker.replaceItems([]);
+        expect(picker.state.active, isNull);
+        picker.replaceItems([nova]);
+        expect(picker.state.active, 'nova');
+      },
+    );
+  }
+
+  test(
+    'retained tags use new labels in commit order, including hidden tags',
+    () {
+      final picker = create(PickerMode.multiple);
+      picker.open();
+      picker.commit(target: 'mesa');
+      picker.commit(target: 'atlas');
+      picker.commit(target: 'orbit');
+      picker.search('Atlas');
+      picker.replaceItems(const [
+        atlas,
+        Choice('orbit', 'Project Orbit', enabled: false),
+        Choice('mesa', 'Renamed'),
+      ]);
+      expect(picker.state.visible, [atlas]);
+      expect(picker.selectedItems.map((item) => item.label), [
+        'Renamed',
+        atlas.label,
+      ]);
+      expect(picker.state.selected.clear, throwsUnsupportedError);
+    },
+  );
+
+  test('closed refresh never opens and drops an unavailable selection', () {
+    final picker = create();
+    picker.open();
+    picker.commit();
+    picker.replaceItems([orbit]);
+    expect(picker.state.isOpen, isFalse);
+    expect(picker.state.visible, isEmpty);
+    expect(picker.state.selected, isEmpty);
+    picker.open();
+    expect(picker.state.active, 'orbit');
+  });
+
+  test(
+    'invalid, unchanged and reentrant refreshes cannot replace the index',
+    () {
+      final picker = create();
+      final before = picker.state;
+      expect(() => picker.replaceItems([atlas, atlas]), throwsArgumentError);
+      expect(picker.replaceItems([atlas, orbit, mesa]), Outcome.unchanged);
+      expect(picker.state, same(before));
+      picker.events.listen((_) {
+        expect(() => picker.replaceItems([nova]), throwsStateError);
+      });
+      picker.open();
+      expect(picker.commit(target: 'orbit'), Outcome.changed);
+      expect(picker.selectedItems.single, orbit);
+    },
+  );
+
+  test(
+    'inspection can read a refresh early and never recycles removed numbers',
+    () {
+      final picker = create();
+      final inspector = InteractionInspector();
+      addTearDown(inspector.dispose);
+      late final int id;
+      final early = <int?>[];
+      picker.events.listen((_) => early.add(inspector.read(id)!.active));
+      id = inspector.watchPicker(picker);
+      picker.open();
+      picker.replaceItems([nova]);
+      picker.replaceItems([atlas, nova]);
+      picker.move(-1);
+      expect(early, [1, 4, 4, 5]);
+      final snapshot = inspector.read(id)!;
+      expect(snapshot.visible, [5, 4]);
+      expect(snapshot.history.last.target, 5);
+      expect(jsonEncode(snapshot), isNot(contains('atlas')));
+    },
+  );
+}
