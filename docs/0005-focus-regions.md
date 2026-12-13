@@ -67,13 +67,13 @@ to an ancestor. Flutter delivers the original event, so an ancestor can
 use its own axis, reading direction or shortcut. Keep the outermost region
 at the default if focus should stop there.
 
-## Mounted fields that are hidden
+## When a field becomes unavailable
 
 Both ordered and spatial regions skip fields under Flutter's `Offstage`
-when choosing an entry. If a rebuild hides the focused field, the region
-prefers an eligible sibling in the same group. If the whole group is
-offstage, it restores a neighboring group. A field clipped by scrolling
-can still receive focus and scroll into view.
+when choosing an entry. If a region rebuild removes, disables or hides the
+focused field, the region prefers an eligible sibling in the same group.
+If no field in the group remains eligible, it restores a neighboring group.
+A field clipped by scrolling can still receive focus and scroll into view.
 
 This applies to region entry and arrows. Flutter still handles Tab and
 explicit focus requests. Use `ExcludeFocus` when a mounted subtree must
