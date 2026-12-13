@@ -7,10 +7,13 @@ import 'package:test/test.dart';
 import 'package:web/web.dart';
 
 import 'main.dart' show BrowserPicker, element;
+import 'test_support.dart';
 
 const projects = [Choice('atlas', 'Atlas'), Choice('orbit', 'Orbit')];
 
 void main() {
+  setUpAll(showTestFrame);
+
   late HTMLDivElement root;
 
   setUp(() {

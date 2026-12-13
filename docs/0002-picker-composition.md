@@ -175,8 +175,9 @@ loads the packaged native lab and uses its heading link and source disclosure
 as neighbors. It sends browser keyboard input so the browser can perform its
 default traversal. Neither suite verifies screen reader speech.
 
-CI runs Flutter and Chrome. To reproduce locally, install Flutter 3.50 or newer,
-Python 3, Node 24 and Google Chrome. From the repository root, run
+CI runs the keyboard scenarios in Flutter and Chrome. Install Flutter
+3.50.3 or newer, Python 3, Node 24 and Google Chrome. From the repository
+root, run
 
 ```sh
 bash tool/check.sh
@@ -188,6 +189,16 @@ The first command runs the Flutter scenarios and builds the lab. The last
 two commands install the test-only driver and replay the same scenarios
 against the built HTML. Run the first command again after changing Dart
 or HTML so the browsers see the current build.
+
+CI also checks tag focus and option references in Chrome and Firefox. To
+run those checks locally with both browsers installed, use one suite at a
+time so each test frame can take focus.
+
+```sh
+cd example
+MOZ_HEADLESS=1 dart test -p chrome -p firefox -j 1 \
+  browser/form_values_test.dart browser/option_ids_test.dart
+```
 
 To replay the keyboard tests in Firefox and WebKit, use the matching
 Playwright engines. The accessibility tree checks use Chrome-specific APIs

@@ -15,6 +15,9 @@ dart analyze --fatal-infos
   flutter test --no-pub
   if [[ "${GITHUB_ACTIONS:-}" == "true" ]]; then
     dart test -p chrome browser/form_values_test.dart
+    # Each suite needs keyboard focus in its own frame.
+    MOZ_HEADLESS=1 dart test -p firefox -j 1 \
+      browser/form_values_test.dart browser/option_ids_test.dart
   fi
   flutter build web \
     --no-pub \
