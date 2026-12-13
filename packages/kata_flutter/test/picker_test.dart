@@ -88,6 +88,47 @@ Future<void> openPicker(
 }
 
 void main() {
+  testWidgets('a newer host focus request wins while the editor mounts', (
+    tester,
+  ) async {
+    final picker = projects();
+    final previous = FocusNode();
+    final next = FocusNode();
+    addTearDown(previous.dispose);
+    addTearDown(next.dispose);
+    await tester.pumpWidget(host(picker, previous: previous, next: next));
+    previous.requestFocus();
+    await tester.pumpAndSettle();
+
+    picker.open();
+    picker.search('orb');
+    next.requestFocus();
+    await tester.pumpAndSettle();
+
+    expect(next.hasPrimaryFocus, isTrue);
+    expect(tester.testTextInput.hasAnyClients, isFalse);
+  });
+
+  testWidgets(
+    'programmatic open can move from a stationary sibling after filtering',
+    (tester) async {
+      final picker = projects();
+      final previous = FocusNode();
+      addTearDown(previous.dispose);
+      await tester.pumpWidget(host(picker, previous: previous));
+      previous.requestFocus();
+      await tester.pumpAndSettle();
+
+      picker.open();
+      picker.search('orb');
+      await tester.pumpAndSettle();
+
+      final editor = tester.widget<EditableText>(find.byType(EditableText));
+      expect(editor.focusNode.hasPrimaryFocus, isTrue);
+      expect(editor.controller.text, 'orb');
+    },
+  );
+
   testWidgets('bare editable inputs expose an enabled text field', (
     tester,
   ) async {

@@ -222,6 +222,9 @@ Pass a long-lived Flutter `FocusNode` to `KataList.focusNode` or
 `KataPicker.triggerFocusNode` to enter a control from a shortcut or a form.
 The host owns and disposes that node. When the picker opens, its editor
 replaces the trigger in the tab order. Escape returns to the same trigger.
+If another control takes focus before the editor mounts, the pending editor
+request yields to that control. The host can dismiss the picker explicitly
+if it should also close before receiving focus.
 
 Removing a focused tag through the controller returns focus to the editor
 while open and to the trigger while closed. If the host removes the entire
