@@ -27,8 +27,13 @@ was already connected when you built the panel, reconnect.
 
 ## Inspect the Flutter lab
 
-The selection screen registers four live targets. Select a target to see
-its kind. Use Refresh after each step if polling is paused.
+The selection screen registers four live targets. **Follow focus** is on
+by default when the app supports it. A keyboard icon marks the focused
+target. If focus is between controls or ambiguous, the panel keeps the
+last view. Select any target to pin it, then choose **Follow focus** to
+resume tracking. A detached pin or new session resumes tracking as well.
+Older apps keep manual selection. Use Refresh after each step if polling
+is paused.
 
 1. In the focused list, press Space and then Down. The selection target
    should report selected choice 1 and active choice 2. Press Tab. Focus

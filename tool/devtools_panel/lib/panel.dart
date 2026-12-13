@@ -25,7 +25,10 @@ class InspectionPanel extends StatefulWidget {
 class _InspectionPanelState extends State<InspectionPanel> {
   Timer? _timer;
   bool _busy = false;
-  int? _pendingTarget;
+  bool _refreshQueued = false;
+  bool _supportsFocus = false;
+  int? _focused;
+  int? _pinned;
   int? _session;
   List<int> _targets = const [];
   int? _selected;
@@ -39,7 +42,11 @@ class _InspectionPanelState extends State<InspectionPanel> {
   }
 
   void _start() {
-    _timer = Timer.periodic(const Duration(seconds: 2), (_) => _refresh());
+    _timer = Timer.periodic(const Duration(seconds: 2), (_) {
+      if (!_busy) {
+        unawaited(_refresh());
+      }
+    });
     _refresh();
   }
 
@@ -59,13 +66,16 @@ class _InspectionPanelState extends State<InspectionPanel> {
     return result;
   }
 
-  Future<void> _refresh({int? target}) async {
+  void _select(int? pin) {
+    setState(() => _pinned = pin);
+    unawaited(_refresh());
+  }
+
+  Future<void> _refresh() async {
     if (_busy) {
-      // Keep the last user choice if a periodic read is still in flight.
-      _pendingTarget = target ?? _pendingTarget;
+      _refreshQueued = true;
       return;
     }
-    final startingSession = _session;
     _busy = true;
     try {
       final list = await _request(const {});
@@ -74,8 +84,17 @@ class _InspectionPanelState extends State<InspectionPanel> {
       }
       final session = list['session'] as int?;
       final targets = List<int>.from(list['targets'] as List);
-      final preferred = session == _session ? target ?? _selected : null;
-      final id = targets.contains(preferred) ? preferred : targets.firstOrNull;
+      final sameSession = session == _session;
+      final hint = list['focusedTarget'];
+      final focused = hint is int && targets.contains(hint) ? hint : null;
+      final requestedPin = _pinned;
+      final pin = sameSession && targets.contains(requestedPin)
+          ? requestedPin
+          : null;
+      final previous = sameSession && targets.contains(_selected)
+          ? _selected
+          : null;
+      final id = pin ?? focused ?? previous ?? targets.firstOrNull;
       Snapshot? snapshot;
       if (session != null && id != null) {
         final result = await _request({'session': '$session', 'target': '$id'});
@@ -86,6 +105,14 @@ class _InspectionPanelState extends State<InspectionPanel> {
           snapshot = Snapshot.fromJson(data);
         }
       }
+      // A click during the snapshot request wins over its stale reply.
+      // Numeric IDs only identify a view within the same session.
+      if (sameSession && requestedPin != _pinned) {
+        return;
+      }
+      _pinned = pin;
+      _supportsFocus = list.containsKey('focusedTarget');
+      _focused = focused;
       _session = session;
       _targets = targets;
       _selected = id;
@@ -107,13 +134,15 @@ class _InspectionPanelState extends State<InspectionPanel> {
       _targets = const [];
       _selected = null;
       _session = null;
+      _pinned = null;
+      _focused = null;
+      _supportsFocus = false;
     } finally {
       if (mounted) {
         setState(() => _busy = false);
-        final pending = _pendingTarget;
-        _pendingTarget = null;
-        if (pending != null && startingSession == _session) {
-          unawaited(_refresh(target: pending));
+        if (_refreshQueued) {
+          _refreshQueued = false;
+          unawaited(_refresh());
         }
       }
     }
@@ -171,11 +200,24 @@ class _InspectionPanelState extends State<InspectionPanel> {
           Wrap(
             spacing: 8,
             children: [
+              if (_supportsFocus)
+                FilterChip(
+                  label: const Text('Follow focus'),
+                  selected: _pinned == null,
+                  onSelected: (follow) => _select(follow ? null : _selected),
+                ),
               for (final id in _targets)
                 ChoiceChip(
+                  showCheckmark: !_supportsFocus,
+                  avatar: id == _focused
+                      ? const Icon(
+                          Icons.keyboard,
+                          semanticLabel: 'Keyboard focus',
+                        )
+                      : null,
                   label: Text('Target $id'),
                   selected: id == _selected,
-                  onSelected: (_) => _refresh(target: id),
+                  onSelected: (_) => _select(id),
                 ),
             ],
           ),

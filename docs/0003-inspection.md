@@ -138,6 +138,12 @@ includes `type: KataInspection` and `version: 1`.
 - Send no additional parameters to get `session` and a list of numeric
   `targets`. The list is live. A closed controller disappears when the
   inspector receives the stream's completion.
+- Discovery also returns `focusedTarget`, the numeric ID of the only view
+  reporting keyboard focus. This field is null when no view or several
+  views report focus. Missing or throwing readers are skipped. Older
+  services omit the field, so clients must still support manual selection.
+  The inspector samples readers directly without constructing snapshots
+  for other targets. A later snapshot can reflect a newer focus state.
 - Send `session` and `target` as positive decimal strings to read a
   `snapshot` with the same JSON as `InteractionInspector.read`. A missing
   target or an expired session yields a null snapshot. Refresh the list

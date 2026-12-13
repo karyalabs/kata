@@ -43,6 +43,120 @@ void main() {
     return {..._header, 'snapshot': inspector.read(id)?.toJson()};
   }
 
+  testWidgets(
+    'follow focus reads one snapshot and keeps the last target between controls',
+    (tester) async {
+      final first = inspector.watchSelection(list);
+      final second = inspector.watchPicker(picker);
+      int? focused = second;
+      final reads = <String>[];
+      await _show(tester, (params) async {
+        final result = await request(params);
+        if (params.isEmpty) {
+          return {...result, 'focusedTarget': focused};
+        }
+        reads.add(params['target']!);
+        return result;
+      });
+      expect(find.text('Multi-select picker'), findsOneWidget);
+      expect(reads, ['$second']);
+
+      for (final next in [null, 999, first]) {
+        focused = next;
+        await tester.pump(const Duration(seconds: 2));
+        await tester.pumpAndSettle();
+      }
+      expect(reads, ['$second', '$second', '$second', '$first']);
+      expect(find.text('Selection'), findsOneWidget);
+    },
+  );
+
+  testWidgets('pinning, following and detaching work while polling is paused', (
+    tester,
+  ) async {
+    await tester.binding.setSurfaceSize(const Size(260, 900));
+    addTearDown(() => tester.binding.setSurfaceSize(null));
+    inspector.watchSelection(list);
+    final second = inspector.watchPicker(picker);
+    await _show(tester, (params) async {
+      final result = await request(params);
+      return {...result, if (params.isEmpty) 'focusedTarget': second};
+    });
+    await tester.tap(find.text('Pause'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Target 1'));
+    await tester.pumpAndSettle();
+    expect(find.text('Selection'), findsOneWidget);
+    await tester.tap(find.byTooltip('Refresh'));
+    await tester.pumpAndSettle();
+    expect(find.text('Selection'), findsOneWidget);
+
+    await tester.tap(find.text('Follow focus'));
+    await tester.pumpAndSettle();
+    expect(find.text('Multi-select picker'), findsOneWidget);
+    await tester.tap(find.text('Target 2'));
+    await tester.pumpAndSettle();
+    inspector.detach(second);
+    await tester.tap(find.byTooltip('Refresh'));
+    await tester.pumpAndSettle();
+    expect(find.text('Selection'), findsOneWidget);
+    expect(tester.widget<FilterChip>(find.byType(FilterChip)).selected, isTrue);
+  });
+
+  testWidgets('a pin made during a delayed read cannot cross sessions', (
+    tester,
+  ) async {
+    inspector.watchSelection(list);
+    inspector.watchPicker(picker);
+    final waiting = Completer<void>();
+    var session = 7;
+    await _show(tester, (params) async {
+      if (session == 8) {
+        await waiting.future;
+      }
+      final result = await request(params);
+      return {
+        ...result,
+        if (params.isEmpty) ...{'session': session, 'focusedTarget': 1},
+      };
+    });
+    session = 8;
+    await tester.pump(const Duration(seconds: 2));
+    await tester.tap(find.text('Target 2'));
+    waiting.complete();
+    await tester.pumpAndSettle();
+    expect(find.text('Selection'), findsOneWidget);
+    expect(tester.widget<FilterChip>(find.byType(FilterChip)).selected, isTrue);
+  });
+
+  testWidgets(
+    'reenabling follow during a delayed snapshot honors the latest choice',
+    (tester) async {
+      inspector.watchSelection(list);
+      final second = inspector.watchPicker(picker);
+      final waiting = Completer<void>();
+      var hold = false;
+      await _show(tester, (params) async {
+        if (hold && params.isNotEmpty) {
+          await waiting.future;
+        }
+        final result = await request(params);
+        return {...result, if (params.isEmpty) 'focusedTarget': second};
+      });
+      hold = true;
+      await tester.tap(find.text('Target 1'));
+      await tester.pump();
+      await tester.tap(find.text('Follow focus'));
+      waiting.complete();
+      await tester.pumpAndSettle();
+      expect(find.text('Multi-select picker'), findsOneWidget);
+      expect(
+        tester.widget<FilterChip>(find.byType(FilterChip)).selected,
+        isTrue,
+      );
+    },
+  );
+
   testWidgets('focus refreshes without a new controller revision', (
     tester,
   ) async {
@@ -51,6 +165,7 @@ void main() {
     list.dispatch(SelectionAction.select, target: 'secret');
     await _show(tester, request);
     expect(find.text('Outside'), findsOneWidget);
+    expect(find.text('Follow focus'), findsNothing);
     expect(find.text('changed'), findsOneWidget);
     expect(find.textContaining('Hidden name'), findsNothing);
 

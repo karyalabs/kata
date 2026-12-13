@@ -66,10 +66,18 @@ void main() {
         frames.add(result['snapshot'] as Map<String, dynamic>);
       }
       final list = frames.singleWhere((frame) => frame['hasFocus'] == true);
+      expect(listing['focusedTarget'], list['target']);
       expect(list['kind'], 'selection');
       expect(list['selected'], [1]);
       expect(jsonEncode(frames).toLowerCase(), isNot(contains('atlas')));
     });
+    await tester.sendKeyEvent(LogicalKeyboardKey.tab);
+    await tester.pumpAndSettle();
+    await tester.runAsync(() async {
+      final listing = await _read();
+      expect(listing['focusedTarget'], isNull);
+    });
+
     await tester.pumpWidget(const SizedBox());
     await tester.runAsync(() async {
       final listing = await _read();
