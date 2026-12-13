@@ -1,0 +1,175 @@
+import 'package:flutter/services.dart';
+import 'package:flutter/widgets.dart';
+import 'package:flutter_test/flutter_test.dart';
+import 'package:kata/kata.dart';
+import 'package:kata_flutter/kata_flutter.dart';
+
+void main() {
+  late SelectionController controller;
+  final built = <String>{};
+  final opened = <String>[];
+
+  setUp(() {
+    built.clear();
+    opened.clear();
+    controller = SelectionController([
+      for (var i = 0; i < 10000; i++)
+        Choice('$i', 'Title $i', enabled: i == 0 || i == 9999),
+    ]);
+    addTearDown(controller.dispose);
+  });
+
+  Widget rail({
+    Axis axis = Axis.horizontal,
+    bool autofocus = true,
+    double width = 300,
+  }) {
+    return SizedBox(
+      width: width,
+      height: 200,
+      child: KataList.lazy(
+        controller: controller,
+        axis: axis,
+        itemExtent: 100,
+        autofocus: autofocus,
+        onActivate: opened.add,
+        itemBuilder: (_, item, {required active, required selected}) {
+          built.add(item.id);
+          return Text(active ? '*${item.label}' : item.label);
+        },
+      ),
+    );
+  }
+
+  Future<void> mount(
+    WidgetTester tester,
+    Widget child, {
+    TextDirection direction = TextDirection.ltr,
+  }) async {
+    await tester.pumpWidget(
+      Directionality(
+        textDirection: direction,
+        child: Center(child: child),
+      ),
+    );
+    await tester.pumpAndSettle();
+  }
+
+  testWidgets('Right and Select cross an unbuilt gap before the next frame', (
+    tester,
+  ) async {
+    await mount(tester, rail());
+    expect(built, isNot(contains('9999')));
+
+    await tester.sendKeyEvent(LogicalKeyboardKey.arrowRight);
+    await tester.sendKeyEvent(LogicalKeyboardKey.select);
+    expect(opened, ['9999']);
+    await tester.pumpAndSettle();
+
+    expect(find.text('*Title 9999').hitTestable(), findsOneWidget);
+    expect(
+      tester.getSemantics(find.bySemanticsLabel('Title 9999')),
+      isSemantics(
+        label: 'Title 9999',
+        isButton: true,
+        hasEnabledState: true,
+        isEnabled: true,
+        isFocusable: true,
+        isFocused: true,
+        hasTapAction: true,
+      ),
+    );
+
+    await tester.sendKeyEvent(LogicalKeyboardKey.arrowLeft);
+    await tester.pumpAndSettle();
+    expect(find.text('*Title 0').hitTestable(), findsOneWidget);
+    expect(built.length, lessThan(30));
+  });
+
+  testWidgets('Left advances to the physical left in RTL', (tester) async {
+    await mount(tester, rail(), direction: TextDirection.rtl);
+    await tester.sendKeyEvent(LogicalKeyboardKey.arrowLeft);
+    await tester.pumpAndSettle();
+    expect(
+      tester.getTopLeft(find.text('*Title 9999')).dx,
+      tester.getTopLeft(find.byType(KataList)).dx,
+    );
+  });
+
+  testWidgets('reordering reveals the same ID at its new vertical offset', (
+    tester,
+  ) async {
+    await mount(tester, rail(axis: Axis.vertical));
+    controller.replaceItems(controller.state.items.reversed);
+    await tester.pumpAndSettle();
+    expect(find.text('*Title 0').hitTestable(), findsOneWidget);
+
+    await tester.sendKeyEvent(LogicalKeyboardKey.home);
+    await tester.pumpAndSettle();
+    expect(find.text('*Title 9999').hitTestable(), findsOneWidget);
+    expect(built.length, lessThan(30));
+  });
+
+  testWidgets(
+    'returning to a shelf reveals its new cursor without stealing focus',
+    (tester) async {
+      await mount(
+        tester,
+        KataFocusRegion(
+          autofocus: true,
+          groups: [
+            KataFocusGroup(id: 'rail', child: rail(autofocus: false)),
+            const KataFocusGroup(
+              id: 'next',
+              child: Focus(child: Text('Next')),
+            ),
+          ],
+          builder: (_, children) => Column(children: children),
+        ),
+      );
+      await tester.sendKeyEvent(LogicalKeyboardKey.arrowDown);
+      await tester.pumpAndSettle();
+      controller.move(1);
+      await tester.pumpAndSettle();
+      expect(
+        Focus.of(tester.element(find.text('Next'))).hasPrimaryFocus,
+        isTrue,
+      );
+      expect(built, isNot(contains('9999')));
+
+      await tester.sendKeyEvent(LogicalKeyboardKey.arrowUp);
+      await tester.pumpAndSettle();
+      expect(find.text('*Title 9999').hitTestable(), findsOneWidget);
+    },
+  );
+
+  testWidgets('a blocked arrow restores a cursor hidden by a touch scroll', (
+    tester,
+  ) async {
+    await mount(tester, rail());
+    await tester.drag(find.byType(ListView), const Offset(-600, 0));
+    await tester.pumpAndSettle();
+    expect(find.text('*Title 0').hitTestable(), findsNothing);
+
+    await tester.sendKeyEvent(LogicalKeyboardKey.arrowLeft);
+    await tester.pumpAndSettle();
+    expect(find.text('*Title 0').hitTestable(), findsOneWidget);
+  });
+
+  testWidgets('shrinking the viewport keeps the active choice fully visible', (
+    tester,
+  ) async {
+    controller.replaceItems([
+      for (var i = 0; i < 50; i++) Choice('$i', 'Title $i'),
+    ]);
+    await mount(tester, rail());
+    controller.move(2);
+    await tester.pumpAndSettle();
+
+    await mount(tester, rail(width: 150));
+    expect(
+      tester.getTopRight(find.text('*Title 2')).dx,
+      tester.getTopRight(find.byType(KataList)).dx,
+    );
+  });
+}

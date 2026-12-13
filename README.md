@@ -141,6 +141,12 @@ groups with the arrow keys or a D-pad. In [Kata TV](example/lib/tv.dart),
 each horizontal list handles Left and Right. A vertical region handles Up
 and Down, remembers where you were and recovers if a shelf disappears.
 
+For long rails, use `KataList.lazy` in a bounded viewport. Set `itemExtent`
+to the width of each card including spacing (or row height for vertical lists).
+The controller holds all choices and skips disabled IDs even when the next
+card has never been built. Flutter builds the visible and cached rows.
+Keep the default constructor for variable-size rows with host-owned scrolling.
+
 For irregular layouts, try [spatial focus](docs/0006-spatial-focus.md).
 Open **Spatial** in the Flutter lab. Select flips the board while keeping
 the same title focused. The next arrow follows the new positions.
