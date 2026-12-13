@@ -38,6 +38,8 @@ for name, host in [
 
     fields = results.substitute(
         id=name,
+        # Chrome excludes the background section heading while the dialog is modal.
+        label_id="dialog-title" if name == "commands" else f"{name}-title",
         multiple="true" if name == "tags" else "false",
         placeholder="Search commands" if name == "commands" else "Search projects",
     )
