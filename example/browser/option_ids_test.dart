@@ -6,6 +6,7 @@ import 'package:test/test.dart';
 import 'package:web/web.dart';
 
 import 'main.dart' show BrowserPicker, element;
+import 'test_support.dart';
 
 const _choices = [
   Choice('north west', 'Depot'),
@@ -49,6 +50,8 @@ HTMLElement _activeOption(String id) {
 }
 
 void main() {
+  setUpAll(showTestFrame);
+
   test(
     'duplicate labels keep distinct option references through filtering',
     () {
