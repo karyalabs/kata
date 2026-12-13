@@ -185,14 +185,14 @@ class _KataFocusRegionState extends State<KataFocusRegion> {
         return;
       }
       final destination = _available().restore(source, previous: previous);
-      _anchors[destination]?.entry?.requestFocus();
+      _requestEntry(_anchors[destination]?.entry);
     });
   }
 
   void _move(Object source, int delta) {
     final target = _available().move(source, delta, wrap: widget.wrap);
     if (target != source) {
-      _anchors[target]?.entry?.requestFocus();
+      _requestEntry(_anchors[target]?.entry);
     }
   }
 
@@ -214,20 +214,30 @@ class _KataFocusRegionState extends State<KataFocusRegion> {
     _previous = decision;
     _expected = target;
     if (target != null && decision.destination != source) {
-      target.requestFocus();
-      WidgetsBinding.instance.addPostFrameCallback((_) {
-        if (!mounted || !target.hasPrimaryFocus || target.context == null) {
-          return;
-        }
-        for (final policy in const [
-          ScrollPositionAlignmentPolicy.keepVisibleAtStart,
-          ScrollPositionAlignmentPolicy.keepVisibleAtEnd,
-        ]) {
-          Scrollable.ensureVisible(target.context!, alignmentPolicy: policy);
-        }
-      });
+      _requestEntry(target);
     }
     widget.onDecision?.call(decision);
+  }
+
+  void _requestEntry(FocusNode? target) {
+    if (target == null) {
+      return;
+    }
+    target.requestFocus();
+    // Restoration can run after layout, and a plain Focus child need not
+    // rebuild. Schedule a frame to check where focus actually landed.
+    WidgetsBinding.instance.ensureVisualUpdate();
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (!mounted || !target.hasPrimaryFocus || target.context == null) {
+        return;
+      }
+      for (final policy in const [
+        ScrollPositionAlignmentPolicy.keepVisibleAtStart,
+        ScrollPositionAlignmentPolicy.keepVisibleAtEnd,
+      ]) {
+        Scrollable.ensureVisible(target.context!, alignmentPolicy: policy);
+      }
+    });
   }
 
   SpatialBounds? _screenBounds(FocusNode? node) {

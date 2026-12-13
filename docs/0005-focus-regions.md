@@ -46,7 +46,9 @@ unavailable group visible. The region excludes its descendants from focus.
    region stays put by default. Set `wrap: true` to cross to the opposite end.
 3. The region requests the remembered descendant if it is still eligible.
    Otherwise it uses the first eligible descendant in the Flutter focus tree.
-   A `KataList` has one focus stop and reveals its own active choice.
+   After movement or restoration, the region reveals the destination in
+   enclosing scroll views if it still has primary focus. A `KataList` has
+   one focus stop and reveals its own active choice.
 
 When a focused group disappears during a region rebuild, the region waits
 for Flutter to attach the new children. `KataFocusOrder.restore` tries the

@@ -140,6 +140,95 @@ void main() {
     expectFocus('outside');
   });
 
+  Future<void> mountScrollable(
+    WidgetTester tester, {
+    bool removeFirst = false,
+    bool horizontal = false,
+  }) async {
+    final axis = horizontal ? Axis.horizontal : Axis.vertical;
+    await tester.pumpWidget(
+      WidgetsApp(
+        color: const Color(0xffffffff),
+        builder: (_, _) => Center(
+          child: SizedBox.square(
+            dimension: 120,
+            child: KataFocusRegion(
+              autofocus: true,
+              axis: axis,
+              groups: [
+                for (final id in [if (!removeFirst) 'a', 'b', 'c'])
+                  KataFocusGroup(
+                    id: id,
+                    enabled: id != 'b',
+                    child: SizedBox.square(
+                      dimension: 120,
+                      child: Center(child: stop(id)),
+                    ),
+                  ),
+              ],
+              builder: (_, groups) => SingleChildScrollView(
+                scrollDirection: axis,
+                child: Flex(direction: axis, children: groups),
+              ),
+            ),
+          ),
+        ),
+      ),
+    );
+    await tester.pumpAndSettle();
+  }
+
+  for (final horizontal in [false, true]) {
+    final axis = horizontal ? 'horizontal' : 'vertical';
+    testWidgets('reveals a distant $axis stop and the return destination', (
+      tester,
+    ) async {
+      await mountScrollable(tester, horizontal: horizontal);
+      expect(find.text('a').hitTestable(), findsOneWidget);
+      expect(find.text('c').hitTestable(), findsNothing);
+
+      await press(
+        tester,
+        horizontal
+            ? LogicalKeyboardKey.arrowRight
+            : LogicalKeyboardKey.arrowDown,
+      );
+      expectFocus('c');
+      expect(find.text('c').hitTestable(), findsOneWidget);
+
+      await press(
+        tester,
+        horizontal ? LogicalKeyboardKey.arrowLeft : LogicalKeyboardKey.arrowUp,
+      );
+      expectFocus('a');
+      expect(find.text('a').hitTestable(), findsOneWidget);
+    });
+  }
+
+  testWidgets('a superseded request leaves the viewport at the final stop', (
+    tester,
+  ) async {
+    await mountScrollable(tester);
+    await tester.sendKeyEvent(LogicalKeyboardKey.arrowDown);
+    nodes['a']!.requestFocus();
+    await tester.pumpAndSettle();
+
+    expectFocus('a');
+    expect(find.text('a').hitTestable(), findsOneWidget);
+    expect(find.text('c').hitTestable(), findsNothing);
+  });
+
+  testWidgets('removing the focused group reveals its restored neighbor', (
+    tester,
+  ) async {
+    await mountScrollable(tester);
+    expectFocus('a');
+
+    await mountScrollable(tester, removeFirst: true);
+    expectFocus('c');
+    expect(find.text('c').hitTestable(), findsOneWidget);
+  });
+
   testWidgets('empty regions do not trap focus or autofocus on repopulation', (
     tester,
   ) async {
