@@ -49,8 +49,9 @@ Expand **Dart code** to copy a runnable example into a project with Kata.
 The [Flutter lab](https://karyalabs.dev/kata/app/flutter/) renders the same
 interactions using Flutter widgets. Both labs run the Dart controllers locally.
 
-To run the Flutter version locally, install Flutter and Chrome and run
-these commands from the repository root.
+The Flutter binding and lab require Flutter 3.50.0 or newer. The core
+`kata` package remains pure Dart. To run the Flutter lab in Chrome, start
+from the repository root.
 
 ```sh
 flutter pub get
@@ -162,15 +163,17 @@ model against a dropdown, a command palette and a tag picker.
 
 ## Development
 
-With Flutter and Python 3 installed, run the CI checks from the repository root.
+With Flutter 3.50.0 or newer and Python 3 installed, run the CI checks
+from the repository root.
 
 ```sh
 bash tool/check.sh
 ```
 
 This resolves dependencies, checks formatting, runs static analysis and
-tests, and builds both views of the lab. CI covers Flutter 3.47.9 and 3.50.3.
-After both checks pass on `main`, CI deploys the 3.50.3 build to
+tests, and builds both views of the lab. CI and the optional FVM
+configuration use Flutter 3.50.3.
+After verification passes on `main`, CI deploys the same build to
 `/kata/app/`. Preview the same paths locally by serving `build/site` as
 the web root and opening `/kata/app/`. The default page embeds its compiled
 Dart and CSS. The build checks a 50 KiB gzip budget for this page and generates
