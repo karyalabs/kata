@@ -228,3 +228,32 @@ The Flutter binding sets the enabled semantics flag for the open editor.
 Flutter web 3.50.3 otherwise maps a bare `EditableText` to a disabled browser
 input when accessibility is active. Check typing with browser semantics
 enabled as well as in widget tests.
+
+## Saved form values
+
+Use stable IDs to restore a saved selection and apply later resets. For
+example, a project tag field can load and clear a value without opening.
+
+```dart
+final tags = PickerController(
+  const [Choice('a', 'Atlas'), Choice('o', 'Orbit')],
+  mode: PickerMode.multiple,
+  initialSelection: const ['o'],
+);
+tags.setSelection(['o', 'a']);
+tags.setSelection([]);
+tags.dispose();
+```
+
+The constructor copies the IDs at revision zero. Invalid defaults throw
+`ArgumentError`. If stored values may be stale, start empty and check the
+outcome of `setSelection` after loading the collection. Unknown or disabled
+IDs reject the entire write. Single pickers accept at most one distinct ID.
+Command pickers deny every write, including a reset.
+
+Each write emits one `PickerAction.setSelection` transition from `Origin.app`.
+Include this case in exhaustive switches. A duplicate ID keeps its first
+position. Reordering tags advances the revision, while replaying the same
+order returns `Outcome.unchanged`. The open editor retains its query and
+cursor. A pending collection refresh reconciles the latest value when it
+arrives. On the next open, the first selected row in display order is active.

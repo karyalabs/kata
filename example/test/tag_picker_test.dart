@@ -51,6 +51,29 @@ void main() {
     );
   }
 
+  testWidgets('form updates keep a surviving tag focused across reordering', (
+    tester,
+  ) async {
+    await filterOutSelectedTag(tester);
+    await focusTag(tester);
+    final picker = tester
+        .widget<KataPicker>(find.byType(KataPicker))
+        .controller;
+
+    picker.setSelection(['orbit', 'atlas']);
+    await tester.pumpAndSettle();
+    expect(
+      Focus.of(tester.element(find.text('Atlas  ×'))).hasPrimaryFocus,
+      isTrue,
+    );
+    expect(find.bySemanticsLabel('Remove Orbit'), findsOneWidget);
+
+    picker.setSelection(['orbit']);
+    await tester.pumpAndSettle();
+    expectFilteredEditor(tester);
+    expect(find.bySemanticsLabel('Remove Orbit'), findsOneWidget);
+  });
+
   testWidgets('refreshing away a focused tag restores the filtered editor', (
     tester,
   ) async {

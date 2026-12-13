@@ -12,7 +12,16 @@ enum PickerMode {
   command,
 }
 
-enum PickerAction { open, search, move, commit, remove, dismiss, replace }
+enum PickerAction {
+  open,
+  search,
+  move,
+  commit,
+  remove,
+  dismiss,
+  replace,
+  setSelection,
+}
 
 /// Committed search text. The editor owns intermediate IME text.
 final class PickerQuery {
@@ -116,12 +125,24 @@ final class PickerTransition {
 
 /// A local picker over an ordered collection. Dispose with its owner.
 final class PickerController {
-  PickerController(Iterable<Choice> choices, {this.mode = PickerMode.single})
-    : _byId = _indexChoices(choices) {
+  /// Start closed at revision zero, optionally with a saved value.
+  /// Invalid initial IDs or a selection incompatible with [mode] throw
+  /// [ArgumentError]. For untrusted values, use [setSelection] after creation.
+  PickerController(
+    Iterable<Choice> choices, {
+    this.mode = PickerMode.single,
+    Iterable<String> initialSelection = const [],
+  }) : _byId = _indexChoices(choices) {
+    final selected = Set<String>.unmodifiable(initialSelection);
+    final rejection = _validateSelection(selected);
+    if (rejection != null) {
+      throw ArgumentError('Invalid initialSelection: ${rejection.name}');
+    }
+
     _state = PickerState._closed(
       revision: 0,
       items: List.unmodifiable(_byId.values),
-      selected: const {},
+      selected: selected,
     );
   }
 
@@ -369,6 +390,64 @@ final class PickerController {
     return Set.unmodifiable(selected);
   }
 
+  /// Apply a complete form value without committing a row or moving the cursor.
+  ///
+  /// The first occurrence of each ID defines tag order. Pass an empty iterable
+  /// to clear a single or multiple picker. Command pickers reject all writes.
+  /// Invalid values leave the entire selection intact.
+  Outcome setSelection(Iterable<String> ids) {
+    const action = PickerAction.setSelection;
+    if (mode == PickerMode.command) {
+      return _publish(action, Origin.app, rejection: Outcome.denied);
+    }
+
+    final selected = Set<String>.unmodifiable(ids);
+    final rejection = _validateSelection(selected);
+    if (rejection != null) {
+      return _publish(action, Origin.app, rejection: rejection);
+    }
+    if (_sameSelectionOrder(selected)) {
+      return _publish(action, Origin.app);
+    }
+
+    final next = state.isOpen
+        ? state._updateOpen(selection: selected)
+        : state._close(selection: selected);
+    return _publish(action, Origin.app, next: next);
+  }
+
+  Outcome? _validateSelection(Set<String> ids) {
+    if (ids.isNotEmpty && mode == PickerMode.command) {
+      return Outcome.denied;
+    }
+    if (ids.length > 1 && mode == PickerMode.single) {
+      return Outcome.denied;
+    }
+    for (final id in ids) {
+      final row = _byId[id];
+      if (row == null) {
+        return Outcome.unknown;
+      }
+      if (!row.enabled) {
+        return Outcome.disabled;
+      }
+    }
+    return null;
+  }
+
+  bool _sameSelectionOrder(Set<String> ids) {
+    if (ids.length != state.selected.length) {
+      return false;
+    }
+    final current = state.selected.iterator;
+    for (final id in ids) {
+      if (!current.moveNext() || current.current != id) {
+        return false;
+      }
+    }
+    return true;
+  }
+
   /// A tag can be removed even when its row is hidden or the picker is closed.
   Outcome remove(String id, {Origin origin = Origin.app}) {
     const action = PickerAction.remove;
@@ -420,9 +499,11 @@ final class PickerController {
       _byId = replacement;
     }
     _state = next ?? before;
-    // A new query object also distinguishes separate openings with equal text.
-    // Cursor movement and tag edits keep the same query.
-    if (action == PickerAction.replace || before.query != _state.query) {
+    // Closed selection edits create a fresh empty query but do not supersede
+    // an in-flight collection request.
+    if (action == PickerAction.replace ||
+        before.isOpen != _state.isOpen ||
+        before.query.text != _state.query.text) {
       _pendingRefresh = null;
     }
     final event = PickerTransition._(
