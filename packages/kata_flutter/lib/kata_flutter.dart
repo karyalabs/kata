@@ -18,7 +18,7 @@ typedef ChoiceBuilder =
       required bool selected,
     });
 
-/// A non-virtualized list with one keyboard stop.
+/// A collection with one keyboard stop.
 ///
 /// The caller owns the controller. Row content must be presentational.
 class KataList extends StatefulWidget {
@@ -30,14 +30,33 @@ class KataList extends StatefulWidget {
     this.onActivate,
     this.focusNode,
     this.autofocus = false,
-  });
+  }) : itemExtent = null;
 
+  /// Build only the viewport and cache of a bounded, scrollable list.
+  ///
+  /// Give the list finite width and height. Every item, including disabled
+  /// choices and any spacing, occupies [itemExtent] logical pixels. The
+  /// controller still holds the full collection.
+  const KataList.lazy({
+    super.key,
+    required this.controller,
+    required this.itemBuilder,
+    required double itemExtent,
+    this.axis = Axis.vertical,
+    this.onActivate,
+    this.focusNode,
+    this.autofocus = false,
+  }) : assert(itemExtent > 0 && itemExtent < double.infinity),
+       itemExtent = itemExtent;
+
+  /// Null for the eager constructor, where the host supplies scrolling.
+  final double? itemExtent;
   final SelectionController controller;
   final ChoiceBuilder itemBuilder;
   final bool autofocus;
 
   /// Layout and arrow-key axis. Horizontal lists follow ambient text direction.
-  /// The host supplies scrolling and handles movement on the other axis.
+  /// The host handles movement on the other axis.
   final Axis axis;
 
   /// Open an item by ID instead of toggling selection. In this mode, items
@@ -56,6 +75,10 @@ class _KataListState extends State<KataList> {
 
   final _defaultFocus = FocusNode(debugLabel: 'KataList');
   final _rows = <String, GlobalKey>{};
+  final _scroll = ScrollController(keepScrollOffset: false);
+  final _indices = <String, int>{};
+  double? _viewport;
+  bool _revealPending = false;
   late StreamSubscription<Transition> _subscription;
 
   @override
@@ -64,13 +87,26 @@ class _KataListState extends State<KataList> {
     _listen();
   }
 
+  void _indexRows() {
+    _indices.clear();
+    _rows.clear();
+    if (widget.itemExtent != null) {
+      for (final (index, item) in widget.controller.state.items.indexed) {
+        _indices[item.id] = index;
+      }
+    }
+  }
+
   void _listen() {
+    _indexRows();
     _subscription = widget.controller.events.listen((event) {
       if (event.outcome != Outcome.changed) {
         return;
       }
       final replaced = !identical(event.before.items, event.after.items);
-      if (replaced) {
+      if (replaced && widget.itemExtent != null) {
+        _indexRows();
+      } else if (replaced) {
         final current = event.after.items.map((item) => item.id).toSet();
         _rows.removeWhere((id, _) => !current.contains(id));
       }
@@ -85,25 +121,58 @@ class _KataListState extends State<KataList> {
   }
 
   void _revealActive() {
+    if (_revealPending) {
+      return;
+    }
+    _revealPending = true;
+    // A metrics notification can arrive after the layout frame has finished.
+    WidgetsBinding.instance.ensureVisualUpdate();
     WidgetsBinding.instance.addPostFrameCallback((_) {
+      _revealPending = false;
       if (!mounted || !_focus.hasFocus) {
         return;
       }
 
-      final row = _rows[widget.controller.state.active]?.currentContext;
+      final id = widget.controller.state.active;
+      final extent = widget.itemExtent;
+      if (extent != null) {
+        final index = _indices[id];
+        if (index != null && _scroll.hasClients) {
+          _revealIndex(index, extent);
+          _revealInParent(context);
+        }
+        return;
+      }
+
+      final row = _rows[id]?.currentContext;
       if (row == null) {
         return;
       }
 
-      // Reveal only the clipped edge, preserving the host scroll position
-      // when the active row is already visible.
-      for (final policy in const [
-        ScrollPositionAlignmentPolicy.keepVisibleAtStart,
-        ScrollPositionAlignmentPolicy.keepVisibleAtEnd,
-      ]) {
-        Scrollable.ensureVisible(row, alignmentPolicy: policy);
-      }
+      _revealInParent(row);
     });
+  }
+
+  // Scroll offsets follow logical item order even for a horizontal RTL rail.
+  void _revealIndex(int index, double extent) {
+    final position = _scroll.position;
+    final start = index * extent;
+    final end = start + extent;
+    final viewport = position.viewportDimension;
+    if (start < position.pixels || extent > viewport) {
+      _scroll.jumpTo(start);
+    } else if (end > position.pixels + viewport) {
+      _scroll.jumpTo(end - viewport);
+    }
+  }
+
+  void _revealInParent(BuildContext target) {
+    for (final policy in const [
+      ScrollPositionAlignmentPolicy.keepVisibleAtStart,
+      ScrollPositionAlignmentPolicy.keepVisibleAtEnd,
+    ]) {
+      Scrollable.ensureVisible(target, alignmentPolicy: policy);
+    }
   }
 
   @override
@@ -111,17 +180,23 @@ class _KataListState extends State<KataList> {
     super.didUpdateWidget(oldWidget);
     if (oldWidget.controller != widget.controller) {
       _subscription.cancel();
-      _rows.clear();
       _listen();
-      if (_focus.hasFocus) {
-        _revealActive();
-      }
+    } else if (oldWidget.itemExtent != widget.itemExtent) {
+      _indexRows();
+    }
+    final layoutChanged =
+        oldWidget.itemExtent != widget.itemExtent ||
+        oldWidget.axis != widget.axis;
+    if (_focus.hasFocus &&
+        (layoutChanged || oldWidget.controller != widget.controller)) {
+      _revealActive();
     }
   }
 
   @override
   void dispose() {
     _subscription.cancel();
+    _scroll.dispose();
     _defaultFocus.dispose();
     super.dispose();
   }
@@ -170,6 +245,42 @@ class _KataListState extends State<KataList> {
       );
     }
 
+    Widget buildRow(BuildContext context, Choice item) {
+      return Semantics(
+        key: widget.itemExtent == null
+            ? _rows.putIfAbsent(item.id, GlobalKey.new)
+            : ValueKey(item.id),
+        container: true,
+        excludeSemantics: true,
+        label: item.label,
+        enabled: item.enabled,
+        focusable: item.enabled,
+        focused: _focus.hasFocus && active == item.id,
+        button: opensItem,
+        selected: opensItem ? null : state.selected.contains(item.id),
+        onTap: item.enabled
+            ? () => activateRow(item.id, Origin.accessibility)
+            : null,
+        child: MouseRegion(
+          cursor: item.enabled
+              ? SystemMouseCursors.click
+              : SystemMouseCursors.forbidden,
+          child: GestureDetector(
+            behavior: HitTestBehavior.opaque,
+            onTap: item.enabled
+                ? () => activateRow(item.id, Origin.pointer)
+                : null,
+            child: widget.itemBuilder(
+              context,
+              item,
+              active: _focus.hasFocus && active == item.id,
+              selected: state.selected.contains(item.id),
+            ),
+          ),
+        ),
+      );
+    }
+
     return CallbackShortcuts(
       bindings: {
         for (final (key, delta) in [
@@ -188,11 +299,15 @@ class _KataListState extends State<KataList> {
               final edge =
                   key == LogicalKeyboardKey.home ||
                   key == LogicalKeyboardKey.end;
-              controller.move(
+              final outcome = controller.move(
                 edge ? delta * controller.state.items.length : delta,
                 extend: shift && !opensItem,
                 origin: Origin.keyboard,
               );
+              // A touch scroll may have hidden the cursor at a logical edge.
+              if (widget.itemExtent != null && outcome != Outcome.changed) {
+                _revealActive();
+              }
             },
         if (active != null)
           for (final key in const [
@@ -220,48 +335,50 @@ class _KataListState extends State<KataList> {
               _revealActive();
             }
           },
-          child: Flex(
-            direction: widget.axis,
-            mainAxisSize: MainAxisSize.min,
-            crossAxisAlignment: horizontal
-                ? CrossAxisAlignment.center
-                : CrossAxisAlignment.stretch,
-            children: [
-              for (final item in state.items)
-                Semantics(
-                  key: _rows.putIfAbsent(item.id, GlobalKey.new),
-                  container: true,
-                  excludeSemantics: true,
-                  label: item.label,
-                  enabled: item.enabled,
-                  focusable: item.enabled,
-                  focused: _focus.hasFocus && active == item.id,
-                  button: opensItem,
-                  selected: opensItem ? null : state.selected.contains(item.id),
-                  onTap: item.enabled
-                      ? () => activateRow(item.id, Origin.accessibility)
-                      : null,
-                  child: MouseRegion(
-                    cursor: item.enabled
-                        ? SystemMouseCursors.click
-                        : SystemMouseCursors.forbidden,
-                    child: GestureDetector(
-                      behavior: HitTestBehavior.opaque,
-                      onTap: item.enabled
-                          ? () => activateRow(item.id, Origin.pointer)
-                          : null,
-                      child: widget.itemBuilder(
-                        context,
-                        item,
-                        active: _focus.hasFocus && active == item.id,
-                        selected: state.selected.contains(item.id),
-                      ),
-                    ),
-                  ),
-                ),
-            ],
-          ),
+          child: _buildChoices(state, buildRow),
         ),
+      ),
+    );
+  }
+
+  Widget _buildChoices(
+    SelectionState state,
+    Widget Function(BuildContext, Choice) buildRow,
+  ) {
+    final extent = widget.itemExtent;
+    if (extent == null) {
+      return Flex(
+        direction: widget.axis,
+        mainAxisSize: MainAxisSize.min,
+        crossAxisAlignment: widget.axis == Axis.horizontal
+            ? CrossAxisAlignment.center
+            : CrossAxisAlignment.stretch,
+        children: [for (final item in state.items) buildRow(context, item)],
+      );
+    }
+
+    return NotificationListener<ScrollMetricsNotification>(
+      onNotification: (notification) {
+        // Metrics can change during a drag. Only a resize should move focus
+        // back into view without an explicit navigation request.
+        final viewport = notification.metrics.viewportDimension;
+        if (notification.depth == 0 && _viewport != viewport) {
+          _viewport = viewport;
+          if (_focus.hasFocus) {
+            _revealActive();
+          }
+        }
+        return false;
+      },
+      child: ListView.builder(
+        controller: _scroll,
+        scrollDirection: widget.axis,
+        padding: EdgeInsets.zero,
+        itemExtent: extent,
+        itemCount: state.items.length,
+        findChildIndexCallback: (key) =>
+            key is ValueKey<String> ? _indices[key.value] : null,
+        itemBuilder: (context, index) => buildRow(context, state.items[index]),
       ),
     );
   }
