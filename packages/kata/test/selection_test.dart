@@ -271,11 +271,17 @@ void main() {
         final old = c.state;
         final action = SelectionAction
             .values[random.nextInt(SelectionAction.values.length)];
+        final needsTarget = switch (action) {
+          SelectionAction.select ||
+          SelectionAction.deselect ||
+          SelectionAction.toggle ||
+          SelectionAction.highlight ||
+          SelectionAction.extend => true,
+          _ => false,
+        };
         final outcome = c.dispatch(
           action,
-          target: action == SelectionAction.clear
-              ? null
-              : items[random.nextInt(items.length)].id,
+          target: needsTarget ? items[random.nextInt(items.length)].id : null,
         );
         expect(c.state.selected, isNot(contains('b')));
         expect(c.state.active, isNot('b'));

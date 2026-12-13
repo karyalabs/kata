@@ -39,6 +39,10 @@ enum SelectionAction {
   clear,
   replace,
   setSelection,
+
+  /// Select every currently enabled choice in one local transition.
+  /// Preserve the cursor and clear the range anchor. Takes no target.
+  selectAll,
 }
 
 /// A read-only view of one revision of an ordered collection.
@@ -273,9 +277,12 @@ final class SelectionController {
         return finish(invalid);
       }
       next = selection;
-    } else if (action == SelectionAction.clear) {
-      if (target != null) throw ArgumentError('Clear takes no target');
-      next = {};
+    } else if (action == SelectionAction.clear ||
+        action == SelectionAction.selectAll) {
+      if (target != null) {
+        throw ArgumentError('${action.name} takes no target');
+      }
+      next = action == SelectionAction.selectAll ? _order.stops.toSet() : {};
       anchor = null;
     } else {
       final item = _byId[target];
@@ -306,6 +313,7 @@ final class SelectionController {
         case SelectionAction.deselect:
           next = {...before.selected}..remove(id);
         case SelectionAction.clear:
+        case SelectionAction.selectAll:
         case SelectionAction.setSelection:
         case SelectionAction.replace:
           throw StateError('Collection actions were handled above');

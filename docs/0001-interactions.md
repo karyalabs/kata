@@ -130,3 +130,15 @@ The constructor rejects invalid defaults with an ArgumentError. Later writes
 return Outcome.unknown or Outcome.disabled for the first invalid ID and leave
 the entire value intact. A successful change advances the revision once.
 Scoped ports remain open and must read again before writing.
+
+## Selecting a finite collection
+
+Dispatch `SelectionAction.selectAll` without a target to select every
+enabled choice in the current collection. The active row stays put, and
+the next Shift gesture starts a new range there. Later additions remain
+unselected. The action has no effect on rows that the controller has never
+loaded. Scoped agents still receive only their permitted row actions.
+
+In the Flutter list and native browser lab, focus the multi-select list and
+press Control+A or Command+A. This includes unmounted lazy rows. Flutter
+lists with an `onActivate` callback leave the shortcut to their parent.

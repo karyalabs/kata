@@ -262,7 +262,10 @@ class _Target {
           if (action == SelectionAction.clear)
             InspectionAction._(action.name, const [])
           else if (enabled.isNotEmpty)
-            InspectionAction._(action.name, enabled),
+            InspectionAction._(
+              action.name,
+              action == SelectionAction.selectAll ? const [] : enabled,
+            ),
       ],
       history: _history,
     );
