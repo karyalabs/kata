@@ -31,8 +31,19 @@ final class PickerQuery {
   final String text;
   final String _needle;
 
-  bool matches(Choice item) => item.label.toLowerCase().contains(_needle);
+  /// The default label match, also available inside a custom [PickerMatcher].
+  bool matches(Choice item) => matchesText(item.label);
+
+  /// Apply the default case-insensitive substring search to an alias.
+  bool matchesText(String candidate) =>
+      candidate.toLowerCase().contains(_needle);
 }
+
+/// Decide whether a choice matches a nonblank committed query.
+///
+/// Keep this synchronous and side-effect free. Matching controls visibility
+/// only. The controller still owns ordering, eligibility and selection.
+typedef PickerMatcher = bool Function(PickerQuery query, Choice item);
 
 /// An immutable snapshot. Choices and selection survive dismissal.
 final class PickerState {
@@ -131,6 +142,7 @@ final class PickerController {
   PickerController(
     Iterable<Choice> choices, {
     this.mode = PickerMode.single,
+    this.matcher,
     Iterable<String> initialSelection = const [],
   }) : _byId = _indexChoices(choices) {
     final selected = Set<String>.unmodifiable(initialSelection);
@@ -147,11 +159,18 @@ final class PickerController {
   }
 
   final PickerMode mode;
+
+  /// Overrides [PickerQuery.matches] during search and collection refresh.
+  /// A blank query always shows every row. If matching throws, the error
+  /// propagates and no partial results or transitions are published.
+  final PickerMatcher? matcher;
+
   Map<String, Choice> _byId;
   List<Choice> get items => state.items;
 
   final _events = StreamController<PickerTransition>.broadcast(sync: true);
   bool _notifying = false;
+  bool _matching = false;
   Object? _pendingRefresh;
   late PickerState _state;
 
@@ -171,6 +190,10 @@ final class PickerController {
   /// direct replacement, query change, open, dismissal or disposal intervenes.
   /// Loading errors propagate to the caller even for superseded requests.
   Future<Outcome> refreshItems(Future<Iterable<Choice>> snapshot) async {
+    if (_matching) {
+      snapshot.ignore();
+      throw StateError('Cannot start a refresh from a picker matcher');
+    }
     final request = Object();
     _pendingRefresh = request;
     bool isCurrent() => !_events.isClosed && _pendingRefresh == request;
@@ -199,6 +222,7 @@ final class PickerController {
   /// the cursor disappears, prefer its next surviving visible neighbor, then
   /// the previous one, then the first available result. Never invoke a command.
   Outcome replaceItems(Iterable<Choice> choices) {
+    _checkWrite(Origin.app);
     return _replaceItems(_indexChoices(choices));
   }
 
@@ -228,7 +252,7 @@ final class PickerController {
 
   PickerState _refreshOpen(List<Choice> rows, Set<String> selected) {
     final query = state.query;
-    final matches = List<Choice>.unmodifiable(rows.where(query.matches));
+    final matches = _filter(rows, query);
     final order = _enabledOrder(matches);
     final active = order.restore(
       state.active,
@@ -285,8 +309,9 @@ final class PickerController {
       return _publish(PickerAction.search, origin);
     }
 
+    _checkWrite(origin);
     final query = PickerQuery(text);
-    final matches = List<Choice>.unmodifiable(items.where(query.matches));
+    final matches = _filter(items, query);
     final active = state.active;
     final index = active == null
         ? -1
@@ -300,6 +325,23 @@ final class PickerController {
       activeIndex: index < 0 ? _firstEnabled(matches) : index,
     );
     return _publish(PickerAction.search, origin, next: next);
+  }
+
+  List<Choice> _filter(List<Choice> rows, PickerQuery query) {
+    if (query._needle.isEmpty) {
+      return rows;
+    }
+    final match = matcher;
+    if (match == null) {
+      return List.unmodifiable(rows.where(query.matches));
+    }
+
+    _matching = true;
+    try {
+      return List.unmodifiable(rows.where((row) => match(query, row)));
+    } finally {
+      _matching = false;
+    }
   }
 
   int? _firstEnabled(List<Choice> choices) {
@@ -469,6 +511,21 @@ final class PickerController {
     return _publish(action, origin, target: id, next: next);
   }
 
+  void _checkWrite(Origin origin) {
+    if (_events.isClosed) {
+      throw StateError('PickerController disposed');
+    }
+    if (_notifying) {
+      throw StateError('Cannot write from a picker observer');
+    }
+    if (origin == Origin.agent) {
+      throw ArgumentError('No agent port is available for pickers');
+    }
+    if (_matching) {
+      throw StateError('Cannot write from a picker matcher');
+    }
+  }
+
   /// Publish exactly once per intent. Only a new snapshot advances the revision.
   Outcome _publish(
     PickerAction action,
@@ -479,16 +536,7 @@ final class PickerController {
     Outcome? rejection,
     Map<String, Choice>? replacement,
   }) {
-    if (_events.isClosed) {
-      throw StateError('PickerController disposed');
-    }
-    if (_notifying) {
-      throw StateError('Cannot write from a picker observer');
-    }
-    if (origin == Origin.agent) {
-      throw ArgumentError('No agent port is available for pickers');
-    }
-
+    _checkWrite(origin);
     assert(next == null || rejection == null);
     final before = state;
     final outcome = next == null
@@ -526,8 +574,8 @@ final class PickerController {
   }
 
   void dispose() {
-    if (_notifying) {
-      throw StateError('Cannot dispose from an observer');
+    if (_notifying || _matching) {
+      throw StateError('Cannot dispose from a picker callback');
     }
     unawaited(_events.close());
   }

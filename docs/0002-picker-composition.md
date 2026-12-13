@@ -257,3 +257,31 @@ position. Reordering tags advances the revision, while replaying the same
 order returns `Outcome.unchanged`. The open editor retains its query and
 cursor. A pending collection refresh reconciles the latest value when it
 arrives. On the next open, the first selected row in display order is active.
+
+## Search aliases and localized labels
+
+A picker can accept a transliteration while keeping the original label
+on screen and in the accessibility tree. Key aliases by stable ID so that
+choices with identical labels can have different search terms.
+
+```dart
+const aliases = {'jp': 'Tokyo', 'de': 'Munich'};
+final cities = PickerController(
+  const [Choice('jp', '東京'), Choice('de', 'München')],
+  matcher: (query, city) {
+    final alias = aliases[city.id];
+    return query.matches(city) ||
+        (alias != null && query.matchesText(alias));
+  },
+);
+```
+
+Both helpers use the default trimmed, case-insensitive substring rule.
+Use `query.text` for a different policy. Empty and whitespace-only queries
+show every row without calling the matcher. Flutter waits for IME composition
+to finish before sending a query.
+
+Keep matching synchronous, deterministic and free of side effects. A search
+or changed collection evaluates the policy in source order, including
+disabled choices. Matching affects visibility only. If the matcher throws,
+the error reaches the caller and the previous snapshot stays intact.

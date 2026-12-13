@@ -236,6 +236,72 @@ void main() {
     expect(picker.state.visible.single.id, 'orbit');
   });
 
+  testWidgets('only committed aliases match and keep the spoken label', (
+    tester,
+  ) async {
+    final queries = <String>{};
+    final picker = PickerController(
+      const [Choice('fr', 'Paris'), Choice('jp', '東京')],
+      matcher: (query, city) {
+        queries.add(query.text);
+        return query.matches(city) ||
+            (city.id == 'jp' && query.matchesText('Tokyo'));
+      },
+    );
+    addTearDown(picker.dispose);
+    await openPicker(tester, picker);
+
+    tester.testTextInput.updateEditingValue(
+      const TextEditingValue(
+        text: 'tok',
+        composing: TextRange(start: 0, end: 3),
+        selection: TextSelection.collapsed(offset: 3),
+      ),
+    );
+    await tester.pump();
+    expect(queries, isEmpty);
+    expect(picker.state.active, 'fr');
+
+    await tester.enterText(editor, 'tokyo');
+    await tester.pump();
+    expect(queries, {'tokyo'});
+    expect(picker.state.active, 'jp');
+    expect(find.bySemanticsLabel('東京'), findsOneWidget);
+    await tester.sendKeyEvent(LogicalKeyboardKey.enter);
+    await tester.pumpAndSettle();
+    expect(picker.state.selected, {'jp'});
+  });
+
+  testWidgets('a failed matcher restores the last committed editor text', (
+    tester,
+  ) async {
+    final picker = PickerController(
+      const [Choice('fr', 'Paris'), Choice('jp', 'Tokyo')],
+      matcher: (query, city) {
+        if (query.text == 'fail') {
+          throw FormatException('Invalid alias');
+        }
+        return query.matches(city);
+      },
+    );
+    addTearDown(picker.dispose);
+    await openPicker(tester, picker);
+    await tester.enterText(editor, 'tok');
+    await tester.pump();
+
+    await tester.enterText(editor, 'fail');
+    expect(tester.takeException(), isA<FormatException>());
+    await tester.pump();
+    final field = tester.widget<EditableText>(editor);
+    expect(field.controller.text, 'tok');
+    expect(field.focusNode.hasFocus, isTrue);
+    expect(picker.state.active, 'jp');
+
+    await tester.enterText(editor, 'par');
+    await tester.pump();
+    expect(picker.state.active, 'fr');
+  });
+
   testWidgets('IME edits reach the query only after composition ends', (
     tester,
   ) async {

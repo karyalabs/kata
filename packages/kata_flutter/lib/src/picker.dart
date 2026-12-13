@@ -143,7 +143,14 @@ class _KataPickerState extends State<KataPicker> {
       return;
     }
     if (_text.text != _picker.state.query.text) {
-      _picker.search(_text.text, origin: Origin.keyboard);
+      try {
+        _picker.search(_text.text, origin: Origin.keyboard);
+      } catch (_) {
+        // A failed matcher leaves the previous results active. Keep the
+        // editor aligned with the query that Enter would commit against.
+        _syncText();
+        rethrow;
+      }
     }
   }
 
