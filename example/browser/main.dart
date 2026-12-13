@@ -14,7 +14,13 @@ void main() {
   view.mount();
   element('startup').remove();
   element('lab').removeAttribute('hidden');
-  _followLink();
+  // Fragment navigation can blur a control after DOMContentLoaded. Wait for
+  // the initial jump and respect focus that already belongs to another control.
+  window.onLoad.first.then((_) {
+    if (document.activeElement == document.body) {
+      _followLink();
+    }
+  });
   window.addEventListener('hashchange', ((Event _) => _followLink()).toJS);
 }
 

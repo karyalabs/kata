@@ -60,3 +60,40 @@ for (const { name, host, steps } of scenarios) {
     }
   });
 }
+
+for (const [fragment, target] of Object.entries({
+  list: 'projects',
+  picker: 'picker-trigger',
+  commands: 'commands-trigger',
+  tags: 'tags-trigger',
+})) {
+  test(`opening #${fragment} sends the first key to its control`, async (t) => {
+    const page = await browser.newPage();
+    t.after(() => page.close());
+    await page.goto(`${lab.href}#${fragment}`);
+
+    assert.equal(await page.evaluate(() => document.activeElement.id), target);
+    await page.keyboard.press('Space');
+
+    if (fragment === 'list') {
+      const selected = page.locator('#projects [aria-selected=true]');
+      assert.equal(await selected.getAttribute('id', { timeout: 1500 }), 'atlas');
+    } else {
+      assert.equal(
+        await page.evaluate(() => document.activeElement.id),
+        `${fragment}-search`,
+      );
+    }
+  });
+}
+
+test('a late load event preserves focus that already moved', async (t) => {
+  const page = await browser.newPage();
+  t.after(() => page.close());
+  await page.addInitScript(() => {
+    window.addEventListener('load', () => document.querySelector('#theme').focus());
+  });
+
+  await page.goto(`${lab.href}#list`);
+  assert.equal(await page.evaluate(() => document.activeElement.id), 'theme');
+});
