@@ -80,4 +80,51 @@ void main() {
       expect(find.text('Selection lab'), findsOneWidget);
     },
   );
+
+  Future<void> toggleSaved(WidgetTester tester) async {
+    await press(tester, LogicalKeyboardKey.select);
+    await press(tester, LogicalKeyboardKey.select);
+  }
+
+  testWidgets('the last removal transfers focus and the shelf can return', (
+    tester,
+  ) async {
+    await openCatalog(tester);
+    await toggleSaved(tester);
+    expect(find.text('My list'), findsOneWidget);
+    expectCursor(tester, 'Sunward, saved');
+    await press(tester, LogicalKeyboardKey.arrowDown);
+    expectCursor(tester, 'Sunward, saved in My list');
+    await press(tester, LogicalKeyboardKey.select);
+    expectCursor(tester, 'Remove from my list');
+    await press(tester, LogicalKeyboardKey.select);
+    expect(find.text('My list'), findsNothing);
+    expectCursor(tester, 'After Rain');
+
+    await toggleSaved(tester);
+    await press(tester, LogicalKeyboardKey.arrowUp);
+    await press(tester, LogicalKeyboardKey.delete);
+    expect(find.text('My list'), findsNothing);
+    expectCursor(tester, 'After Rain');
+  });
+
+  testWidgets('removing a saved title keeps its neighbor in the same shelf', (
+    tester,
+  ) async {
+    await openCatalog(tester);
+    await toggleSaved(tester);
+    await press(tester, LogicalKeyboardKey.arrowRight);
+    await toggleSaved(tester);
+    await press(tester, LogicalKeyboardKey.arrowDown);
+    await toggleSaved(tester);
+    expect(find.text('My list'), findsOneWidget);
+    await press(tester, LogicalKeyboardKey.select);
+    expect(find.text('Night Swim'), findsOneWidget);
+    expectCursor(tester, 'Remove from my list');
+    await press(tester, LogicalKeyboardKey.arrowRight);
+    expectCursor(tester, 'Back to titles');
+    await press(tester, LogicalKeyboardKey.select);
+    await press(tester, LogicalKeyboardKey.delete);
+    expectCursor(tester, 'After Rain');
+  });
 }

@@ -28,9 +28,17 @@ enum Origin { app, pointer, keyboard, accessibility, agent }
 enum Outcome { changed, unchanged, disabled, unknown, denied, stale, revoked }
 
 /// Absolute writes are safe to retry. Toggle is reserved for local callers.
-enum SelectionAction { select, deselect, toggle, extend, highlight, clear }
+enum SelectionAction {
+  select,
+  deselect,
+  toggle,
+  extend,
+  highlight,
+  clear,
+  replace,
+}
 
-/// A read-only view of one revision of a fixed, ordered collection.
+/// A read-only view of one revision of an ordered collection.
 final class SelectionState {
   SelectionState._(
     this.items,
@@ -85,14 +93,92 @@ final class SelectionController {
     );
   }
 
-  late final Map<String, Choice> _byId;
-  late final List<String> _enabled;
+  late Map<String, Choice> _byId;
+  int _generation = 0;
+  late List<String> _enabled;
   late SelectionState _state;
   final _events = StreamController<Transition>.broadcast(sync: true);
   bool _dispatching = false;
 
   SelectionState get state => _state;
   Stream<Transition> get events => _events.stream;
+
+  /// Replace the ordered choices in one transition. A real change closes
+  /// existing ports. Equivalent input preserves the revision and permissions.
+  ///
+  /// Keep enabled selections and anchor. If the active ID disappears, prefer
+  /// the next surviving enabled neighbor in the old order, then the previous
+  /// one, then the first enabled choice in the new list.
+  Outcome replaceItems(Iterable<Choice> items) {
+    final indexed = _indexChoices(items);
+    return _apply(
+      SelectionAction.replace,
+      null,
+      Origin.app,
+      replacement: indexed,
+    );
+  }
+
+  Outcome _replace(Map<String, Choice> indexed) {
+    final rows = List<Choice>.unmodifiable(indexed.values);
+    if (_sameRows(state.items, rows)) {
+      return Outcome.unchanged;
+    }
+
+    final enabled = <String>{
+      for (final item in rows)
+        if (item.enabled) item.id,
+    };
+    final active = _recoverActive(enabled);
+    final anchor = enabled.contains(state.anchor) ? state.anchor : null;
+    final selected = state.selected.where(enabled.contains);
+
+    _state = SelectionState._(
+      rows,
+      state.revision + 1,
+      active,
+      anchor,
+      selected,
+    );
+    _byId = indexed;
+    _enabled = enabled.toList();
+    _generation++;
+    return Outcome.changed;
+  }
+
+  bool _sameRows(List<Choice> before, List<Choice> after) {
+    if (before.length != after.length) {
+      return false;
+    }
+    for (final (index, row) in before.indexed) {
+      final other = after[index];
+      if (row.id != other.id ||
+          row.label != other.label ||
+          row.enabled != other.enabled) {
+        return false;
+      }
+    }
+    return true;
+  }
+
+  String? _recoverActive(Set<String> enabled) {
+    final active = state.active;
+    if (active == null || enabled.contains(active)) {
+      return active ?? enabled.firstOrNull;
+    }
+    final index = _enabled.indexOf(active);
+    for (final id in _enabled.skip(index + 1)) {
+      if (enabled.contains(id)) {
+        return id;
+      }
+    }
+    for (var i = index - 1; i >= 0; i--) {
+      if (enabled.contains(_enabled[i])) {
+        return _enabled[i];
+      }
+    }
+    return enabled.firstOrNull;
+  }
 
   /// Move by enabled positions, stopping at either end.
   Outcome move(int delta, {bool extend = false, Origin origin = Origin.app}) {
@@ -107,7 +193,7 @@ final class SelectionController {
     );
   }
 
-  /// Apply one local intent. Only [SelectionAction.clear] omits the target.
+  /// Apply one local intent. Use [replaceItems] for host collection changes.
   Outcome dispatch(
     SelectionAction action, {
     String? target,
@@ -124,6 +210,7 @@ final class SelectionController {
     String? target,
     Origin origin, {
     Outcome? rejection,
+    Map<String, Choice>? replacement,
   }) {
     if (_events.isClosed) throw StateError('SelectionController disposed');
     if (_dispatching) {
@@ -143,6 +230,11 @@ final class SelectionController {
     }
 
     if (rejection != null) return finish(rejection);
+    if (action == SelectionAction.replace) {
+      return finish(
+        replacement == null ? Outcome.denied : _replace(replacement),
+      );
+    }
     var active = before.active;
     var anchor = before.anchor;
     final next = {...before.selected};
@@ -175,7 +267,8 @@ final class SelectionController {
         case SelectionAction.deselect:
           next.remove(id);
         case SelectionAction.clear:
-          throw StateError('Clear was handled above');
+        case SelectionAction.replace:
+          throw StateError('Collection actions were handled above');
       }
     }
     if (active == before.active &&
@@ -215,7 +308,8 @@ final class SelectionPort {
     this._controller, {
     required Iterable<String> visible,
     Iterable<String> writable = const [],
-  }) : _visible = Set.unmodifiable(visible),
+  }) : _generation = _controller._generation,
+       _visible = Set.unmodifiable(visible),
        _writable = Set.unmodifiable(writable) {
     if (!_visible.containsAll(_writable) ||
         !_controller._byId.keys.toSet().containsAll(_visible)) {
@@ -224,12 +318,16 @@ final class SelectionPort {
   }
 
   final SelectionController _controller;
+  final int _generation;
   final Set<String> _visible;
   final Set<String> _writable;
   bool _revoked = false;
 
-  /// A revoked port or a disposed owner no longer accepts reads or writes.
-  bool get isClosed => _revoked || _controller._events.isClosed;
+  /// A revoked port, replaced collection or disposed owner closes access.
+  bool get isClosed =>
+      _revoked ||
+      _controller._events.isClosed ||
+      _generation != _controller._generation;
 
   void revoke() => _revoked = true;
 

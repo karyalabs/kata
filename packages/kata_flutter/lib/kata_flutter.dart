@@ -66,8 +66,16 @@ class _KataListState extends State<KataList> {
       if (event.outcome != Outcome.changed) {
         return;
       }
+      final replaced = !identical(event.before.items, event.after.items);
+      if (replaced) {
+        final current = event.after.items.map((item) => item.id).toSet();
+        _rows.removeWhere((id, _) => !current.contains(id));
+      }
+
       setState(() {});
-      if (event.before.active != event.after.active && _focus.hasFocus) {
+      // Reordering can push an unchanged cursor outside the viewport.
+      if (_focus.hasFocus &&
+          (replaced || event.before.active != event.after.active)) {
         _revealActive();
       }
     });
@@ -102,6 +110,9 @@ class _KataListState extends State<KataList> {
       _subscription.cancel();
       _rows.clear();
       _listen();
+      if (_focus.hasFocus) {
+        _revealActive();
+      }
     }
   }
 
@@ -141,6 +152,21 @@ class _KataListState extends State<KataList> {
     final rtl = horizontal && Directionality.of(context) == TextDirection.rtl;
     final opensItem = widget.onActivate != null;
 
+    void activateRow(String id, Origin origin) {
+      // A pointer or semantic tap can arrive after replacement but before
+      // Flutter has rebuilt the old tile, even when the ID was reused.
+      if (!identical(state.items, controller.state.items)) {
+        return;
+      }
+      _activate(
+        id,
+        origin,
+        extend:
+            origin == Origin.pointer &&
+            HardwareKeyboard.instance.isShiftPressed,
+      );
+    }
+
     return CallbackShortcuts(
       bindings: {
         for (final (key, delta) in [
@@ -160,7 +186,7 @@ class _KataListState extends State<KataList> {
                   key == LogicalKeyboardKey.home ||
                   key == LogicalKeyboardKey.end;
               controller.move(
-                edge ? delta * state.items.length : delta,
+                edge ? delta * controller.state.items.length : delta,
                 extend: shift && !opensItem,
                 origin: Origin.keyboard,
               );
@@ -210,7 +236,7 @@ class _KataListState extends State<KataList> {
                   button: opensItem,
                   selected: opensItem ? null : state.selected.contains(item.id),
                   onTap: item.enabled
-                      ? () => _activate(item.id, Origin.accessibility)
+                      ? () => activateRow(item.id, Origin.accessibility)
                       : null,
                   child: MouseRegion(
                     cursor: item.enabled
@@ -219,11 +245,7 @@ class _KataListState extends State<KataList> {
                     child: GestureDetector(
                       behavior: HitTestBehavior.opaque,
                       onTap: item.enabled
-                          ? () => _activate(
-                              item.id,
-                              Origin.pointer,
-                              extend: HardwareKeyboard.instance.isShiftPressed,
-                            )
+                          ? () => activateRow(item.id, Origin.pointer)
                           : null,
                       child: widget.itemBuilder(
                         context,

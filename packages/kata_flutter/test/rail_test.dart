@@ -75,4 +75,68 @@ void main() {
     expect(controller.state.active, 'c');
     expect(controller.state.selected, isEmpty);
   });
+
+  testWidgets('an old semantic action cannot open a recycled ID', (
+    tester,
+  ) async {
+    await mount(tester);
+    final last = tester.getSemantics(find.bySemanticsLabel('Last'));
+    controller.replaceItems(const [Choice('c', 'New title')]);
+    last.owner!.performAction(last.id, SemanticsAction.tap);
+    expect(opened, isEmpty);
+    await tester.pumpAndSettle();
+
+    await tester.sendKeyEvent(LogicalKeyboardKey.select);
+    expect(opened, ['c']);
+  });
+
+  testWidgets('a pointer tap on a removed card cannot open it', (tester) async {
+    await mount(tester);
+    controller.replaceItems([]);
+    await tester.tap(find.text('First'));
+    await tester.pumpAndSettle();
+    expect(opened, isEmpty);
+    expect(find.text('First'), findsNothing);
+  });
+
+  testWidgets(
+    'reordering reveals the focused ID and removal reveals its neighbor',
+    (tester) async {
+      await tester.pumpWidget(
+        WidgetsApp(
+          color: const Color(0xffffffff),
+          builder: (_, _) => Center(
+            child: SizedBox(
+              width: 120,
+              child: SingleChildScrollView(
+                scrollDirection: Axis.horizontal,
+                child: KataList(
+                  controller: controller,
+                  axis: Axis.horizontal,
+                  autofocus: true,
+                  itemBuilder:
+                      (_, item, {required active, required selected}) =>
+                          SizedBox(
+                            width: 120,
+                            child: Text(
+                              active ? 'Active ${item.id}' : item.label,
+                            ),
+                          ),
+                ),
+              ),
+            ),
+          ),
+        ),
+      );
+      await tester.pumpAndSettle();
+      expect(find.text('Active a').hitTestable(), findsOneWidget);
+
+      controller.replaceItems(controller.state.items.reversed);
+      await tester.pumpAndSettle();
+      expect(find.text('Active a').hitTestable(), findsOneWidget);
+      controller.replaceItems(const [Choice('c', 'Last'), Choice('d', 'New')]);
+      await tester.pumpAndSettle();
+      expect(find.text('Active c').hitTestable(), findsOneWidget);
+    },
+  );
 }

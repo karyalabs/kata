@@ -39,7 +39,8 @@ void main() {
   tags. A registration has its own ID and history. Replacing a controller
   requires a fresh registration even when the revision starts at zero.
 - A choice number is its one-based position in the original collection.
-  Filtering preserves those numbers. A target outside the collection maps
+  Filtering and reordering preserve those numbers. New or reintroduced IDs
+  receive fresh numbers after `replaceItems`. A target outside the collection maps
   to null. Choice numbers have meaning only within the same registration.
 - `active` reports the logical cursor. Keyboard focus belongs to the host.
   A host should display both separately. An anchor applies only to lists.

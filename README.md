@@ -63,6 +63,17 @@ to select a range. The list takes one Tab stop and skips archived projects.
 The lab follows your system theme. You can switch themes in the header
 without losing your selection.
 
+### Try TV navigation
+
+Open [Kata TV](https://karyalabs.dev/kata/app/flutter/#/tv) and use the arrows
+to browse. Right skips the unavailable title. Press Enter or Select to open
+a title, then choose **Add to my list**. Down from Continue watching enters
+the new shelf. Save another title and try removing the first one.
+
+Each shelf remembers its cursor. Removing the last saved title moves focus
+to Short films. Back or Escape closes details without editing. The watchlist
+resets when you exit the catalog.
+
 ### Try a stale request
 
 1. Click **Queue Orbit request**. The simulator saves the current revision.
@@ -109,6 +120,18 @@ agent access only to the operations and projects it needs.
 
 For a queued or serialized action, use a [versioned selection session](docs/0004-selection-sessions.md).
 It checks both the session and the revision when applying a request.
+
+### Updating a list
+
+Call `controller.replaceItems(choices)` when the host updates a list. Keep
+IDs stable across reorders. If the active item disappears or becomes disabled,
+Kata tries the next surviving enabled item in the old order, then the previous
+one, then the first enabled item in the new list. Disabled or missing items
+lose selection. An empty list has no cursor.
+
+A change to order, labels, IDs or eligibility closes existing selection ports
+and their agent sessions. Issue fresh grants after reviewing the new list.
+Equivalent input leaves the revision and grants intact.
 
 ## Project layout
 
