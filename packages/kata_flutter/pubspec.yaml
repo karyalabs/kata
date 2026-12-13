@@ -1,4 +1,7 @@
 name: kata_flutter
+description: Flutter bindings for Kata lists, searchable pickers and focus navigation with custom widget builders.
+repository: https://github.com/karyalabs/kata/tree/main/packages/kata_flutter
+issue_tracker: https://github.com/karyalabs/kata/issues
 version: 0.0.1-dev.0
 publish_to: none
 resolution: workspace
