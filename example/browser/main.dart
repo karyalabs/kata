@@ -15,26 +15,55 @@ void main() {
   view.mount();
   element('startup').remove();
   element('lab').removeAttribute('hidden');
+  _mountNavigation();
+}
+
+void _mountNavigation() {
+  // Following the current fragment again does not emit hashchange. Handle
+  // that case for both the overview links and the example headings.
+  final links = document.querySelectorAll('a[href^="#"]');
+  for (var i = 0; i < links.length; i++) {
+    final link = links.item(i)! as HTMLAnchorElement;
+    link.onClick.listen((event) {
+      if (link.hash != window.location.hash ||
+          event.button != 0 ||
+          event.ctrlKey ||
+          event.metaKey ||
+          event.shiftKey ||
+          event.altKey) {
+        return;
+      }
+      event.preventDefault();
+      document.getElementById(link.hash.substring(1))?.scrollIntoView();
+      _followLink();
+    });
+  }
+
   // Fragment navigation can blur a control after DOMContentLoaded. Wait for
   // the initial jump and respect focus that already belongs to another control.
   window.onLoad.first.then((_) {
-    if (document.activeElement == document.body) {
-      _followLink();
-    }
+    _followLink(moveFocus: document.activeElement == document.body);
   });
   window.addEventListener('hashchange', ((Event _) => _followLink()).toJS);
 }
 
-void _followLink() {
-  final target = switch (window.location.hash) {
-    '#picker' || '#picker-trigger' => 'picker-trigger',
-    '#commands' => 'commands-trigger',
-    '#tags' => 'tags-trigger',
-    '#projects' || '#list' => 'projects',
+void _followLink({bool moveFocus = true}) {
+  final example = switch (window.location.hash) {
+    '#picker' || '#picker-trigger' => 'picker',
+    '#commands' => 'commands',
+    '#tags' => 'tags',
+    '#projects' || '#list' => 'list',
     _ => null,
   };
-  if (target != null) {
-    element(target).focus();
+  document.querySelector('nav [aria-current]')?.removeAttribute('aria-current');
+  if (example == null) {
+    return;
+  }
+  document
+      .querySelector('nav a[href="#$example"]')
+      ?.setAttribute('aria-current', 'location');
+  if (moveFocus) {
+    element(example == 'list' ? 'projects' : '$example-trigger').focus();
   }
 }
 

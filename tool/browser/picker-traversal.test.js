@@ -102,3 +102,42 @@ test('a late load event preserves focus that already moved', async (t) => {
   await page.goto(`${lab.href}#list`);
   assert.equal(await page.evaluate(() => document.activeElement.id), 'theme');
 });
+
+test('revisiting the same example link focuses the control again', async (t) => {
+  const page = await browser.newPage();
+  t.after(() => page.close());
+  await page.goto(`${lab.href}#picker`);
+  const current = page.locator('nav a[href="#picker"]');
+  const trigger = page.locator('#picker-trigger');
+  const historyLength = await page.evaluate(() => history.length);
+
+  await current.focus();
+  await page.keyboard.press('Enter');
+  assert.ok(await trigger.evaluate((node) => node === document.activeElement));
+  await page.keyboard.press('Space');
+  assert.ok(await page.locator('#picker-search').isVisible());
+  await page.keyboard.press('Escape');
+
+  await page.locator('#picker-title a').click();
+  assert.ok(await trigger.evaluate((node) => node === document.activeElement));
+  assert.equal(await page.evaluate(() => history.length), historyLength);
+});
+
+test('example navigation follows fragment aliases and browser history', async (t) => {
+  const page = await browser.newPage();
+  t.after(() => page.close());
+  await page.goto(`${lab.href}#projects`);
+  const current = page.locator('nav [aria-current="location"]');
+  assert.equal(await current.count(), 1);
+  assert.equal(await current.getAttribute('href'), '#list');
+
+  await page.locator('nav a[href="#tags"]').click();
+  await page.locator('#tags-trigger:focus').waitFor();
+  assert.equal(await current.getAttribute('href'), '#tags');
+
+  await page.goBack();
+  await page.locator('#projects:focus').waitFor();
+  assert.equal(await current.getAttribute('href'), '#list');
+  await page.evaluate(() => { location.hash = '#unknown'; });
+  await current.waitFor({ state: 'detached' });
+});
