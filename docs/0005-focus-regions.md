@@ -36,6 +36,37 @@ Use stable IDs independent of position and translated labels. Place each
 supplied widget once and keep it mounted. Use `enabled: false` to keep an
 unavailable group visible. The region excludes its descendants from focus.
 
+## Nested regions on the same axis
+
+A delivery form can treat the address as one group while its inner region
+moves through Street and City. Set `bubbleAtEdge: true` on the inner region
+to let the same Down key continue to the next group after City. Up from
+the next group returns to City. The outer region remembers the last field
+that actually received focus.
+
+```dart
+KataFocusGroup address(Widget street, Widget city) {
+  return KataFocusGroup(
+    id: 'address',
+    child: KataFocusRegion(
+      bubbleAtEdge: true,
+      groups: [
+        KataFocusGroup(id: 'street', child: street),
+        KataFocusGroup(id: 'city', child: city),
+      ],
+      builder: (_, fields) => Column(children: fields),
+    ),
+  );
+}
+```
+
+Both ordered and spatial regions hold arrows at their edges by default.
+When bubbling is enabled, a successful local move still consumes the key,
+including a wrap to a different stop. A single eligible stop can yield
+to an ancestor. Flutter delivers the original event, so an ancestor can
+use its own axis, reading direction or shortcut. Keep the outermost region
+at the default if focus should stop there.
+
 ## Mounted fields that are hidden
 
 Both ordered and spatial regions skip fields under Flutter's `Offstage`

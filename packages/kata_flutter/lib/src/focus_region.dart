@@ -31,6 +31,7 @@ class KataFocusRegion extends StatefulWidget {
     required this.builder,
     this.axis = Axis.vertical,
     this.autofocus = false,
+    this.bubbleAtEdge = false,
     this.wrap = false,
   }) : groups = List.unmodifiable(groups),
        spatial = false,
@@ -38,12 +39,13 @@ class KataFocusRegion extends StatefulWidget {
 
   /// Resolve all four arrows from the screen bounds of each group's entry.
   /// Use one group per target in a mounted, freeform layout. Physical arrows
-  /// keep their meaning in RTL. An edge holds focus without wrapping.
+  /// keep their meaning in RTL. Edges hold focus by default.
   KataFocusRegion.spatial({
     super.key,
     required Iterable<KataFocusGroup> groups,
     required this.builder,
     this.autofocus = false,
+    this.bubbleAtEdge = false,
     this.onDecision,
   }) : groups = List.unmodifiable(groups),
        spatial = true,
@@ -63,6 +65,13 @@ class KataFocusRegion extends StatefulWidget {
 
   /// Ask Flutter to enter the first available group when the region mounts.
   final bool autofocus;
+
+  /// Let an ancestor handle the same arrow when no local move is possible.
+  ///
+  /// Use this on an inner region to leave it at either end. A successful
+  /// wrap stays local. With a single eligible group, the arrow can bubble.
+  /// Leave false to consume the arrow and keep focus at the edge.
+  final bool bubbleAtEdge;
 
   /// Continue from the opposite edge instead of stopping at the boundary.
   final bool wrap;
@@ -197,14 +206,16 @@ class _KataFocusRegionState extends State<KataFocusRegion> {
     });
   }
 
-  void _move(Object source, int delta) {
+  bool _move(Object source, int delta) {
     final target = _available().move(source, delta, wrap: widget.wrap);
-    if (target != source) {
-      _requestEntry(_anchors[target]?.entry);
+    if (target == null || target == source) {
+      return false;
     }
+    _requestEntry(_anchors[target]?.entry);
+    return true;
   }
 
-  void _moveSpatially(Object source, SpatialDirection direction) {
+  bool _moveSpatially(Object source, SpatialDirection direction) {
     final entries = {
       for (final group in widget.groups)
         group.id: group.enabled ? _anchors[group.id]?.entry : null,
@@ -221,10 +232,12 @@ class _KataFocusRegionState extends State<KataFocusRegion> {
     final target = entries[decision.destination];
     _previous = decision;
     _expected = target;
-    if (target != null && decision.destination != source) {
+    final moved = target != null && decision.destination != source;
+    if (moved) {
       _requestEntry(target);
     }
     widget.onDecision?.call(decision);
+    return moved;
   }
 
   void _requestEntry(FocusNode? target) {
@@ -271,34 +284,54 @@ class _KataFocusRegionState extends State<KataFocusRegion> {
     );
   }
 
-  Map<ShortcutActivator, VoidCallback> _bindings(
-    BuildContext context,
-    Object id,
-  ) {
-    if (widget.spatial) {
-      return {
-        for (final (key, direction) in const [
-          (LogicalKeyboardKey.arrowLeft, SpatialDirection.left),
-          (LogicalKeyboardKey.arrowRight, SpatialDirection.right),
-          (LogicalKeyboardKey.arrowUp, SpatialDirection.up),
-          (LogicalKeyboardKey.arrowDown, SpatialDirection.down),
-        ])
-          SingleActivator(key): () => _moveSpatially(id, direction),
-      };
+  KeyEventResult _onKey(Object id, KeyEvent event) {
+    final direction = switch (event.logicalKey) {
+      LogicalKeyboardKey.arrowLeft => SpatialDirection.left,
+      LogicalKeyboardKey.arrowRight => SpatialDirection.right,
+      LogicalKeyboardKey.arrowUp => SpatialDirection.up,
+      LogicalKeyboardKey.arrowDown => SpatialDirection.down,
+      _ => null,
+    };
+    if (direction == null) {
+      return KeyEventResult.ignored;
+    }
+    final arrow = SingleActivator(event.logicalKey);
+    if (!arrow.accepts(event, HardwareKeyboard.instance)) {
+      return KeyEventResult.ignored;
     }
 
-    final vertical = widget.axis == Axis.vertical;
-    final reversed =
-        !vertical && Directionality.of(context) == TextDirection.rtl;
-    final next = vertical
-        ? LogicalKeyboardKey.arrowDown
-        : LogicalKeyboardKey.arrowRight;
-    final previous = vertical
-        ? LogicalKeyboardKey.arrowUp
-        : LogicalKeyboardKey.arrowLeft;
-    return {
-      SingleActivator(next): () => _move(id, reversed ? -1 : 1),
-      SingleActivator(previous): () => _move(id, reversed ? 1 : -1),
+    final bool moved;
+    if (widget.spatial) {
+      moved = _moveSpatially(id, direction);
+    } else {
+      final delta = _logicalStep(direction);
+      if (delta == null) {
+        return KeyEventResult.ignored;
+      }
+      moved = _move(id, delta);
+    }
+
+    // Let Flutter continue up the existing focus path. Re-dispatching would
+    // give the child a second chance to act on the same physical key.
+    if (!moved && widget.bubbleAtEdge) {
+      return KeyEventResult.ignored;
+    }
+    return KeyEventResult.handled;
+  }
+
+  int? _logicalStep(SpatialDirection direction) {
+    if (widget.axis == Axis.vertical) {
+      return switch (direction) {
+        SpatialDirection.up => -1,
+        SpatialDirection.down => 1,
+        _ => null,
+      };
+    }
+    final rtl = Directionality.of(context) == TextDirection.rtl;
+    return switch (direction) {
+      SpatialDirection.left => rtl ? 1 : -1,
+      SpatialDirection.right => rtl ? -1 : 1,
+      _ => null,
     };
   }
 
@@ -306,15 +339,13 @@ class _KataFocusRegionState extends State<KataFocusRegion> {
   Widget build(BuildContext context) {
     return widget.builder(context, [
       for (final group in widget.groups)
-        CallbackShortcuts(
+        Focus(
           key: ValueKey(group.id),
-          bindings: _bindings(context, group.id),
-          child: Focus(
-            focusNode: _anchors[group.id],
-            includeSemantics: false,
-            descendantsAreFocusable: group.enabled,
-            child: group.child,
-          ),
+          focusNode: _anchors[group.id],
+          includeSemantics: false,
+          descendantsAreFocusable: group.enabled,
+          onKeyEvent: (_, event) => _onKey(group.id, event),
+          child: group.child,
         ),
     ]);
   }
