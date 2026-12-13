@@ -114,9 +114,11 @@ class _CommandPaletteState extends State<CommandPalette> {
       children: [
         Padding(
           padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 8),
-          child: Row(
+          child: OverflowBar(
+            alignment: MainAxisAlignment.spaceBetween,
+            spacing: 12,
             children: [
-              Expanded(child: Text('Run a command', style: heading(22))),
+              Text('Run a command', style: heading(22)),
               LabButton(
                 colors: colors,
                 label: 'Close commands',
