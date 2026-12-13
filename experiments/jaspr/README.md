@@ -73,7 +73,10 @@ source.search('or');
 
 The editor receives focus after the open renders, even when the search
 runs in the same turn. A later close or controller swap cancels that focus
-request. Mounting an already open controller displays its query without
+request. If the parent moves focus to another control before the render
+finishes, the picker respects that destination on both open and commit.
+For example, a form can focus the next field immediately after a choice.
+Mounting an already open controller displays its query without
 taking focus from another control. A caller can keep the controller while
 the view is absent and dispose it when finished.
 
@@ -111,7 +114,7 @@ Shift+Tab from Source must leave the document. From Destination it must land
 on Source. The runner probes link behavior on an unrelated page.
 
 On Dart 3.14.3 with Jaspr 0.23.5, the initial HTML took 1,279 bytes and the
-standalone optimized JavaScript took 142,697 bytes (44,941 bytes gzip).
+standalone optimized JavaScript took 146,947 bytes (46,486 bytes gzip).
 The script includes the framework, host and controller. The stylesheet is
 separate. The command prints fresh sizes for each build.
 

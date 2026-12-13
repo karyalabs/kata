@@ -94,16 +94,27 @@ class _SinglePickerState extends State<SinglePicker> {
       return;
     }
 
-    // Only another open, close or controller swap supersedes this request.
     // A search in the opening turn still needs the new editor to receive focus.
+    // Only another open, close or controller swap invalidates the request ID.
     final request = ++_focusRequest;
     if (!event.after.isOpen && event.origin == Origin.app) {
       return;
     }
+    final previousFocus = web.document.activeElement;
     context.binding.addPostFrameCallback(() {
       if (!mounted || request != _focusRequest) {
         return;
       }
+
+      // Hiding the trigger or removing the editor can leave focus on the
+      // body. A different focused control is a newer destination.
+      final current = web.document.activeElement;
+      if (current != null &&
+          current != previousFocus &&
+          current != web.document.body) {
+        return;
+      }
+
       if (event.after.isOpen) {
         _editor.currentNode?.focus();
       } else {
