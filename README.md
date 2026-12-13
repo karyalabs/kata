@@ -140,6 +140,10 @@ groups with the arrow keys or a D-pad. In [Kata TV](example/lib/tv.dart),
 each horizontal list handles Left and Right. A vertical region handles Up
 and Down, remembers where you were and recovers if a shelf disappears.
 
+For irregular layouts, try [spatial focus](docs/0006-spatial-focus.md).
+Open **Spatial** in the Flutter lab. Select flips the board while keeping
+the same title focused. The next arrow follows the new positions.
+
 ## Project layout
 
 | Directory | Responsibility |

@@ -1,10 +1,12 @@
 import 'dart:async';
 
+import 'package:flutter/rendering.dart' show RenderOffstage;
 import 'package:flutter/services.dart';
 import 'package:flutter/widgets.dart';
 import 'package:kata/kata.dart';
 
 part 'src/focus_region.dart';
+part 'src/focus_target.dart';
 part 'src/picker.dart';
 
 /// The host draws the item. Kata owns gestures and accessibility for this slot.

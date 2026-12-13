@@ -7,6 +7,7 @@ import 'package:kata_lab/identity.dart';
 import 'package:kata_lab/lab_button.dart';
 import 'package:kata_lab/project_picker.dart';
 import 'package:kata_lab/selection_lab.dart';
+import 'package:kata_lab/spatial_tv.dart';
 import 'package:kata_lab/tag_picker.dart';
 import 'package:kata_lab/tv.dart';
 
@@ -45,7 +46,10 @@ class _LabState extends State<Lab> {
     color: const Color(0xfffafaf9),
     debugShowCheckedModeBanner: false,
     home: const Workbench(),
-    routes: {'/tv': (_) => const TvCatalog()},
+    routes: {
+      '/tv': (_) => const TvCatalog(),
+      '/spatial': (_) => const SpatialTv(),
+    },
     pageRouteBuilder: <T>(settings, builder) => PageRouteBuilder<T>(
       settings: settings,
       pageBuilder: (context, _, _) => builder(context),
@@ -313,7 +317,16 @@ class _WorkbenchState extends State<Workbench> {
                                 child: const Text('TV lab'),
                               ),
                               const SizedBox(width: 12),
-                              if (box.maxWidth > 440)
+                              if (box.maxWidth > 380)
+                                LabButton(
+                                  colors: colors,
+                                  label: 'Open spatial lab',
+                                  onTap: () => Navigator.of(
+                                    context,
+                                  ).pushNamed('/spatial'),
+                                  child: const Text('Spatial'),
+                                ),
+                              if (box.maxWidth > 540)
                                 Text('Karya Labs', style: muted),
                               const SizedBox(width: 14),
                               LabButton(

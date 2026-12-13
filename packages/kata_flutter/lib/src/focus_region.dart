@@ -31,7 +31,30 @@ class KataFocusRegion extends StatefulWidget {
     this.axis = Axis.vertical,
     this.autofocus = false,
     this.wrap = false,
-  }) : groups = List.unmodifiable(groups);
+  }) : groups = List.unmodifiable(groups),
+       spatial = false,
+       onDecision = null;
+
+  /// Resolve all four arrows from the screen bounds of each group's entry.
+  /// Use one group per target in a mounted, freeform layout. Physical arrows
+  /// keep their meaning in RTL. An edge holds focus without wrapping.
+  KataFocusRegion.spatial({
+    super.key,
+    required Iterable<KataFocusGroup> groups,
+    required this.builder,
+    this.autofocus = false,
+    this.onDecision,
+  }) : groups = List.unmodifiable(groups),
+       spatial = true,
+       axis = Axis.vertical,
+       wrap = false;
+
+  /// Whether movement uses screen geometry instead of declared order.
+  final bool spatial;
+
+  /// Local diagnostics for each spatial arrow press, including edge stops.
+  /// The decision contains caller IDs and should remain in trusted app code.
+  final ValueChanged<SpatialDecision<Object>>? onDecision;
 
   final List<KataFocusGroup> groups;
   final Widget Function(BuildContext, List<Widget>) builder;
@@ -50,28 +73,47 @@ class KataFocusRegion extends StatefulWidget {
 class _KataFocusRegionState extends State<KataFocusRegion> {
   final _anchors = <Object, _FocusAnchor>{};
   late KataFocusOrder<Object> _order;
+  SpatialDecision<Object>? _previous;
+  FocusNode? _expected;
+  bool _entered = false;
 
   @override
   void initState() {
     super.initState();
     _updateGroups();
     FocusManager.instance.addListener(_rememberFocus);
-    if (widget.autofocus) {
-      WidgetsBinding.instance.addPostFrameCallback((_) {
-        if (!mounted) {
-          return;
-        }
-        final first = _available().stops.firstOrNull;
-        final target = _anchors[first]?.entry;
-        if (target != null) {
-          FocusScope.of(context).autofocus(target);
-        }
-      });
+  }
+
+  @override
+  void didChangeDependencies() {
+    super.didChangeDependencies();
+    if (_entered || !widget.autofocus) {
+      return;
     }
+    // Android can mount the route before the view has a physical size.
+    // Wait for real metrics rather than consuming autofocus on a zero frame.
+    if (widget.spatial && (MediaQuery.maybeSizeOf(context)?.isEmpty ?? false)) {
+      return;
+    }
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (!mounted || _entered || !widget.autofocus) {
+        return;
+      }
+      final first = _available().stops.firstOrNull;
+      final target = _anchors[first]?.entry;
+      if (target != null) {
+        _entered = true;
+        FocusScope.of(context).autofocus(target);
+      }
+    });
   }
 
   void _rememberFocus() {
     final current = FocusManager.instance.primaryFocus;
+    if (current != _expected) {
+      _previous = null;
+      _expected = null;
+    }
     if (current == null) {
       return;
     }
@@ -111,9 +153,14 @@ class _KataFocusRegionState extends State<KataFocusRegion> {
     ]);
   }
 
+  bool _eligible(Object id) {
+    final node = _anchors[id]?.entry;
+    return widget.spatial ? _screenBounds(node) != null : node != null;
+  }
+
   KataFocusOrder<Object> _available() => KataFocusOrder([
     for (final id in _order.stops)
-      if (_anchors[id]?.entry != null) id,
+      if (_eligible(id)) id,
   ]);
 
   @override
@@ -134,7 +181,7 @@ class _KataFocusRegionState extends State<KataFocusRegion> {
       if (!mounted || ModalRoute.isCurrentOf(context) == false) {
         return;
       }
-      if (_anchors[source]?.entry != null) {
+      if (_eligible(source)) {
         return;
       }
       final destination = _available().restore(source, previous: previous);
@@ -149,8 +196,88 @@ class _KataFocusRegionState extends State<KataFocusRegion> {
     }
   }
 
-  @override
-  Widget build(BuildContext context) {
+  void _moveSpatially(Object source, SpatialDirection direction) {
+    final entries = {
+      for (final group in widget.groups)
+        group.id: group.enabled ? _anchors[group.id]?.entry : null,
+    };
+    final decision = resolveSpatialFocus(
+      source: source,
+      direction: direction,
+      bounds: {
+        for (final entry in entries.entries)
+          entry.key: _screenBounds(entry.value),
+      },
+      previous: _previous,
+    );
+    final target = entries[decision.destination];
+    _previous = decision;
+    _expected = target;
+    if (target != null && decision.destination != source) {
+      target.requestFocus();
+      WidgetsBinding.instance.addPostFrameCallback((_) {
+        if (!mounted || !target.hasPrimaryFocus || target.context == null) {
+          return;
+        }
+        for (final policy in const [
+          ScrollPositionAlignmentPolicy.keepVisibleAtStart,
+          ScrollPositionAlignmentPolicy.keepVisibleAtEnd,
+        ]) {
+          Scrollable.ensureVisible(target.context!, alignmentPolicy: policy);
+        }
+      });
+    }
+    widget.onDecision?.call(decision);
+  }
+
+  SpatialBounds? _screenBounds(FocusNode? node) {
+    final render = node?.context?.findRenderObject();
+    if (render is! RenderBox ||
+        !render.attached ||
+        !render.hasSize ||
+        render.size.isEmpty) {
+      return null;
+    }
+    for (
+      RenderObject? parent = render;
+      parent != null;
+      parent = parent.parent
+    ) {
+      if (parent is RenderOffstage && parent.offstage) {
+        return null;
+      }
+    }
+    final rect = MatrixUtils.transformRect(
+      render.getTransformTo(null),
+      Offset.zero & render.size,
+    );
+    if (!rect.isFinite || rect.isEmpty) {
+      return null;
+    }
+    return (
+      left: rect.left,
+      top: rect.top,
+      right: rect.right,
+      bottom: rect.bottom,
+    );
+  }
+
+  Map<ShortcutActivator, VoidCallback> _bindings(
+    BuildContext context,
+    Object id,
+  ) {
+    if (widget.spatial) {
+      return {
+        for (final (key, direction) in const [
+          (LogicalKeyboardKey.arrowLeft, SpatialDirection.left),
+          (LogicalKeyboardKey.arrowRight, SpatialDirection.right),
+          (LogicalKeyboardKey.arrowUp, SpatialDirection.up),
+          (LogicalKeyboardKey.arrowDown, SpatialDirection.down),
+        ])
+          SingleActivator(key): () => _moveSpatially(id, direction),
+      };
+    }
+
     final vertical = widget.axis == Axis.vertical;
     final reversed =
         !vertical && Directionality.of(context) == TextDirection.rtl;
@@ -160,15 +287,19 @@ class _KataFocusRegionState extends State<KataFocusRegion> {
     final previous = vertical
         ? LogicalKeyboardKey.arrowUp
         : LogicalKeyboardKey.arrowLeft;
+    return {
+      SingleActivator(next): () => _move(id, reversed ? -1 : 1),
+      SingleActivator(previous): () => _move(id, reversed ? 1 : -1),
+    };
+  }
 
+  @override
+  Widget build(BuildContext context) {
     return widget.builder(context, [
       for (final group in widget.groups)
         CallbackShortcuts(
           key: ValueKey(group.id),
-          bindings: {
-            SingleActivator(next): () => _move(group.id, reversed ? -1 : 1),
-            SingleActivator(previous): () => _move(group.id, reversed ? 1 : -1),
-          },
+          bindings: _bindings(context, group.id),
           child: Focus(
             focusNode: _anchors[group.id],
             includeSemantics: false,
