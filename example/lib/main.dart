@@ -9,6 +9,7 @@ import 'package:kata_lab/project_picker.dart';
 import 'package:kata_lab/selection_lab.dart';
 import 'package:kata_lab/spatial_tv.dart';
 import 'package:kata_lab/tag_picker.dart';
+import 'package:kata_lab/task_board.dart';
 import 'package:kata_lab/tv.dart';
 
 void main() {
@@ -47,6 +48,7 @@ class _LabState extends State<Lab> {
     debugShowCheckedModeBanner: false,
     home: const Workbench(),
     routes: {
+      '/board': (_) => const TaskBoard(),
       '/tv': (_) => const TvCatalog(),
       '/spatial': (_) => const SpatialTv(),
     },
@@ -309,6 +311,14 @@ class _WorkbenchState extends State<Workbench> {
                                 width: 98,
                               ),
                               const Spacer(),
+                              if (box.maxWidth > 640)
+                                LabButton(
+                                  colors: colors,
+                                  label: 'Open task board',
+                                  onTap: () =>
+                                      Navigator.of(context).pushNamed('/board'),
+                                  child: const Text('Board'),
+                                ),
                               LabButton(
                                 colors: colors,
                                 label: 'Open TV lab',

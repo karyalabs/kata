@@ -7,6 +7,8 @@ import 'package:kata/kata.dart';
 
 part 'src/focus_region.dart';
 part 'src/focus_target.dart';
+part 'src/grouped_list.dart';
+part 'src/indexed_viewport.dart';
 part 'src/picker.dart';
 
 /// The host draws the item. Kata owns gestures and accessibility for this slot.
@@ -75,9 +77,8 @@ class _KataListState extends State<KataList> {
 
   final _defaultFocus = FocusNode(debugLabel: 'KataList');
   final _rows = <String, GlobalKey>{};
-  final _scroll = ScrollController(keepScrollOffset: false);
   final _indices = <String, int>{};
-  double? _viewport;
+  int _revision = 0;
   bool _revealPending = false;
   late StreamSubscription<Transition> _subscription;
 
@@ -111,7 +112,7 @@ class _KataListState extends State<KataList> {
         _rows.removeWhere((id, _) => !current.contains(id));
       }
 
-      setState(() {});
+      setState(() => _revision++);
       // Reordering can push an unchanged cursor outside the viewport.
       if (_focus.hasFocus &&
           (replaced || event.before.active != event.after.active)) {
@@ -134,13 +135,8 @@ class _KataListState extends State<KataList> {
       }
 
       final id = widget.controller.state.active;
-      final extent = widget.itemExtent;
-      if (extent != null) {
-        final index = _indices[id];
-        if (index != null && _scroll.hasClients) {
-          _revealIndex(index, extent);
-          _revealInParent(context);
-        }
+      if (widget.itemExtent != null) {
+        _revealInParent(context);
         return;
       }
 
@@ -151,19 +147,6 @@ class _KataListState extends State<KataList> {
 
       _revealInParent(row);
     });
-  }
-
-  // Scroll offsets follow logical item order even for a horizontal RTL rail.
-  void _revealIndex(int index, double extent) {
-    final position = _scroll.position;
-    final start = index * extent;
-    final end = start + extent;
-    final viewport = position.viewportDimension;
-    if (start < position.pixels || extent > viewport) {
-      _scroll.jumpTo(start);
-    } else if (end > position.pixels + viewport) {
-      _scroll.jumpTo(end - viewport);
-    }
   }
 
   void _revealInParent(BuildContext target) {
@@ -196,7 +179,6 @@ class _KataListState extends State<KataList> {
   @override
   void dispose() {
     _subscription.cancel();
-    _scroll.dispose();
     _defaultFocus.dispose();
     super.dispose();
   }
@@ -306,6 +288,7 @@ class _KataListState extends State<KataList> {
               );
               // A touch scroll may have hidden the cursor at a logical edge.
               if (widget.itemExtent != null && outcome != Outcome.changed) {
+                setState(() => _revision++);
                 _revealActive();
               }
             },
@@ -357,29 +340,14 @@ class _KataListState extends State<KataList> {
       );
     }
 
-    return NotificationListener<ScrollMetricsNotification>(
-      onNotification: (notification) {
-        // Metrics can change during a drag. Only a resize should move focus
-        // back into view without an explicit navigation request.
-        final viewport = notification.metrics.viewportDimension;
-        if (notification.depth == 0 && _viewport != viewport) {
-          _viewport = viewport;
-          if (_focus.hasFocus) {
-            _revealActive();
-          }
-        }
-        return false;
-      },
-      child: ListView.builder(
-        controller: _scroll,
-        scrollDirection: widget.axis,
-        padding: EdgeInsets.zero,
-        itemExtent: extent,
-        itemCount: state.items.length,
-        findChildIndexCallback: (key) =>
-            key is ValueKey<String> ? _indices[key.value] : null,
-        itemBuilder: (context, index) => buildRow(context, state.items[index]),
-      ),
+    return _IndexedViewport(
+      axis: widget.axis,
+      extent: extent,
+      index: _focus.hasFocus ? _indices[state.active] : null,
+      revision: _revision,
+      count: state.items.length,
+      indexOf: (id) => _indices[id],
+      builder: (context, index) => buildRow(context, state.items[index]),
     );
   }
 }
