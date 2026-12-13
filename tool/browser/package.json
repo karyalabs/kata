@@ -3,7 +3,8 @@
   "private": true,
   "type": "module",
   "scripts": {
-    "test": "node --test list-keyboard.test.js picker-traversal.test.js accessibility.test.js"
+    "test": "node --test list-keyboard.test.js picker-traversal.test.js accessibility.test.js",
+    "test:keyboard": "node --test --test-concurrency=1 list-keyboard.test.js picker-traversal.test.js jaspr-trial.test.js"
   },
   "devDependencies": {
     "playwright-core": "1.66.0"
