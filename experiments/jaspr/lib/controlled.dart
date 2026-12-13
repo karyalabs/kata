@@ -25,7 +25,11 @@ class _ControlledTrialState extends State<ControlledTrial> {
   }
 
   final _first = _withPreviousChoice();
-  final _second = PickerController(const [Choice('mesa', 'Mesa')]);
+  final _second = PickerController(const [
+    Choice('mesa north', 'Mesa'),
+    Choice('旧 / mesa', 'Old site', enabled: false),
+    Choice('mesa#north?', 'Mesa'),
+  ]);
   bool _useFirst = true;
   bool _visible = true;
 

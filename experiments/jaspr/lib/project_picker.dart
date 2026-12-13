@@ -29,6 +29,8 @@ class _ProjectPickerState extends State<ProjectPicker> {
   String _id(String part) => '${component.id}-$part';
   PickerController get _picker => component.controller;
 
+  List<Choice>? _indexedItems;
+  late Map<String, String> _optionIds;
   final _trigger = GlobalNodeKey<web.HTMLButtonElement>();
   final _editor = GlobalNodeKey<web.HTMLInputElement>();
   StreamSubscription<PickerTransition>? _subscription;
@@ -144,10 +146,22 @@ class _ProjectPickerState extends State<ProjectPicker> {
     }
   }
 
+  // Choice IDs may contain whitespace. Use the position in the full
+  // collection so filtering never renumbers a surviving option.
+  void _indexOptions(List<Choice> items) {
+    if (identical(_indexedItems, items)) {
+      return;
+    }
+    _indexedItems = items;
+    _optionIds = {
+      for (final (index, item) in items.indexed) item.id: _id('option-$index'),
+    };
+  }
+
   Component _option(Choice item) {
     final state = _picker.state;
     return div(
-      id: _id('option-${item.id}'),
+      id: _optionIds[item.id]!,
       classes: state.active == item.id ? 'active' : null,
       attributes: {
         'role': 'option',
@@ -176,7 +190,7 @@ class _ProjectPickerState extends State<ProjectPicker> {
         'aria-controls': _id('projects'),
         'aria-autocomplete': 'list',
         if (state.active != null)
-          'aria-activedescendant': _id('option-${state.active}'),
+          'aria-activedescendant': _optionIds[state.active]!,
         'placeholder': 'Search projects',
         'autocomplete': 'off',
       },
@@ -196,6 +210,7 @@ class _ProjectPickerState extends State<ProjectPicker> {
   @override
   Component build(BuildContext context) {
     final state = _picker.state;
+    _indexOptions(_picker.items);
     final selection =
         _picker.selectedItems.firstOrNull?.label ?? 'Choose a project';
     return div(classes: 'picker', [

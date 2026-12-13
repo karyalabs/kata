@@ -107,13 +107,13 @@ test('disabled results reject clicks and commits, arrows skip them', async (t) =
   await page.locator('#source-trigger').click();
   const editor = page.getByRole('combobox', { name: 'Source project' });
   const active = () => editor.getAttribute('aria-activedescendant');
-  assert.equal(await active(), 'source-option-atlas');
-  const disabled = page.locator('#source-option-lumen');
+  assert.equal(await active(), 'source-option-0');
+  const disabled = page.locator('#source-option-1');
   assert.equal(await disabled.getAttribute('aria-disabled'), 'true');
   await disabled.click({ force: true });
-  assert.equal(await active(), 'source-option-atlas');
+  assert.equal(await active(), 'source-option-0');
   await editor.press('ArrowDown');
-  assert.equal(await active(), 'source-option-orbit');
+  assert.equal(await active(), 'source-option-2');
   await editor.fill('lum');
   assert.equal(await active(), null);
   await editor.press('Enter');
@@ -121,12 +121,12 @@ test('disabled results reject clicks and commits, arrows skip them', async (t) =
   await editor.fill('none');
   assert.equal(await page.getByRole('status').textContent(), 'No projects found');
   await editor.fill(' ORB ');
-  assert.equal(await active(), 'source-option-orbit');
+  assert.equal(await active(), 'source-option-2');
   await editor.press('Enter');
   assert.equal(await page.locator('#source-trigger').textContent(), 'Orbit');
   await page.locator('#source-trigger').click();
   assert.equal(
-    await page.locator('#source-option-orbit').getAttribute('aria-selected'),
+    await page.locator('#source-option-2').getAttribute('aria-selected'),
     'true',
   );
   assert.equal(await editor.inputValue(), '');
@@ -135,7 +135,7 @@ test('disabled results reject clicks and commits, arrows skip them', async (t) =
 test('remounting discards the previous selection and editor', async (t) => {
   const page = await load(t);
   await page.locator('#source-trigger').click();
-  await page.locator('#source-option-orbit').click();
+  await page.locator('#source-option-2').click();
   assert.equal(await page.locator('#source-trigger').textContent(), 'Orbit');
   await page.locator('#source-trigger').click();
   await page.locator('#after').click();
@@ -146,7 +146,7 @@ test('remounting discards the previous selection and editor', async (t) => {
   await page.keyboard.press('ArrowDown');
   assert.equal(
     await page.locator('#source-editor').getAttribute('aria-activedescendant'),
-    'source-option-orbit',
+    'source-option-2',
   );
 });
 
@@ -159,7 +159,7 @@ test('the Jaspr editor filters once composition finishes', async (t) => {
     page,
     page.locator('#source-trigger'),
     page.locator('#source-editor'),
-    'source-option-',
+    { initial: 'source-option-0', match: 'source-option-2' },
   );
 });
 
@@ -170,14 +170,14 @@ test('unmounting the source preserves destination identity and selection', async
   const original = await destination.elementHandle();
 
   await source.click();
-  await page.locator('#source-option-atlas').click();
+  await page.locator('#source-option-0').click();
   await destination.click();
   const editor = page.getByRole('combobox', { name: 'Destination project' });
   await editor.fill('orb');
   assert.equal(await editor.getAttribute('aria-controls'), 'destination-projects');
   assert.equal(
     await editor.getAttribute('aria-activedescendant'),
-    'destination-option-orbit',
+    'destination-option-2',
   );
   await page.keyboard.press('Enter');
   assert.equal(await source.textContent(), 'Atlas');
@@ -194,7 +194,7 @@ test('unmounting the source preserves destination identity and selection', async
   await destination.click();
   assert.equal(await editor.inputValue(), '');
   assert.equal(
-    await page.locator('#destination-option-orbit').getAttribute('aria-selected'),
+    await page.locator('#destination-option-2').getAttribute('aria-selected'),
     'true',
   );
   const ids = await page
@@ -229,7 +229,7 @@ test('an external open and search in one turn focus the filtered editor', async 
   await page.locator('#search').click();
   const editor = page.locator('#source-editor');
   assert.equal(await editor.inputValue(), 'or');
-  assert.equal(await editor.getAttribute('aria-activedescendant'), 'source-option-orbit');
+  assert.equal(await editor.getAttribute('aria-activedescendant'), 'source-option-1');
   assert.ok(await editor.evaluate((node) => node === document.activeElement));
 
   await editor.fill('at');
@@ -264,7 +264,40 @@ test('controller replacement detaches old events and preserves both owners', asy
   await trigger.click();
   await page.locator('#previous').evaluate((button) => button.click());
   assert.equal(await page.locator(':focus').getAttribute('id'), 'source-editor');
-  assert.equal(await editor.getAttribute('aria-activedescendant'), 'source-option-mesa');
+  assert.equal(await editor.getAttribute('aria-activedescendant'), 'source-option-0');
   await page.keyboard.press('Escape');
   assert.equal(await trigger.textContent(), 'Mesa');
+});
+
+test('opaque IDs keep duplicate labels distinct through filtering and commitment', async (t) => {
+  const page = await load(t, { controlled: true });
+  const trigger = page.locator('#source-trigger');
+  const editor = page.locator('#source-editor');
+  const options = page.getByRole('listbox', { name: 'Source projects' });
+  const rows = options.getByRole('option');
+
+  await page.locator('#swap').click();
+  await trigger.click();
+  assert.deepEqual(await rows.evaluateAll((nodes) => nodes.map((node) => node.id)), [
+    'source-option-0',
+    'source-option-1',
+    'source-option-2',
+  ]);
+  await rows.nth(1).click({ force: true });
+  assert.equal(await editor.getAttribute('aria-activedescendant'), 'source-option-0');
+
+  await editor.fill('Mesa');
+  assert.equal(await rows.count(), 2);
+  await editor.press('ArrowDown');
+  const active = await editor.getAttribute('aria-activedescendant');
+  assert.equal(active, 'source-option-2');
+  assert.equal(await rows.last().getAttribute('id'), active);
+  await editor.press('Enter');
+
+  await trigger.click();
+  assert.equal(await rows.last().getAttribute('aria-selected'), 'true');
+  await rows.first().click();
+  await trigger.click();
+  assert.equal(await rows.first().getAttribute('aria-selected'), 'true');
+  assert.equal(await rows.last().getAttribute('aria-selected'), 'false');
 });

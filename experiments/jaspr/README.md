@@ -32,6 +32,9 @@ still shows Atlas.
   Each field has a stable key and prefixes its own DOM IDs. This keeps
   the editor, listbox and active option linked across server rendering and
   hydration, even though both controllers use the same project IDs.
+  Each option uses its zero-based position in the full collection. A filter
+  leaves those numbers intact. Choice IDs can contain whitespace and labels
+  can repeat without changing the active descendant reference.
   Only the browser subscribes to events. The view cancels its subscription
   on replacement or unmount. The parent disposes controllers it retires.
 - [The server entry point](bin/render.dart) uses Jaspr's `renderComponent`
