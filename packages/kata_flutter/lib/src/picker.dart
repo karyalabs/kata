@@ -314,6 +314,8 @@ class _KataPickerState extends State<KataPicker> {
       onKeyEvent: _onKey,
       child: Semantics(
         label: widget.label,
+        // Flutter web disables bare EditableText inputs without this flag.
+        enabled: true,
         child: widget.inputBuilder(context, _text, _input, _submit),
       ),
     );

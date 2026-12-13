@@ -38,18 +38,14 @@ class PickerView {
   ) {
     return Padding(
       padding: const EdgeInsets.all(16),
-      // Flutter web disables the semantic input unless enabled is explicit.
-      child: Semantics(
-        enabled: true,
-        child: EditableText(
-          controller: text,
-          focusNode: focus,
-          style: DefaultTextStyle.of(context).style,
-          cursorColor: colors.action,
-          backgroundCursorColor: colors.surface,
-          onEditingComplete: submit,
-          autocorrect: false,
-        ),
+      child: EditableText(
+        controller: text,
+        focusNode: focus,
+        style: DefaultTextStyle.of(context).style,
+        cursorColor: colors.action,
+        backgroundCursorColor: colors.surface,
+        onEditingComplete: submit,
+        autocorrect: false,
       ),
     );
   }

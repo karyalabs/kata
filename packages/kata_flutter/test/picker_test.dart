@@ -83,6 +83,17 @@ Future<void> openPicker(
 }
 
 void main() {
+  testWidgets('bare editable inputs expose an enabled text field', (
+    tester,
+  ) async {
+    await openPicker(tester, projects());
+
+    expect(
+      tester.getSemantics(find.byType(EditableText)),
+      isSemantics(isTextField: true, hasEnabledState: true, isEnabled: true),
+    );
+  });
+
   testWidgets('a host can enter the picker and recover its trigger on Escape', (
     tester,
   ) async {

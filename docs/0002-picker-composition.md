@@ -224,8 +224,7 @@ status or announcing the same empty message twice. The widget tests verify
 the semantics tree. Actual speech and timing depend on the platform and
 screen reader and need separate verification.
 
-When building the input with a bare `EditableText`, wrap it in
-`Semantics(enabled: true, child: ...)` while the editor is interactive.
-Flutter web 3.50.3 maps a missing enabled flag to a disabled browser input
-when accessibility is active. Check typing with browser semantics enabled
-as well as in widget tests.
+The Flutter binding sets the enabled semantics flag for the open editor.
+Flutter web 3.50.3 otherwise maps a bare `EditableText` to a disabled browser
+input when accessibility is active. Check typing with browser semantics
+enabled as well as in widget tests.
