@@ -4,8 +4,9 @@ part of '../kata_flutter.dart';
 ///
 /// The child can be a focusable widget or a composite with its own traversal.
 /// Entry uses its last focused descendant, falling back to the first eligible
-/// descendant. Region entry skips [Offstage] descendants. Disabled groups
-/// stay visible but cannot receive focus.
+/// descendant. If a region rebuild removes the focused field, disables it
+/// or hides it with [Offstage], the region prefers an eligible sibling.
+/// Disabled groups stay visible but cannot receive focus.
 class KataFocusGroup {
   const KataFocusGroup({
     required this.id,
@@ -192,11 +193,16 @@ class _KataFocusRegionState extends State<KataFocusRegion> {
         return;
       }
       if (_eligible(source)) {
-        // Offstage keeps its focus node attached. If only the focused field
-        // disappeared, stay in this group and enter a visible sibling.
+        // Detaching a field clears primary focus immediately. Disabling it
+        // or putting it offstage can leave the node attached until this check.
         final anchor = _anchors[source]!;
         final current = FocusManager.instance.primaryFocus;
-        if (anchor.hasFocus && current != null && !_isOnstage(current)) {
+        if (current != null && !anchor.hasFocus) {
+          return;
+        }
+        if (current == null ||
+            !current.canRequestFocus ||
+            !_isOnstage(current)) {
           _requestEntry(anchor.entry);
         }
         return;

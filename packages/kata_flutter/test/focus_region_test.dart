@@ -70,17 +70,31 @@ void main() {
 
   Future<void> mountFields(
     WidgetTester tester, {
-    required Set<String> hidden,
+    Set<String> hidden = const {},
+    Set<String> removed = const {},
+    Set<String> disabled = const {},
     bool spatial = false,
   }) async {
-    Widget field(String id) =>
-        Offstage(offstage: hidden.contains(id), child: stop(id));
+    Widget field(String id) => Offstage(
+      key: ValueKey(id),
+      offstage: hidden.contains(id),
+      child: Focus(
+        focusNode: nodes[id],
+        canRequestFocus: !disabled.contains(id),
+        child: Text(id),
+      ),
+    );
 
     final groups = [
       KataFocusGroup(id: 'first', child: field('a')),
       KataFocusGroup(
         id: 'pair',
-        child: Column(children: [field('b'), field('c')]),
+        child: Column(
+          children: [
+            for (final id in ['b', 'c'])
+              if (!removed.contains(id)) field(id),
+          ],
+        ),
       ),
       KataFocusGroup(id: 'last', child: field('d')),
     ];
@@ -135,6 +149,56 @@ void main() {
       await mountFields(tester, hidden: {'c'}, spatial: spatial);
       await press(tester, LogicalKeyboardKey.arrowUp);
       expectFocus('b');
+    });
+
+    for (final (change, removed, disabled) in const [
+      ('removed', {'b'}, <String>{}),
+      ('disabled', <String>{}, {'b'}),
+    ]) {
+      testWidgets('$mode focus stays in the group when a field is $change', (
+        tester,
+      ) async {
+        await mountFields(tester, spatial: spatial);
+        await press(tester, LogicalKeyboardKey.arrowDown);
+        expectFocus('b');
+
+        await mountFields(
+          tester,
+          spatial: spatial,
+          removed: removed,
+          disabled: disabled,
+        );
+        expectFocus('c');
+        await press(tester, LogicalKeyboardKey.arrowDown);
+        expectFocus('d');
+      });
+    }
+
+    testWidgets('$mode skips a group with no eligible siblings left', (
+      tester,
+    ) async {
+      await mountFields(tester, spatial: spatial);
+      await press(tester, LogicalKeyboardKey.arrowDown);
+      expectFocus('b');
+
+      await mountFields(
+        tester,
+        spatial: spatial,
+        removed: {'b'},
+        disabled: {'c'},
+      );
+      expectFocus('d');
+    });
+
+    testWidgets('$mode removing a sibling preserves the focused field', (
+      tester,
+    ) async {
+      await mountFields(tester, spatial: spatial);
+      nodes['c']!.requestFocus();
+      await tester.pumpAndSettle();
+
+      await mountFields(tester, spatial: spatial, removed: {'b'});
+      expectFocus('c');
     });
 
     testWidgets('$mode hiding a focused child prefers a visible sibling', (
