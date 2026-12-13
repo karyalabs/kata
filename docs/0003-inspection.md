@@ -18,14 +18,20 @@ void main() {
     Choice('orbit', 'Orbit'),
   ]);
   final inspector = InteractionInspector(historyLimit: 8);
-  final id = inspector.watchPicker(picker);
+  var hasFocus = true;
+  final id = inspector.watchPicker(picker, readFocus: () => hasFocus);
   picker.open();
   picker.search('orb');
 
   final frame = inspector.read(id)!;
+  assert(frame.hasFocus == true);
   assert(frame.active == 2 && frame.selected.isEmpty);
   assert(frame.history.last.action == 'search');
   print(jsonEncode(frame));
+
+  hasFocus = false;
+  final next = inspector.read(id)!;
+  assert(next.hasFocus == false && next.revision == frame.revision);
 
   inspector.detach(id);
   inspector.dispose();
@@ -42,8 +48,9 @@ void main() {
   Filtering and reordering preserve those numbers. New or reintroduced IDs
   receive fresh numbers after `replaceItems`. A target outside the collection maps
   to null. Choice numbers have meaning only within the same registration.
-- `active` reports the logical cursor. Keyboard focus belongs to the host.
-  A host should display both separately. An anchor applies only to lists.
+- `active` reports the logical cursor. A list can retain that cursor after
+  focus leaves. A focused search field can have zero active results.
+  An anchor applies only to lists.
 - Actions describe supported operations. An empty target list means a
   component-level operation such as search. A permitted operation can
   still be a no-op. The inspector has no action dispatch API.
@@ -51,12 +58,29 @@ void main() {
   revisions. A rejected attempt can leave both revisions equal. A revoked
   port stops a request before it reaches a controller, so it emits no event.
 
+## Keyboard focus
+
+Pass an optional `readFocus` callback to either watch method. In Flutter,
+`readFocus: () => listFocusNode.hasFocus` reads the list's keyboard focus.
+For a picker, include its trigger, editor and any detached popup. A host
+with two views of one controller can give each registration its own reader.
+
+Each `read` samples the callback once. `hasFocus` is true for focus inside the
+component, false for focus elsewhere and null when unknown. The JSON key
+is omitted when unknown, including when no reader is registered. The value
+describes keyboard focus only. Screen reader focus may be elsewhere.
+
+Keep the reader synchronous and free of side effects. Focus changes do
+not advance the controller revision or append events. Refresh the snapshot
+when the host reports a focus change, even if the revision stayed the same.
+
 ## Lifetime and privacy
 
-The registry holds each watched controller until detach, stream completion
-or registry disposal. Detach immediately when replacing an owner. Set
-`historyLimit` to zero for current state only. Snapshots already returned to
-the caller remain readable. Dispose the controller separately.
+The registry holds the controller and optional reader until detach, stream
+completion or registry disposal. Detach before disposing a focus node
+captured by the reader. Set `historyLimit` to zero for current state only.
+Snapshots already returned to the caller remain readable. Dispose the
+controller separately.
 
 Snapshots omit application IDs, labels, search strings and command payloads.
 Their structure still reveals counts, relative positions and activity,

@@ -58,6 +58,7 @@ final class InspectionSnapshot {
     required this.kind,
     required this.revision,
     required this.active,
+    required this.hasFocus,
     required this.anchor,
     required this.isOpen,
     required Iterable<int> visible,
@@ -72,7 +73,15 @@ final class InspectionSnapshot {
   final int target;
   final String kind;
   final int revision;
+
+  /// Logical cursor, which can remain active after keyboard focus leaves.
   final int? active;
+
+  /// Whether keyboard focus is inside the component at the time of the read.
+  /// Null when the host did not report focus. This value is independent of
+  /// [active] and [isOpen].
+  final bool? hasFocus;
+
   final int? anchor;
 
   /// Null for always-present collections.
@@ -89,6 +98,7 @@ final class InspectionSnapshot {
     'kind': kind,
     'revision': revision,
     'active': active,
+    if (hasFocus != null) 'hasFocus': hasFocus,
     'anchor': anchor,
     'open': isOpen,
     'visible': visible,
@@ -114,20 +124,30 @@ final class InteractionInspector {
   List<int> get targets => List.unmodifiable(_targets.keys);
 
   /// Read the current projection, or null for a detached target.
+  ///
+  /// This samples the optional host focus reader once per snapshot. A focus
+  /// change alone leaves the controller revision and event history untouched.
   InspectionSnapshot? read(int id) => _targets[id]?.snapshot();
 
-  _Target _register(Iterable<Choice> choices) {
+  _Target _register(Iterable<Choice> choices, bool? Function()? readFocus) {
     if (_disposed) {
       throw StateError('Inspector disposed');
     }
-    final target = _Target(_nextId++, choices, historyLimit);
+    final target = _Target(_nextId++, choices, historyLimit, readFocus);
     _targets[target.id] = target;
     return target;
   }
 
   /// Observe a list from its current revision onwards.
-  int watchSelection(SelectionController controller) {
-    final target = _register(controller.state.items);
+  ///
+  /// Supply a synchronous, side-effect-free [readFocus] to report keyboard
+  /// focus within the list. Return null while the host cannot tell.
+  /// Detach before disposing any focus objects captured by the callback.
+  int watchSelection(
+    SelectionController controller, {
+    bool? Function()? readFocus,
+  }) {
+    final target = _register(controller.state.items, readFocus);
     target.snapshot = () => target.selection(controller.state);
     target.subscription = controller.events.listen((event) {
       if (event.before.items != event.after.items) {
@@ -146,8 +166,11 @@ final class InteractionInspector {
   }
 
   /// Observe a picker without retaining transition objects or search text.
-  int watchPicker(PickerController controller) {
-    final target = _register(controller.items);
+  ///
+  /// [readFocus] has the same lifetime as in [watchSelection]. Include any
+  /// trigger, editor and popup that belong to this component.
+  int watchPicker(PickerController controller, {bool? Function()? readFocus}) {
+    final target = _register(controller.items, readFocus);
     target.snapshot = () => target.picker(controller.mode, controller.state);
     target.subscription = controller.events.listen(
       (event) => target.record(
@@ -181,7 +204,7 @@ final class InteractionInspector {
 }
 
 class _Target {
-  _Target(this.id, Iterable<Choice> items, this.limit) {
+  _Target(this.id, Iterable<Choice> items, this.limit, this.readFocus) {
     index(items);
   }
 
@@ -202,6 +225,7 @@ class _Target {
 
   final int id;
   final int limit;
+  final bool? Function()? readFocus;
   final _positions = <String, int>{};
   final _history = Queue<InspectionEvent>();
   late final StreamSubscription<Object> subscription;
@@ -249,6 +273,7 @@ class _Target {
       kind: 'selection',
       revision: state.revision,
       active: _positions[state.active],
+      hasFocus: readFocus?.call(),
       anchor: _positions[state.anchor],
       isOpen: null,
       visible: _numbers(state.items),
@@ -275,6 +300,7 @@ class _Target {
       kind: mode.name,
       revision: state.revision,
       active: _positions[state.active],
+      hasFocus: readFocus?.call(),
       anchor: null,
       isOpen: state.isOpen,
       visible: _numbers(state.visible),
