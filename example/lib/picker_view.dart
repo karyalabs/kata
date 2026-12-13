@@ -38,27 +38,55 @@ class PickerView {
   ) {
     return Padding(
       padding: const EdgeInsets.all(16),
-      child: EditableText(
-        controller: text,
-        focusNode: focus,
-        style: DefaultTextStyle.of(context).style,
-        cursorColor: colors.action,
-        backgroundCursorColor: colors.surface,
-        onEditingComplete: submit,
-        autocorrect: false,
+      // Flutter web disables the semantic input unless enabled is explicit.
+      child: Semantics(
+        enabled: true,
+        child: EditableText(
+          controller: text,
+          focusNode: focus,
+          style: DefaultTextStyle.of(context).style,
+          cursorColor: colors.action,
+          backgroundCursorColor: colors.surface,
+          onEditingComplete: submit,
+          autocorrect: false,
+        ),
       ),
     );
   }
 
   Widget results(PickerParts parts, {String empty = 'No matching projects'}) {
-    if (!parts.hasResults) {
-      return Padding(padding: const EdgeInsets.all(16), child: Text(empty));
-    }
-
-    return ConstrainedBox(
-      constraints: const BoxConstraints(maxHeight: 200),
-      child: parts.options,
+    // Keep one live region across filtering, including the empty state.
+    // Individual results retain their own labels and activation actions.
+    return Semantics(
+      container: true,
+      explicitChildNodes: true,
+      liveRegion: true,
+      label: parts.hasResults ? _resultStatus(parts.state) : empty,
+      child: parts.hasResults
+          ? ConstrainedBox(
+              constraints: const BoxConstraints(maxHeight: 200),
+              child: parts.options,
+            )
+          : ExcludeSemantics(
+              child: Padding(
+                padding: const EdgeInsets.all(16),
+                child: Text(empty),
+              ),
+            ),
     );
+  }
+
+  String _resultStatus(PickerState state) {
+    final count = state.visible.length;
+    final active = state.activeChoice;
+    if (active == null) {
+      return count == 1
+          ? '1 match, unavailable'
+          : '$count matches, all unavailable';
+    }
+    final position = state.activeIndex! + 1;
+    final selection = state.selected.contains(active.id) ? ', selected' : '';
+    return '${active.label}, $position of $count$selection';
   }
 
   Widget row(

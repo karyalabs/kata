@@ -15,6 +15,20 @@ PickerController createPicker(PickerMode mode) {
 }
 
 void main() {
+  test('active choice belongs to the snapshot even with duplicate labels', () {
+    final picker = createPicker(PickerMode.single);
+    expect(picker.state.activeChoice, isNull);
+    picker.open();
+    picker.move(2);
+    final before = picker.state;
+    expect(before.activeChoice, same(choices.last));
+    expect(before.selected, isEmpty);
+
+    picker.search('Archived');
+    expect(picker.state.activeChoice, isNull);
+    expect(before.activeChoice, same(choices.last));
+  });
+
   test('selected items preserve commit order and identity across filters', () {
     final picker = createPicker(PickerMode.multiple);
     picker.open();

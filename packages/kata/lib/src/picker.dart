@@ -56,7 +56,11 @@ final class PickerState {
   final List<Choice> visible;
 
   /// The highlighted ID, or null if no visible choice is enabled.
-  String? get active => activeIndex == null ? null : visible[activeIndex!].id;
+  String? get active => activeChoice?.id;
+
+  /// The active row in this snapshot, independent of committed selection.
+  Choice? get activeChoice =>
+      activeIndex == null ? null : visible[activeIndex!];
 
   /// Position within [visible], including disabled rows. Use [active] for
   /// persistent identity because a new query can change the position.

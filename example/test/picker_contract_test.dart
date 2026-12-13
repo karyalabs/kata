@@ -116,6 +116,54 @@ void main() {
       );
 
       testWidgets(
+        'live results follow the cursor while the editor keeps focus',
+        (tester) async {
+          await open(tester);
+          final focus = tester.widget<EditableText>(editor).focusNode;
+
+          expect(
+            tester.getSemantics(editor),
+            isSemantics(hasEnabledState: true, isEnabled: true),
+          );
+
+          int status(String label) {
+            final node = tester.getSemantics(find.bySemanticsLabel(label));
+            expect(node, isSemantics(isLiveRegion: true));
+            expect(focus.hasPrimaryFocus, isTrue);
+            return node.id;
+          }
+
+          final id = status('${picker.items.first.label}, 1 of 3');
+          await tester.sendKeyEvent(LogicalKeyboardKey.arrowDown);
+          await tester.pumpAndSettle();
+          final last = picker.items.last.label;
+          expect(status('$last, 3 of 3'), id);
+
+          if (example == _Example.tags) {
+            await tester.sendKeyEvent(LogicalKeyboardKey.enter);
+            await tester.pumpAndSettle();
+            expect(status('$last, 3 of 3, selected'), id);
+          }
+
+          await tester.enterText(editor, picker.items[1].label);
+          await tester.pumpAndSettle();
+          expect(status('1 match, unavailable'), id);
+
+          await tester.enterText(editor, 'no match');
+          await tester.pumpAndSettle();
+          final empty = example == _Example.palette
+              ? 'No matching commands'
+              : 'No matching projects';
+          expect(status(empty), id);
+          expect(commands, isEmpty);
+
+          await tester.sendKeyEvent(LogicalKeyboardKey.escape);
+          await tester.pumpAndSettle();
+          expect(find.bySemanticsLabel(empty), findsNothing);
+        },
+      );
+
+      testWidgets(
         'semantic activation follows the commitment policy exactly once',
         (tester) async {
           await open(tester);

@@ -203,3 +203,29 @@ Errors from the supplied future still reach the caller. An older response
 cannot take over when a newer request fails. Supply the full collection,
 including selected items outside the filter. A single page of search results
 could remove tags that are absent from that page.
+
+## Result feedback while typing
+
+`PickerParts.state` is the immutable snapshot used to draw the current
+Flutter picker. Use `state.activeChoice` for the highlighted row and
+`state.activeIndex` for its zero-based position among all visible choices.
+Both are null when there is no enabled match. `parts.hasResults` distinguishes
+an empty list from a list containing only unavailable rows.
+
+The [lab presentation](../example/lib/picker_view.dart) keeps a single
+Flutter live region mounted around the results. It reports the active label,
+position, count and selected state. Disabled choices count towards position
+because they remain visible. The status changes to an unavailable or empty
+message when appropriate. Option nodes retain their own semantic actions,
+and keyboard focus stays on the editor.
+
+Localize this feedback in the host. Avoid repeating private query text in a
+status or announcing the same empty message twice. The widget tests verify
+the semantics tree. Actual speech and timing depend on the platform and
+screen reader and need separate verification.
+
+When building the input with a bare `EditableText`, wrap it in
+`Semantics(enabled: true, child: ...)` while the editor is interactive.
+Flutter web 3.50.3 maps a missing enabled flag to a disabled browser input
+when accessibility is active. Check typing with browser semantics enabled
+as well as in widget tests.
