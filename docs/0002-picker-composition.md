@@ -200,16 +200,22 @@ MOZ_HEADLESS=1 dart test -p chrome -p firefox -j 1 \
   browser/form_values_test.dart browser/option_ids_test.dart
 ```
 
-To replay the keyboard tests in Firefox and WebKit, use the matching
-Playwright engines. The accessibility tree checks use Chrome-specific APIs
-and stay in the default suite.
+CI reuses the native lab and both Jaspr builds to run the list, picker
+and hydration tests in Firefox and WebKit. After building the lab and
+installing the browser driver above, run these commands from the repository
+root. Use the locked driver to install matching engines. On a fresh Linux
+host, add `--with-deps` after `install` for the system libraries.
 
 ```sh
+bash experiments/jaspr/check.sh
 cd tool/browser
 node node_modules/playwright-core/cli.js install firefox webkit
-KATA_BROWSER=firefox node --test picker-traversal.test.js
-KATA_BROWSER=webkit node --test picker-traversal.test.js
+KATA_BROWSER=firefox npm run test:keyboard
+KATA_BROWSER=webkit npm run test:keyboard
 ```
+
+Chrome still runs the accessibility tree and input composition checks,
+which require its DevTools Protocol.
 
 WebKit can skip links during keyboard traversal. The runner checks this on
 an isolated page before opening the lab. When links are skipped, Shift+Tab

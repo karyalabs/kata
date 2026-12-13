@@ -91,14 +91,15 @@ screen.
 
 ## Evidence and limits
 
-Five [dropdown scripts](../../example/test/fixtures/picker_traversal.json) run
-in Flutter, the native browser lab and each field in this trial. [Chrome checks](../../tool/browser/jaspr-trial.test.js)
+The [dropdown scripts](../../example/test/fixtures/picker_traversal.json) run
+in Flutter, the native browser lab and each field in this trial. [Browser checks](../../tool/browser/jaspr-trial.test.js)
 also hold back JavaScript to check focus on each original server button,
 verify independent selections, and switch editors at a narrow viewport.
 Chrome's input protocol exercises composition. Platform IMEs, screen reader
 speech and server-side persistence remain untested here.
 
-After the initial build, repeat the keyboard checks in the Playwright engines
+CI runs the keyboard checks in Chrome, Firefox and WebKit. To rerun just
+the Jaspr cases after the initial build, use the Playwright engines
 installed for the [browser lab](../../docs/0002-picker-composition.md).
 
 ```sh

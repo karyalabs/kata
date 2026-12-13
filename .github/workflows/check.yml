@@ -19,9 +19,10 @@ jobs:
           channel: stable
           cache: true
       - run: bash tool/check.sh
-      - uses: actions/setup-node@v4
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with:
           node-version: 24
+          package-manager-cache: false
       - name: Check picker traversal in Chrome
         working-directory: tool/browser
         run: |
@@ -32,6 +33,15 @@ jobs:
         run: dart test -p chrome browser/option_ids_test.dart
       - name: Verify the Jaspr trial outside the workspace
         run: bash experiments/jaspr/check.sh
+      - name: Install matching Playwright engines
+        working-directory: tool/browser
+        run: node node_modules/playwright-core/cli.js install --with-deps firefox webkit
+      - name: Check native and Jaspr keyboard interactions in Firefox
+        working-directory: tool/browser
+        run: KATA_BROWSER=firefox npm run test:keyboard
+      - name: Check native and Jaspr keyboard interactions in WebKit
+        working-directory: tool/browser
+        run: KATA_BROWSER=webkit npm run test:keyboard
       - uses: actions/upload-artifact@v4
         if: github.event_name == 'push'
         with:
@@ -56,9 +66,10 @@ jobs:
         with:
           name: selection-lab
           path: build/site
-      - uses: actions/setup-node@v4
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with:
           node-version: 24
+          package-manager-cache: false
       - name: Deploy the selection lab
         env:
           CLOUDFLARE_ACCOUNT_ID: ${{ vars.CLOUDFLARE_ACCOUNT_ID }}
