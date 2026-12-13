@@ -1,6 +1,22 @@
-# Picker movement
+# Interaction benchmarks
 
 Run from the workspace root with the Dart SDK used by Flutter 3.50.3.
+
+## Typeahead near the end of a list
+
+```sh
+mkdir -p build
+dart compile exe packages/kata/benchmark/typeahead.dart -o build/typeahead-bench
+./build/typeahead-bench
+```
+
+Repeat the first letter of 100 adjacent matching labels, ending on the last
+row. The median of five trials includes finding the cursor on the first key.
+Following keys resume at the previous match until the prefix resets or the
+controller revision changes. An unmatched prefix can still scan every row.
+The benchmark excludes constructing the list and rendering the result.
+
+## Picker movement
 
 ```sh
 mkdir -p build

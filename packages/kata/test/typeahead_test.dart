@@ -71,6 +71,32 @@ void main() {
     expect(controller.state.active, 'o');
   });
 
+  test('replacement can move a match before the next key', () {
+    expect(type('m', 0), isTrue);
+    controller.replaceItems(const [
+      Choice('m', 'Mesa'),
+      Choice('o', 'Orbit'),
+      Choice('locked', 'Other', enabled: false),
+      Choice('o2', 'Ocean'),
+    ]);
+
+    expect(controller.state.active, 'm');
+    expect(type('o', 100), isTrue);
+    expect(controller.state.active, 'o');
+    expect(type('o', 200), isTrue);
+    expect(controller.state.active, 'o2');
+  });
+
+  test('a refinement can stay on one row without changing its revision', () {
+    expect(type('m', 0), isTrue);
+    final revision = controller.state.revision;
+    expect(type('e', 100), isTrue);
+    expect(type('s', 200), isTrue);
+    expect(controller.state.revision, revision);
+    expect(type('o', 300), isTrue);
+    expect(controller.state.active, 'o');
+  });
+
   test('ignores controls, key names, whitespace and missing matches', () {
     for (final key in ['', ' ', 'ArrowDown', '\u0000', '\u007f', 'z']) {
       expect(type(key, 0), isFalse);
