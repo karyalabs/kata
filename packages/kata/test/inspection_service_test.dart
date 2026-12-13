@@ -48,11 +48,18 @@ void main() {
       expect(report['before'], isFalse);
       expect(report['after'], isTrue);
       expect(report['attached'], isTrue);
-      expect(report['listing'], {
+      const listing = {
         'type': 'KataInspection',
         'version': 1,
         'session': 1,
         'targets': [1],
+        'focusedTarget': 1,
+      };
+      expect(report['listing'], listing);
+      expect(report['unfocused'], {...listing, 'focusedTarget': null});
+      expect(report['withBrokenReader'], {
+        ...listing,
+        'targets': [1, 2],
       });
 
       final snapshot = (report['read'] as _Json)['snapshot'] as _Json;
@@ -70,7 +77,12 @@ void main() {
       expect((report['extra'] as _Json)['code'], -32602);
       expect((report['broken'] as _Json)['code'], -32000);
       expect((report['disposed'] as _Json)['targets'], isEmpty);
-      expect((report['offline'] as _Json)['session'], isNull);
+      expect(report['offline'], {
+        ...listing,
+        'session': null,
+        'targets': <int>[],
+        'focusedTarget': null,
+      });
       expect((report['stale'] as _Json)['snapshot'], isNull);
       final reconnected = report['reconnected'] as _Json;
       expect(reconnected['session'], 2);

@@ -123,6 +123,29 @@ final class InteractionInspector {
   /// Returns a copy so callers can safely iterate during detach.
   List<int> get targets => List.unmodifiable(_targets.keys);
 
+  /// The only target reporting keyboard focus, or null if none or several do.
+  ///
+  /// Discovery samples focus readers without building snapshots. Missing or
+  /// failing readers are skipped so one view cannot hide another's focus.
+  int? get focusedTarget {
+    int? focused;
+    for (final id in targets) {
+      try {
+        if (_targets[id]?.readFocus?.call() != true) {
+          continue;
+        }
+      } catch (_) {
+        // A host exception may contain private application data.
+        continue;
+      }
+      if (focused != null) {
+        return null;
+      }
+      focused = id;
+    }
+    return _targets.containsKey(focused) ? focused : null;
+  }
+
   /// Read the current projection, or null for a detached target.
   ///
   /// This samples the optional host focus reader once per snapshot. A focus

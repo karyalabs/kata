@@ -27,6 +27,47 @@ void main() {
     picker.dispose();
   });
 
+  test('discovery follows unique focus across views without new events', () {
+    var listFocused = false;
+    var pickerFocused = false;
+    final first = inspector.watchSelection(list, readFocus: () => listFocused);
+    final second = inspector.watchPicker(
+      picker,
+      readFocus: () => pickerFocused,
+    );
+
+    expect(inspector.focusedTarget, isNull);
+    listFocused = true;
+    expect(inspector.focusedTarget, first);
+    pickerFocused = true;
+    expect(inspector.focusedTarget, isNull);
+    listFocused = false;
+    expect(inspector.focusedTarget, second);
+    expect(inspector.read(second)!.history, isEmpty);
+
+    inspector.detach(second);
+    expect(inspector.focusedTarget, isNull);
+    inspector.dispose();
+    expect(inspector.focusedTarget, isNull);
+  });
+
+  test('discovery skips missing, unknown and failing focus readers', () {
+    inspector.watchSelection(list);
+    inspector.watchSelection(list, readFocus: () => null);
+    inspector.watchPicker(picker, readFocus: () => throw StateError('private'));
+    var reads = 0;
+    final focused = inspector.watchPicker(
+      picker,
+      readFocus: () {
+        reads++;
+        return true;
+      },
+    );
+
+    expect(inspector.focusedTarget, focused);
+    expect(reads, 1);
+  });
+
   test('focus can leave a list without moving its logical cursor', () {
     var focused = true;
     final id = inspector.watchSelection(list, readFocus: () => focused);

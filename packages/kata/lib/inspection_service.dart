@@ -55,6 +55,7 @@ Future<ServiceExtensionResponse> _inspect(
     return _result({
       'session': inspector == null ? null : _session,
       'targets': inspector?.targets ?? const <int>[],
+      'focusedTarget': inspector?.focusedTarget,
     });
   }
 

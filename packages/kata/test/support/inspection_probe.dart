@@ -52,6 +52,7 @@ Future<void> _exercise(
   report['local'] = inspector.read(id)!.toJson();
   report['read'] = (await vm.invoke(_method, params))['result'];
   focused = false;
+  report['unfocused'] = (await vm.invoke(_method))['result'];
   report['blurred'] = (await vm.invoke(_method, params))['result'];
   report['extra'] = (await vm.invoke(_method, {
     ...params,
@@ -62,6 +63,8 @@ Future<void> _exercise(
     picker,
     readFocus: () => throw StateError('Private error'),
   );
+  focused = true;
+  report['withBrokenReader'] = (await vm.invoke(_method))['result'];
   report['broken'] = (await vm.invoke(_method, {
     ...params,
     'target': '$broken',
