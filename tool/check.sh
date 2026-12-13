@@ -3,7 +3,8 @@ set -euo pipefail
 cd "$(dirname "$0")/.."
 
 flutter pub get
-dart format --output=none --set-exit-if-changed packages example/lib example/test example/browser
+bash tool/build_inspector.sh
+dart format --output=none --set-exit-if-changed packages example/lib example/test example/browser example/tool
 dart analyze --fatal-infos
 
 (cd packages/kata && dart test)

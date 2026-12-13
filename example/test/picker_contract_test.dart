@@ -3,6 +3,7 @@ import 'dart:ui' show SemanticsAction;
 import 'package:flutter/services.dart';
 import 'package:flutter/widgets.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:kata/inspection.dart';
 import 'package:kata/kata.dart';
 import 'package:kata_flutter/kata_flutter.dart';
 import 'package:kata_lab/command_palette.dart';
@@ -138,6 +139,38 @@ void main() {
           }
         },
       );
+
+      testWidgets('inspection follows the live editor through unmount', (
+        tester,
+      ) async {
+        await open(tester);
+        final focus = tester.widget<EditableText>(editor).focusNode;
+        final inspector = InteractionInspector();
+        addTearDown(inspector.dispose);
+        final id = inspector.watchPicker(
+          picker,
+          readFocus: () => focus.hasPrimaryFocus,
+        );
+
+        await tester.sendKeyEvent(LogicalKeyboardKey.arrowDown);
+        await tester.pumpAndSettle();
+        final snapshot = inspector.read(id)!;
+        expect(snapshot.kind, picker.mode.name);
+        expect(snapshot.revision, picker.state.revision);
+        expect(snapshot.hasFocus, isTrue);
+        expect(snapshot.active, picker.items.length);
+        expect(snapshot.history.last.origin, Origin.keyboard);
+        expect(
+          snapshot.actions
+              .singleWhere((action) => action.name == 'commit')
+              .targets,
+          [1, 3],
+        );
+
+        await tester.pumpWidget(const SizedBox.shrink());
+        await tester.pumpAndSettle();
+        expect(inspector.targets, isEmpty);
+      });
 
       testWidgets('unmounting an open example closes its event stream', (
         tester,

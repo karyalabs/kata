@@ -1,0 +1,38 @@
+# Kata in DevTools
+
+Use this local, read-only panel with a Dart or Flutter debug app that
+depends on this checkout. Flutter 3.50.3 builds the panel separately from
+the application. The generated extension stays out of Git.
+
+From the repository root, build the panel and run the sample host.
+
+```sh
+flutter pub get
+bash tool/build_inspector.sh
+cd example
+dart --enable-vm-service=0 tool/inspect.dart
+```
+
+Open the terminal's Dart DevTools link. In **Extensions**, enable **kata**,
+then open its tab. On smaller screens, check the overflow menu. If DevTools
+was already connected when you built the panel, reconnect.
+
+1. Target 1 starts with a selection, a cursor move and a rejected selection.
+   Compare the active choice with the selected choice.
+2. Type `tags` in the host terminal. Focus leaves the list while its cursor
+   stays put. Select Target 2 to inspect the open multi-select picker.
+3. Enter `next`, then `toggle` on separate lines. Watch the selected choices
+   and most recent actions change. Use `close` to return focus to the list.
+4. Enter `detach` to remove the picker. The panel falls back to the list.
+   Type `quit` to stop the sample.
+
+The sample simulates focus ownership. In an app, [register a real focus
+reader and expose the inspector](../../docs/0003-inspection.md) on the
+main isolate. **Unknown** means the host supplied no focus reading. Choice
+numbers belong to a single target. Long sets show the first five choices
+and a count of the rest.
+
+The panel polls every two seconds. Pause to stop polling and use Refresh
+for a single read. The app retains its own bounded history while polling
+is paused. Keep the VM service private. The panel sees the same redacted
+activity and counts as other connected clients.

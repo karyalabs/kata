@@ -134,5 +134,5 @@ targets. The adapter accepts no writes and omits host exceptions from
 error details. A session identifies a registration and grants no authority.
 
 Run `dart test test/inspection_service_test.dart` from `packages/kata` to
-exercise the real service on loopback. A visual DevTools panel remains
-tracked in [#9](https://github.com/karyalabs/kata/issues/9).
+exercise the real service on loopback. To browse targets and history, build the
+[local DevTools extension](../tool/devtools_panel/README.md).
