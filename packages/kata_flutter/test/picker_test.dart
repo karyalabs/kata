@@ -23,6 +23,9 @@ Widget host(
   FocusNode? previous,
   FocusNode? next,
   FocusNode? trigger,
+  double? itemExtent,
+  double height = 144,
+  VoidCallback? onBuildOption,
 }) {
   return WidgetsApp(
     color: const Color(0xffffffff),
@@ -33,6 +36,7 @@ Widget host(
         KataPicker(
           controller: picker,
           triggerFocusNode: trigger,
+          itemExtent: itemExtent,
           label: 'Projects',
           triggerBuilder: (context, {required focused}) => const Text('Choose'),
           inputBuilder: (context, text, focus, submit) => EditableText(
@@ -43,16 +47,17 @@ Widget host(
             backgroundCursorColor: const Color(0xffffffff),
             onEditingComplete: submit,
           ),
-          itemBuilder:
-              (context, choice, {required active, required selected}) =>
-                  SizedBox(height: 48, child: Text(choice.label)),
+          itemBuilder: (context, choice, {required active, required selected}) {
+            onBuildOption?.call();
+            return SizedBox(height: 48, child: Text(choice.label));
+          },
           builder: (context, parts) => Column(
             mainAxisSize: MainAxisSize.min,
             children: [
               parts.trigger,
               if (parts.isOpen) ...[
                 parts.input!,
-                SizedBox(height: 144, child: parts.options),
+                SizedBox(height: height, child: parts.options),
               ],
             ],
           ),
@@ -231,6 +236,121 @@ void main() {
       tester.widget<EditableText>(editor).focusNode.hasPrimaryFocus,
       isTrue,
     );
+  });
+
+  testWidgets('a distant option mounts without building the entire list', (
+    tester,
+  ) async {
+    final picker = PickerController(
+      List.generate(2000, (i) => Choice('$i', 'Row $i')),
+    );
+    addTearDown(picker.dispose);
+    var builds = 0;
+    await tester.pumpWidget(
+      host(picker, itemExtent: 48, onBuildOption: () => builds++),
+    );
+    await tester.tap(find.text('Choose'));
+    await tester.pumpAndSettle();
+    expect(builds, lessThan(50));
+    expect(find.text('Row 1999'), findsNothing);
+
+    builds = 0;
+    picker.move(1999);
+    await tester.pumpAndSettle();
+    expect(builds, lessThan(50));
+    expect(find.text('Row 0'), findsNothing);
+    expect(find.text('Row 1999').hitTestable(), findsOneWidget);
+    expect(
+      tester.widget<EditableText>(editor).focusNode.hasPrimaryFocus,
+      isTrue,
+    );
+
+    await tester.enterText(editor, '1999');
+    await tester.pumpAndSettle();
+    expect(find.text('Row 1999').hitTestable(), findsOneWidget);
+    await tester.enterText(editor, '');
+    await tester.pumpAndSettle();
+    expect(find.text('Row 1999').hitTestable(), findsOneWidget);
+    await tester.sendKeyEvent(LogicalKeyboardKey.enter);
+    await tester.pumpAndSettle();
+    expect(picker.state.selected, {'1999'});
+  });
+
+  testWidgets('a lazy picker reveals the cursor after resizing and scrolling', (
+    tester,
+  ) async {
+    final picker = projects();
+    picker.open();
+    picker.move(3);
+    await tester.pumpWidget(host(picker, itemExtent: 48));
+    await tester.pumpAndSettle();
+    expect(find.text('Nova').hitTestable(), findsOneWidget);
+
+    await tester.pumpWidget(host(picker, itemExtent: 48, height: 48));
+    await tester.pumpAndSettle();
+    expect(find.text('Nova').hitTestable(), findsOneWidget);
+    await tester.drag(find.byType(ListView), const Offset(0, 300));
+    await tester.pumpAndSettle();
+    expect(find.text('Nova').hitTestable(), findsNothing);
+
+    await tester.sendKeyEvent(LogicalKeyboardKey.arrowDown);
+    await tester.pumpAndSettle();
+    expect(find.text('Nova').hitTestable(), findsOneWidget);
+    expect(picker.state.active, 'nova');
+  });
+
+  testWidgets('changing row layout and controller discards old indices', (
+    tester,
+  ) async {
+    final picker = projects();
+    picker.open();
+    picker.move(3);
+    await tester.pumpWidget(host(picker));
+    await tester.pumpAndSettle();
+
+    await tester.pumpWidget(host(picker, itemExtent: 48, height: 48));
+    await tester.pumpAndSettle();
+    expect(find.text('Nova').hitTestable(), findsOneWidget);
+
+    final replacement = PickerController(const [
+      Choice('nova', 'First'),
+      Choice('last', 'Last'),
+    ]);
+    addTearDown(replacement.dispose);
+    replacement.open();
+    await tester.pumpWidget(host(replacement, itemExtent: 48, height: 48));
+    await tester.pumpAndSettle();
+    expect(find.text('First').hitTestable(), findsOneWidget);
+
+    replacement.move(1);
+    await tester.pumpWidget(host(replacement, height: 48));
+    await tester.pumpAndSettle();
+    expect(find.text('Last').hitTestable(), findsOneWidget);
+    expect(
+      tester.widget<EditableText>(editor).focusNode.hasPrimaryFocus,
+      isTrue,
+    );
+  });
+
+  testWidgets('lazy disabled matches keep their label and reject activation', (
+    tester,
+  ) async {
+    final picker = projects();
+    await tester.pumpWidget(host(picker, itemExtent: 48));
+    await tester.tap(find.text('Choose'));
+    await tester.pumpAndSettle();
+    await tester.enterText(editor, 'lum');
+    await tester.pumpAndSettle();
+
+    expect(
+      tester.getSemantics(find.bySemanticsLabel('Lumen')),
+      isSemantics(hasEnabledState: true, isEnabled: false, hasTapAction: false),
+    );
+    await tester.tap(find.text('Lumen'));
+    await tester.pumpAndSettle();
+    expect(picker.state.active, isNull);
+    expect(picker.state.selected, isEmpty);
+    expect(picker.state.isOpen, isTrue);
   });
 
   testWidgets('keyboard navigation reveals a clipped option', (tester) async {

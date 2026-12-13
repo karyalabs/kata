@@ -60,7 +60,15 @@ class KataPicker extends StatefulWidget {
     this.dismissOnExit = true,
     this.triggerFocusNode,
     this.tags,
-  });
+    this.itemExtent,
+  }) : assert(
+         itemExtent == null || (itemExtent > 0 && itemExtent < double.infinity),
+       );
+
+  /// Build results lazily in a bounded viewport when set. Every option,
+  /// including disabled rows and spacing, occupies this many logical pixels.
+  /// Leave null for variable-height rows or a popup that sizes to its content.
+  final double? itemExtent;
 
   /// Caller-owned focus target for the closed picker and for focus restoration.
   final FocusNode? triggerFocusNode;
@@ -90,6 +98,8 @@ class _KataPickerState extends State<KataPicker> {
   final _input = FocusNode(debugLabel: 'KataPicker input');
   final _text = TextEditingController();
   final _rows = <String, GlobalKey>{};
+  final _indices = <String, int>{};
+  int _viewportRevision = 0;
   late StreamSubscription<PickerTransition> _subscription;
   String? _focusedTag;
   bool _syncing = false;
@@ -111,10 +121,28 @@ class _KataPickerState extends State<KataPicker> {
       _subscription.cancel();
       _rows.clear();
       _attach();
+    } else if (oldWidget.itemExtent != widget.itemExtent) {
+      _indexOptions();
+      if (_picker.state.isOpen && widget.itemExtent == null) {
+        _revealActive(focusInput: false);
+      }
+    }
+  }
+
+  // A cursor move reuses the visible list. Only new results need indexing.
+  void _indexOptions() {
+    _indices.clear();
+    if (widget.itemExtent != null) {
+      _rows.clear();
+      for (final (index, item) in _picker.state.visible.indexed) {
+        _indices[item.id] = index;
+      }
     }
   }
 
   void _attach() {
+    _indexOptions();
+    _viewportRevision++;
     _subscription = _picker.events.listen(_onTransition);
     _syncText();
     if (_picker.state.isOpen) {
@@ -175,7 +203,10 @@ class _KataPickerState extends State<KataPicker> {
       _focusAfterRemoval();
     }
 
-    setState(() {});
+    if (!identical(event.before.visible, event.after.visible)) {
+      _indexOptions();
+    }
+    setState(() => _viewportRevision++);
     if (event.after.isOpen) {
       _revealActive(
         focusInput: !event.before.isOpen || event.action == PickerAction.commit,
@@ -186,6 +217,9 @@ class _KataPickerState extends State<KataPicker> {
   }
 
   void _revealActive({required bool focusInput}) {
+    if (!focusInput && widget.itemExtent != null) {
+      return;
+    }
     final owner = _picker;
     WidgetsBinding.instance.addPostFrameCallback((_) {
       if (!mounted || owner != _picker || !owner.state.isOpen) {
@@ -242,10 +276,14 @@ class _KataPickerState extends State<KataPicker> {
 
     if (key == LogicalKeyboardKey.arrowDown ||
         key == LogicalKeyboardKey.arrowUp) {
-      _picker.move(
+      final result = _picker.move(
         key == LogicalKeyboardKey.arrowDown ? 1 : -1,
         origin: Origin.keyboard,
       );
+      // A pointer may have scrolled the active boundary row out of view.
+      if (widget.itemExtent != null && result == Outcome.unchanged) {
+        setState(() => _viewportRevision++);
+      }
     } else if (key == LogicalKeyboardKey.escape) {
       _picker.dismiss(origin: Origin.keyboard);
     } else if (key == LogicalKeyboardKey.enter ||
@@ -318,7 +356,9 @@ class _KataPickerState extends State<KataPicker> {
     }
 
     return Semantics(
-      key: _rows.putIfAbsent(item.id, GlobalKey.new),
+      key: widget.itemExtent == null
+          ? _rows.putIfAbsent(item.id, GlobalKey.new)
+          : ValueKey(item.id),
       container: true,
       excludeSemantics: true,
       label: item.label,
@@ -374,6 +414,20 @@ class _KataPickerState extends State<KataPicker> {
   }
 
   Widget _buildOptions() {
+    final extent = widget.itemExtent;
+    if (extent != null) {
+      final state = _picker.state;
+      return _IndexedViewport(
+        axis: Axis.vertical,
+        extent: extent,
+        index: _indices[state.active],
+        revision: _viewportRevision,
+        count: state.visible.length,
+        indexOf: (id) => _indices[id],
+        builder: (context, index) => _buildOption(state.visible[index]),
+      );
+    }
+
     return SingleChildScrollView(
       child: Column(
         mainAxisSize: MainAxisSize.min,

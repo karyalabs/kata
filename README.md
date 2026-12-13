@@ -147,6 +147,10 @@ The controller holds all choices and skips disabled IDs even when the next
 card has never been built. Flutter builds the visible and cached rows.
 Keep the default constructor for variable-size rows with host-owned scrolling.
 
+The [task board](example/lib/task_board.dart) uses a [grouped cursor](docs/0007-grouped-cursor.md)
+and `KataGroupedList`. Move across columns with Left and Right, then move
+within a column with Up and Down. Enter advances a task and follows it.
+
 For irregular layouts, try [spatial focus](docs/0006-spatial-focus.md).
 Open **Spatial** in the Flutter lab. Select flips the board while keeping
 the same title focused. The next arrow follows the new positions.

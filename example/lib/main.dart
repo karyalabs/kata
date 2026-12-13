@@ -9,6 +9,7 @@ import 'package:kata_lab/project_picker.dart';
 import 'package:kata_lab/selection_lab.dart';
 import 'package:kata_lab/spatial_tv.dart';
 import 'package:kata_lab/tag_picker.dart';
+import 'package:kata_lab/task_board.dart';
 import 'package:kata_lab/tv.dart';
 
 void main() {
@@ -47,6 +48,7 @@ class _LabState extends State<Lab> {
     debugShowCheckedModeBanner: false,
     home: const Workbench(),
     routes: {
+      '/board': (_) => const TaskBoard(),
       '/tv': (_) => const TvCatalog(),
       '/spatial': (_) => const SpatialTv(),
     },
@@ -265,6 +267,61 @@ class _WorkbenchState extends State<Workbench> {
     ],
   );
 
+  Widget _header(BuildContext context, double width, bool isDark) => Padding(
+    padding: const EdgeInsets.symmetric(vertical: 16),
+    child: Wrap(
+      alignment: WrapAlignment.spaceBetween,
+      crossAxisAlignment: WrapCrossAlignment.center,
+      spacing: 12,
+      runSpacing: 8,
+      children: [
+        Image.asset(
+          'assets/kata.png',
+          semanticLabel: 'Kata',
+          color: colors.ink,
+          width: 98,
+        ),
+        Wrap(
+          crossAxisAlignment: WrapCrossAlignment.center,
+          spacing: 12,
+          runSpacing: 8,
+          children: [
+            if (width > 640)
+              LabButton(
+                colors: colors,
+                label: 'Open task board',
+                onTap: () => Navigator.of(context).pushNamed('/board'),
+                child: const Text('Board'),
+              ),
+            LabButton(
+              colors: colors,
+              label: 'Open TV lab',
+              onTap: () => Navigator.of(context).pushNamed('/tv'),
+              child: const Text('TV lab'),
+            ),
+            if (width > 380)
+              LabButton(
+                colors: colors,
+                label: 'Open spatial lab',
+                onTap: () => Navigator.of(context).pushNamed('/spatial'),
+                child: const Text('Spatial'),
+              ),
+            if (width > 540) Text('Karya Labs', style: muted),
+            LabButton(
+              colors: colors,
+              label: isDark ? 'Use light theme' : 'Use dark theme',
+              onTap: () => setState(() => dark = !isDark),
+              child: CustomPaint(
+                size: const Size.square(17),
+                painter: ThemeMark(colors.ink),
+              ),
+            ),
+          ],
+        ),
+      ],
+    ),
+  );
+
   @override
   Widget build(BuildContext context) {
     final isDark =
@@ -298,51 +355,7 @@ class _WorkbenchState extends State<Workbench> {
                     return Column(
                       crossAxisAlignment: CrossAxisAlignment.stretch,
                       children: [
-                        SizedBox(
-                          height: 76,
-                          child: Row(
-                            children: [
-                              Image.asset(
-                                'assets/kata.png',
-                                semanticLabel: 'Kata',
-                                color: colors.ink,
-                                width: 98,
-                              ),
-                              const Spacer(),
-                              LabButton(
-                                colors: colors,
-                                label: 'Open TV lab',
-                                onTap: () =>
-                                    Navigator.of(context).pushNamed('/tv'),
-                                child: const Text('TV lab'),
-                              ),
-                              const SizedBox(width: 12),
-                              if (box.maxWidth > 380)
-                                LabButton(
-                                  colors: colors,
-                                  label: 'Open spatial lab',
-                                  onTap: () => Navigator.of(
-                                    context,
-                                  ).pushNamed('/spatial'),
-                                  child: const Text('Spatial'),
-                                ),
-                              if (box.maxWidth > 540)
-                                Text('Karya Labs', style: muted),
-                              const SizedBox(width: 14),
-                              LabButton(
-                                colors: colors,
-                                label: isDark
-                                    ? 'Use light theme'
-                                    : 'Use dark theme',
-                                onTap: () => setState(() => dark = !isDark),
-                                child: CustomPaint(
-                                  size: const Size.square(17),
-                                  painter: ThemeMark(colors.ink),
-                                ),
-                              ),
-                            ],
-                          ),
-                        ),
+                        _header(context, box.maxWidth, isDark),
                         rule,
                         SizedBox(height: narrow ? 28 : 40),
                         Text('Selection lab', style: heading(narrow ? 42 : 64)),

@@ -1,6 +1,7 @@
 import 'dart:async';
 
 part 'src/focus_order.dart';
+part 'src/grouped_cursor.dart';
 part 'src/picker.dart';
 part 'src/spatial_focus.dart';
 
