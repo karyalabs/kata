@@ -63,6 +63,17 @@ to select a range. The list takes one Tab stop and skips archived projects.
 The lab follows your system theme. You can switch themes in the header
 without losing your selection.
 
+### Try TV navigation
+
+Open [Kata TV](https://karyalabs.dev/kata/app/flutter/#/tv) and use the arrows
+to browse. Right skips the unavailable title. Press Enter or Select to open
+a title, then choose **Add to my list**. Down from Continue watching enters
+the new shelf. Save another title and try removing the first one.
+
+Each shelf remembers its cursor. Removing the last saved title moves focus
+to Short films. Back or Escape closes details without editing. The watchlist
+resets when you exit the catalog.
+
 ### Try a stale request
 
 1. Click **Queue Orbit request**. The simulator saves the current revision.
