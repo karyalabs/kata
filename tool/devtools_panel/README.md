@@ -6,7 +6,10 @@ the application. The generated extension stays out of Git.
 
 The normal repository checks build into `build/inspector`. To install the
 panel for local use, run the commands below from the repository root.
-Set `DEVICE_ID` to a native Flutter device ID from `flutter devices`.
+The lab checkout includes a web runner. For native inspection, the helper
+creates a temporary runner with a copy of the lab and path overrides for
+the local SDK. The example below targets macOS. For another platform,
+change the platform and choose its device ID from `flutter devices`.
 The install writes to `packages/kata/extension/devtools`. Use a clean checkout
 for package dry runs because pub checks that directory even when its files
 are excluded from the archive.
@@ -14,8 +17,8 @@ are excluded from the archive.
 ```sh
 flutter pub get
 bash tool/build_inspector.sh
-cd example
-flutter run --debug --dart-define=KATA_INSPECT=true -d "$DEVICE_ID"
+runner=$(python3 tool/prepare_lab.py macos) &&
+  (cd "$runner" && flutter run --debug --dart-define=KATA_INSPECT=true -d macos)
 ```
 
 Open the terminal's DevTools link. In **Extensions**, enable **kata**,
@@ -24,8 +27,8 @@ was already connected when you built the panel, reconnect.
 
 ## Inspect the Flutter lab
 
-The selection screen registers four live targets. Choose by kind and use
-Refresh after each step if polling is paused.
+The selection screen registers four live targets. Select a target to see
+its kind. Use Refresh after each step if polling is paused.
 
 1. In the focused list, press Space and then Down. The selection target
    should report selected choice 1 and active choice 2. Press Tab. Focus
