@@ -116,4 +116,21 @@ void main() {
       isNull,
     );
   });
+
+  test(
+    'fractional thirds on a TV preserve declaration order for symmetric cards',
+    () {
+      const unit = 382 / 6;
+      final decision = resolveSpatialFocus(
+        source: 'middle',
+        direction: SpatialDirection.left,
+        bounds: {
+          'middle': box(100, 85, h: 374),
+          'top': box(82, 85, h: 2 * unit - 8),
+          'bottom': box(82, 85 + 4 * unit, h: 2 * unit - 8),
+        },
+      );
+      expect(decision.destination, 'top');
+    },
+  );
 }

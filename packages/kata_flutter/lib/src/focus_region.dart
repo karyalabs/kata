@@ -75,24 +75,37 @@ class _KataFocusRegionState extends State<KataFocusRegion> {
   late KataFocusOrder<Object> _order;
   SpatialDecision<Object>? _previous;
   FocusNode? _expected;
+  bool _entered = false;
 
   @override
   void initState() {
     super.initState();
     _updateGroups();
     FocusManager.instance.addListener(_rememberFocus);
-    if (widget.autofocus) {
-      WidgetsBinding.instance.addPostFrameCallback((_) {
-        if (!mounted) {
-          return;
-        }
-        final first = _available().stops.firstOrNull;
-        final target = _anchors[first]?.entry;
-        if (target != null) {
-          FocusScope.of(context).autofocus(target);
-        }
-      });
+  }
+
+  @override
+  void didChangeDependencies() {
+    super.didChangeDependencies();
+    if (_entered || !widget.autofocus) {
+      return;
     }
+    // Android can mount the route before the view has a physical size.
+    // Wait for real metrics rather than consuming autofocus on a zero frame.
+    if (widget.spatial && (MediaQuery.maybeSizeOf(context)?.isEmpty ?? false)) {
+      return;
+    }
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (!mounted || _entered || !widget.autofocus) {
+        return;
+      }
+      final first = _available().stops.firstOrNull;
+      final target = _anchors[first]?.entry;
+      if (target != null) {
+        _entered = true;
+        FocusScope.of(context).autofocus(target);
+      }
+    });
   }
 
   void _rememberFocus() {

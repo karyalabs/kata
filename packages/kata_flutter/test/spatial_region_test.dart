@@ -141,4 +141,30 @@ void main() {
     await move(tester, LogicalKeyboardKey.arrowRight, 'b');
     expect(find.text('b').hitTestable(), findsOneWidget);
   });
+
+  testWidgets('autofocus waits for the first nonempty Android viewport', (
+    tester,
+  ) async {
+    tester.view.physicalSize = Size.zero;
+    addTearDown(tester.view.resetPhysicalSize);
+    await tester.pumpWidget(
+      WidgetsApp(
+        color: const Color(0xffffffff),
+        builder: (_, _) => KataFocusRegion.spatial(
+          autofocus: true,
+          groups: const [
+            KataFocusGroup(
+              id: 'a',
+              child: Focus(child: SizedBox.expand(child: Text('a'))),
+            ),
+          ],
+          builder: (_, children) => children.single,
+        ),
+      ),
+    );
+    await tester.pumpAndSettle();
+    tester.view.physicalSize = const Size(1920, 1080);
+    await tester.pumpAndSettle();
+    expect(Focus.of(tester.element(find.text('a'))).hasPrimaryFocus, isTrue);
+  });
 }

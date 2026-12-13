@@ -80,7 +80,8 @@ final class SpatialDecision<T extends Object> {
 /// targets. Empty and non-finite bounds are also unavailable.
 ///
 /// Prefer lane overlap, then the shortest edge-to-edge distance, then the
-/// smallest perpendicular center drift. Exact ties use map iteration order.
+/// smallest perpendicular center drift. Ties within floating-point precision
+/// use map iteration order.
 /// Supply [previous] only for consecutive navigation in the same region.
 SpatialDecision<T> resolveSpatialFocus<T extends Object>({
   required T source,
@@ -210,8 +211,23 @@ bool _better(SpatialCandidate candidate, SpatialCandidate best) {
   if (candidate.relation != best.relation) {
     return candidate.relation == SpatialRelation.lane;
   }
-  if (candidate.distanceSquared != best.distanceSquared) {
-    return candidate.distanceSquared! < best.distanceSquared!;
+  final distance = _compareMeasurement(
+    candidate.distanceSquared!,
+    best.distanceSquared!,
+  );
+  if (distance != 0) {
+    return distance < 0;
   }
-  return candidate.crossAxisDrift! < best.crossAxisDrift!;
+  return _compareMeasurement(candidate.crossAxisDrift!, best.crossAxisDrift!) <
+      0;
+}
+
+// Splitting a row into thirds introduces rounding noise even on symmetric
+// screens. Preserve declaration order for effectively equal distances.
+int _compareMeasurement(double a, double b) {
+  final scale = a > b ? a : b;
+  if ((a - b).abs() <= 1e-12 * (scale < 1 ? 1 : scale)) {
+    return 0;
+  }
+  return a.compareTo(b);
 }
