@@ -20,7 +20,8 @@ before(async () => {
 });
 after(async () => browser?.close());
 
-async function load(t, { deferFocus } = {}) {
+async function load(t, { deferFocus, controlled = false } = {}) {
+  const directory = controlled ? new URL('controlled/', build) : build;
   const page = await browser.newPage();
   const errors = [];
   page.on('pageerror', (error) => errors.push(error.message));
@@ -42,12 +43,12 @@ async function load(t, { deferFocus } = {}) {
     if (!['index.html', 'trial.css', 'main.client.dart.js'].includes(name)) {
       return route.fulfill({ status: 404 });
     }
-    await route.fulfill({ path: fileURLToPath(new URL(name, build)) });
+    await route.fulfill({ path: fileURLToPath(new URL(name, directory)) });
   });
   await page.goto(origin, { waitUntil: 'commit' });
   if (deferFocus) {
     const trigger = await page.locator(`#${deferFocus}-trigger`).elementHandle();
-    assert.equal(await trigger.textContent(), 'Choose a project');
+    assert.equal(await trigger.textContent(), controlled ? 'Orbit' : 'Choose a project');
     assert.equal(await trigger.getAttribute('aria-expanded'), 'false');
     await trigger.focus();
     ready.resolve();
@@ -221,4 +222,49 @@ test('switching fields abandons the previous draft and keeps the new focus', asy
   await page.keyboard.press('Enter');
   assert.equal(await page.locator('#source-editor').inputValue(), '');
   assert.ok(await page.evaluate(() => document.body.scrollWidth <= innerWidth));
+});
+
+test('an external open and search in one turn focus the filtered editor', async (t) => {
+  const page = await load(t, { controlled: true, deferFocus: 'source' });
+  await page.locator('#search').click();
+  const editor = page.locator('#source-editor');
+  assert.equal(await editor.inputValue(), 'or');
+  assert.equal(await editor.getAttribute('aria-activedescendant'), 'source-option-orbit');
+  assert.ok(await editor.evaluate((node) => node === document.activeElement));
+
+  await editor.fill('at');
+  // Run the parent action without moving focus away from the edited field.
+  await page.locator('#search').evaluate((button) => button.click());
+  assert.equal(await editor.inputValue(), 'or');
+  await page.keyboard.press('Enter');
+  assert.equal(await page.locator(':focus').getAttribute('id'), 'source-trigger');
+});
+
+test('controller replacement detaches old events and preserves both owners', async (t) => {
+  const page = await load(t, { controlled: true });
+  const trigger = page.locator('#source-trigger');
+  await page.locator('#swap').click();
+  await trigger.click();
+  await page.keyboard.press('Enter');
+  assert.equal(await trigger.textContent(), 'Mesa');
+
+  await page.locator('#swap').click();
+  assert.equal(await trigger.textContent(), 'Orbit');
+  await page.locator('#mount').click();
+  assert.equal(await trigger.count(), 0);
+  await page.locator('#search').click();
+  // WebKit does not focus buttons on pointer activation.
+  await page.locator('#mount').focus();
+  await page.keyboard.press('Enter');
+  const editor = page.locator('#source-editor');
+  assert.equal(await editor.inputValue(), 'or');
+  assert.equal(await page.locator(':focus').getAttribute('id'), 'mount');
+
+  await page.locator('#swap').click();
+  await trigger.click();
+  await page.locator('#previous').evaluate((button) => button.click());
+  assert.equal(await page.locator(':focus').getAttribute('id'), 'source-editor');
+  assert.equal(await editor.getAttribute('aria-activedescendant'), 'source-option-mesa');
+  await page.keyboard.press('Escape');
+  assert.equal(await trigger.textContent(), 'Mesa');
 });

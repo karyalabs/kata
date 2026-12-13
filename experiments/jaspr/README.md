@@ -25,14 +25,15 @@ still shows Atlas.
 
 ## What belongs to each layer
 
-- [The component](lib/trial.dart) creates a Kata `PickerController` per mount.
+- [The parent](lib/trial.dart) supplies one single-choice `PickerController`
+  per field to [ProjectPicker](lib/project_picker.dart).
   Kata owns filtering, eligibility, movement, selection and dismissal.
   The component maps DOM events, listbox semantics and post-render focus.
   Each field has a stable key and prefixes its own DOM IDs. This keeps
   the editor, listbox and active option linked across server rendering and
   hydration, even though both controllers use the same project IDs.
-  Only the browser subscribes to events. Unmount cancels the subscription
-  and disposes the controller.
+  Only the browser subscribes to events. The view cancels its subscription
+  on replacement or unmount. The parent disposes controllers it retires.
 - [The server entry point](bin/render.dart) uses Jaspr's `renderComponent`
   to produce the initial document at build time. The closed trigger exists
   before the deferred client loads. Interaction requires JavaScript.
@@ -44,6 +45,38 @@ still shows Atlas.
   reserved space so closing on blur does not move the unmount button between
   mouse-down and click. Neither the Flutter adapter nor the browser lab is
   imported by the component.
+
+## Controlling a field
+
+Give each picker a unique DOM-safe prefix and stable controller. The view
+expects single-choice mode. Keep the same initial choices and selection on
+server and client. This trial still uses the lab's project-specific labels.
+
+```dart
+final source = PickerController(const [
+  Choice('atlas', 'Atlas'),
+  Choice('orbit', 'Orbit'),
+]);
+
+// In the parent build method
+ProjectPicker(id: 'source', label: 'Source', controller: source);
+
+// In a parent action
+source.open();
+source.search('or');
+```
+
+The editor receives focus after the open renders, even when the search
+runs in the same turn. A later close or controller swap cancels that focus
+request. Mounting an already open controller displays its query without
+taking focus from another control. A caller can keep the controller while
+the view is absent and dispose it when finished.
+
+The check script also builds a [second host](lib/controlled.dart) under
+`build/controlled`. Serve that directory as its own web root. It exercises
+preselected server markup, same-turn search, switching controllers and
+reattaching a view. This fixture is compiled separately from the comparison
+screen.
 
 ## Evidence and limits
 
@@ -67,7 +100,7 @@ Shift+Tab from Source must leave the document. From Destination it must land
 on Source. The runner probes link behavior on an unrelated page.
 
 On Dart 3.14.3 with Jaspr 0.23.5, the initial HTML took 1,279 bytes and the
-standalone optimized JavaScript took 142,194 bytes (44,773 bytes gzip).
+standalone optimized JavaScript took 142,697 bytes (44,941 bytes gzip).
 The script includes the framework, host and controller. The stylesheet is
 separate. The command prints fresh sizes for each build.
 
