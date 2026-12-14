@@ -66,6 +66,21 @@ void main() {
     },
   );
 
+  testWidgets('the exit button is separate from the catalog shelves', (
+    tester,
+  ) async {
+    await openCatalog(tester);
+    final exit = tester.getSemantics(find.bySemanticsLabel('Exit TV lab'));
+    expect(
+      exit,
+      isSemantics(label: 'Exit TV lab', isButton: true, hasTapAction: true),
+    );
+    expect(exit.childrenCount, 0);
+    exit.owner!.performAction(exit.id, SemanticsAction.tap);
+    await tester.pumpAndSettle();
+    expect(find.text('TV lab'), findsOneWidget);
+  });
+
   testWidgets('each shelf remembers its cursor and reveals clipped titles', (
     tester,
   ) async {

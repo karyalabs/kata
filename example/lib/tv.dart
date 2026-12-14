@@ -406,6 +406,7 @@ class _Screen extends StatelessWidget {
                         const Spacer(),
                       if (catalog)
                         Semantics(
+                          container: true,
                           button: true,
                           child: GestureDetector(
                             onTap: back,
