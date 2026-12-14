@@ -26,6 +26,7 @@ void main() {
     bool autofocus = true,
     double width = 300,
     bool selection = false,
+    String Function(BuildContext, Choice)? itemSemanticLabel,
   }) {
     return SizedBox(
       width: width,
@@ -36,6 +37,7 @@ void main() {
         itemExtent: 100,
         autofocus: autofocus,
         onActivate: selection ? null : opened.add,
+        itemSemanticLabel: itemSemanticLabel,
         itemBuilder: (_, item, {required active, required selected}) {
           built.add(item.id);
           return Text(active ? '*${item.label}' : item.label);
@@ -57,6 +59,27 @@ void main() {
     );
     await tester.pumpAndSettle();
   }
+
+  testWidgets(
+    'lazy labels update for enabled and disabled rows without replacing choices',
+    (tester) async {
+      final before = controller.state;
+      await mount(
+        tester,
+        rail(itemSemanticLabel: (_, item) => 'Film ${item.id}'),
+      );
+      expect(find.bySemanticsLabel('Film 0'), findsOneWidget);
+      expect(
+        tester.getSemantics(find.bySemanticsLabel('Film 1')),
+        isSemantics(hasTapAction: false, hasFocusAction: false),
+      );
+
+      await mount(tester, rail());
+      expect(find.bySemanticsLabel('Film 0'), findsNothing);
+      expect(find.bySemanticsLabel('Title 0'), findsOneWidget);
+      expect(controller.state, same(before));
+    },
+  );
 
   testWidgets('semantic focus reveals a clipped action without opening it', (
     tester,

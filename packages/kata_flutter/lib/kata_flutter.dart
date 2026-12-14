@@ -44,6 +44,7 @@ class KataList extends StatefulWidget {
     super.key,
     required this.controller,
     required this.itemBuilder,
+    this.itemSemanticLabel,
     this.axis = Axis.vertical,
     this.onActivate,
     this.focusNode,
@@ -64,6 +65,7 @@ class KataList extends StatefulWidget {
     super.key,
     required this.controller,
     required this.itemBuilder,
+    this.itemSemanticLabel,
     required double itemExtent,
     this.axis = Axis.vertical,
     this.onActivate,
@@ -78,6 +80,11 @@ class KataList extends StatefulWidget {
   final double? itemExtent;
   final SelectionController controller;
   final ChoiceBuilder itemBuilder;
+
+  /// Spoken label for a row. Defaults to [Choice.label]. Use the context
+  /// to localize changing details without replacing choices or affecting
+  /// typeahead. The binding supplies enabled, focused and selected flags.
+  final String Function(BuildContext, Choice)? itemSemanticLabel;
   final bool autofocus;
 
   /// Type a label prefix to move the active row. Space still activates it.
@@ -333,7 +340,7 @@ class _KataListState extends State<KataList> with _Inspected<KataList> {
         key: ValueKey((controller, item)),
         container: true,
         excludeSemantics: true,
-        label: item.label,
+        label: widget.itemSemanticLabel?.call(context, item) ?? item.label,
         enabled: item.enabled,
         focusable: canFocus,
         onFocus: canFocus ? () => focusRow(item.id) : null,
