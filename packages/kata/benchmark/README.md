@@ -48,3 +48,18 @@ row is disabled and every enabled row is selected. The median of five trials
 excludes setup, the first read, serialization, VM transport and panel rendering.
 The benchmark checks the cursor and counts after every move. It does not
 measure filtering or changing the selection.
+
+## Repeating an absolute selection
+
+```sh
+mkdir -p build
+dart compile exe packages/kata/benchmark/retry.dart -o build/retry-bench
+./build/retry-bench
+```
+
+Each sample sends 20 unchanged requests at the current revision. The first two
+cases start with all rows selected. The third leaves only the last row
+unselected. The median of five samples excludes setup and observers.
+Repeated select and deselect requests check membership before copying it.
+Select All can use the enabled count when there is no range anchor to clear.
+Writes that change membership can still copy the selection.

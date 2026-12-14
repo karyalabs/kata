@@ -283,6 +283,13 @@ final class SelectionController {
       if (target != null) {
         throw ArgumentError('${action.name} takes no target');
       }
+      // Only enabled IDs can be selected. Equal counts prove full membership,
+      // but Select All still needs to clear an existing range anchor.
+      if (action == SelectionAction.selectAll &&
+          anchor == null &&
+          before.selected.length == _order.stops.length) {
+        return finish(Outcome.unchanged);
+      }
       next = action == SelectionAction.selectAll ? _order.stops.toSet() : {};
       anchor = null;
     } else {
@@ -310,8 +317,14 @@ final class SelectionController {
           }
           active = anchor = id;
         case SelectionAction.select:
+          if (before.selected.contains(id)) {
+            return finish(Outcome.unchanged);
+          }
           next = {...before.selected, id};
         case SelectionAction.deselect:
+          if (!before.selected.contains(id)) {
+            return finish(Outcome.unchanged);
+          }
           next = {...before.selected}..remove(id);
         case SelectionAction.clear:
         case SelectionAction.selectAll:

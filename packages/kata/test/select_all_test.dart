@@ -49,6 +49,67 @@ void main() {
     },
   );
 
+  test('full membership still clears an anchor exactly once', () {
+    list.move(2, extend: true);
+    expect(list.state.anchor, 'atlas');
+    expect(list.state.selected, {'atlas', 'orbit', 'mesa'});
+    final events = <Transition>[];
+    final subscription = list.events.listen(events.add);
+    addTearDown(subscription.cancel);
+
+    expect(list.dispatch(SelectionAction.selectAll), Outcome.changed);
+    final cleared = list.state;
+    expect(cleared.anchor, isNull);
+    expect(cleared.active, 'mesa');
+    expect(list.dispatch(SelectionAction.selectAll), Outcome.unchanged);
+    expect(list.state, same(cleared));
+    expect(events.map((event) => event.outcome), [
+      Outcome.changed,
+      Outcome.unchanged,
+    ]);
+    expect(events.last.before, same(events.last.after));
+  });
+
+  test('scoped no-ops preserve a range and still report each attempt', () {
+    list.move(1, extend: true);
+    final before = list.state;
+    final port = SelectionPort(
+      list,
+      visible: ['atlas', 'mesa'],
+      writable: ['atlas', 'mesa'],
+    );
+    final events = <Transition>[];
+    final subscription = list.events.listen(events.add);
+    addTearDown(subscription.cancel);
+
+    for (final (id, selected) in [('atlas', true), ('mesa', false)]) {
+      expect(
+        port.setSelected(id, selected: selected, revision: before.revision),
+        Outcome.unchanged,
+      );
+    }
+    expect(list.state, same(before));
+    expect(events.map((event) => event.action), [
+      SelectionAction.select,
+      SelectionAction.deselect,
+    ]);
+    for (final event in events) {
+      expect(event.origin, Origin.agent);
+      expect(event.outcome, Outcome.unchanged);
+      expect(event.before, same(before));
+      expect(event.after, same(before));
+    }
+
+    expect(
+      port.setSelected('atlas', selected: true, revision: before.revision - 1),
+      Outcome.stale,
+    );
+    expect(
+      port.setSelected('orbit', selected: true, revision: before.revision),
+      Outcome.denied,
+    );
+  });
+
   test('select all applies only to the current collection', () {
     list.dispatch(SelectionAction.selectAll);
     list.replaceItems(const [..._projects, Choice('nova', 'Nova')]);
