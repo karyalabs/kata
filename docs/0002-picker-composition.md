@@ -57,6 +57,11 @@ travel, stopping at the outermost enabled match. A page publishes a single
 
 ## Flutter binding
 
+Page Up and Page Down keep focus in the editor. A lazy picker uses the
+number of whole rows that fit in the options viewport. A variable-height
+picker estimates that number from the active option. Both advance at least
+one row. Modified shortcuts and IME composition stay with the editor.
+
 The [searchable project picker](../example/lib/project_picker.dart) is the
 first working host. The app owns the controller, trigger visuals, row visuals
 and layout. The binding supplies a trigger, editor and scrollable list.
