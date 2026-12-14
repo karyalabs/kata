@@ -558,6 +558,50 @@ void main() {
     expect(picker.state.selected, {'1999'});
   });
 
+  testWidgets(
+    'a mounted lazy row follows its ID through filtering and reorder',
+    (tester) async {
+      final picker = projects()..open();
+      await tester.pumpWidget(host(picker, itemExtent: 48, height: 240));
+      await tester.pumpAndSettle();
+      final mesa = tester.element(find.text('Mesa'));
+
+      picker.search('a');
+      await tester.pumpAndSettle();
+      expect(tester.element(find.text('Mesa')), same(mesa));
+      expect(picker.state.visibleIndexOf('mesa'), 1);
+
+      picker.replaceItems([
+        picker.items[3],
+        ...picker.items.take(3),
+        picker.items.last,
+      ]);
+      await tester.pumpAndSettle();
+      expect(tester.element(find.text('Mesa')), same(mesa));
+      expect(picker.state.visibleIndexOf('mesa'), 0);
+      expect(find.text('Lumen'), findsNothing);
+      await tester.tap(find.text('Mesa'));
+      await tester.pumpAndSettle();
+      expect(picker.state.selected, {'mesa'});
+    },
+  );
+
+  testWidgets(
+    'switching lazy and eager layouts preserves the filtered cursor',
+    (tester) async {
+      final picker = projects()
+        ..open()
+        ..search('a')
+        ..move(2);
+      for (final extent in [48.0, null, 48.0]) {
+        await tester.pumpWidget(host(picker, itemExtent: extent, height: 48));
+        await tester.pumpAndSettle();
+        expect(picker.state.active, 'nova');
+        expect(find.text('Nova').hitTestable(), findsOneWidget);
+      }
+    },
+  );
+
   testWidgets('a lazy picker reveals the cursor after resizing and scrolling', (
     tester,
   ) async {

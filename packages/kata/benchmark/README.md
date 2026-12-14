@@ -92,6 +92,9 @@ Default ASCII queries match without allocating lowercased label strings and
 narrow from `PickerState.visible` when the new normalized needle contains the
 previous non-empty needle. Open collection refreshes reuse a surviving
 enabled cursor index without constructing focus-order maps.
+The replacement changes a label while retaining all IDs in order. This
+allows the next snapshot to reuse the source positions while reevaluating
+the filter and enabled state. Reordering or removing IDs requires a new index.
 
 ## Inspection during keyboard movement
 
@@ -150,3 +153,21 @@ full selection. The median of five samples excludes setup and observers.
 `SelectionController` shares range views and chunked bitsets instead of
 rebuilding hash sets on every write; `PickerController` uses an ordered delta
 overlay that compacts every 64 edits.
+
+## Reopen and commit by ID
+
+```sh
+mkdir -p build
+dart compile exe packages/kata/benchmark/picker_target.dart -o build/picker-target
+./build/picker-target
+```
+
+Each column reports the median time in microseconds for 100 operations
+over seven trials. Reopen restores one saved choice at the end, then
+dismisses. Targeted commits alternate between the last two matching IDs
+in a multiple picker, first unfiltered and then with half the rows visible.
+Collection creation and search run outside the timed sections.
+
+`PickerState.visibleIndexOf` uses the snapshot's ID index directly for
+unfiltered results. Filtered results preserve source order, so a binary
+search resolves visible positions without a second map per query.
