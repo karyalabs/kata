@@ -91,6 +91,27 @@ void main() {
     );
   });
 
+  testWidgets('Page Down advances a page of tasks within Backlog', (
+    tester,
+  ) async {
+    await tester.binding.setSurfaceSize(const Size(1112, 552));
+    addTearDown(() => tester.binding.setSurfaceSize(null));
+    await tester.pumpWidget(
+      WidgetsApp(
+        color: const Color(0xffffffff),
+        builder: (_, _) => const TaskBoard(),
+      ),
+    );
+    await tester.pumpAndSettle();
+
+    // Three complete cards fit beneath the column heading.
+    await tester.sendKeyEvent(LogicalKeyboardKey.pageDown);
+    await tester.sendKeyEvent(LogicalKeyboardKey.enter);
+    await tester.pumpAndSettle();
+
+    expect(find.text('Check contrast moved to In progress.'), findsOneWidget);
+  });
+
   testWidgets('End and keypad Enter advance the last backlog task', (
     tester,
   ) async {

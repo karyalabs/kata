@@ -41,6 +41,8 @@ void main() {
   Future<void> mount(
     WidgetTester tester, {
     Axis axis = Axis.horizontal,
+    Axis? pageAxis,
+    double headerExtent = 0,
     FocusNode? focusNode,
     TextDirection direction = TextDirection.ltr,
   }) async {
@@ -54,6 +56,13 @@ void main() {
             child: KataGroupedList(
               cursor: cursor,
               groupAxis: axis,
+              pageAxis: pageAxis,
+              groupBuilder: headerExtent == 0
+                  ? null
+                  : (_, _, items) => Padding(
+                      padding: EdgeInsets.only(top: headerExtent),
+                      child: items,
+                    ),
               focusNode: focusNode,
               autofocus: focusNode == null,
               groupExtent: 180,
@@ -87,6 +96,79 @@ void main() {
     cursor.replaceGroups([cursor.groups.first, column(99)]);
     await tester.pumpAndSettle();
   }
+
+  testWidgets('item pages measure below the heading and adapt to resize', (
+    tester,
+  ) async {
+    cursor.replaceGroups([
+      ChoiceGroup(
+        id: 'a',
+        label: 'Tasks',
+        items: [
+          for (var i = 0; i < 10; i++) Choice('$i', 'Task $i', enabled: i != 1),
+        ],
+      ),
+    ]);
+    await mount(tester, pageAxis: Axis.vertical, headerExtent: 60);
+    await tester.sendKeyEvent(LogicalKeyboardKey.pageDown);
+    expect(cursor.active, (groupId: 'a', itemId: '2'));
+
+    // With 60 pixels left for cards, page by the minimum of one.
+    await tester.binding.setSurfaceSize(const Size(400, 120));
+    addTearDown(() => tester.binding.setSurfaceSize(null));
+    await tester.pumpAndSettle();
+    await tester.sendKeyEvent(LogicalKeyboardKey.pageDown);
+    expect(cursor.active, (groupId: 'a', itemId: '3'));
+    await tester.sendKeyEvent(LogicalKeyboardKey.pageUp);
+    await tester.pumpAndSettle();
+    expect(find.text('*a/2').hitTestable(), findsOneWidget);
+  });
+
+  testWidgets('RTL item pages advance in reading order on a shelf', (
+    tester,
+  ) async {
+    cursor.replaceGroups([
+      ChoiceGroup(
+        id: 'a',
+        label: 'Shelf',
+        items: [for (var i = 0; i < 12; i++) Choice('$i', 'Title $i')],
+      ),
+    ]);
+    await mount(
+      tester,
+      axis: Axis.vertical,
+      pageAxis: Axis.horizontal,
+      direction: TextDirection.rtl,
+    );
+    await tester.sendKeyEvent(LogicalKeyboardKey.pageDown);
+    await tester.sendKeyEvent(LogicalKeyboardKey.pageDown);
+    await tester.sendKeyEvent(LogicalKeyboardKey.pageUp);
+    await tester.sendKeyEvent(LogicalKeyboardKey.enter);
+    expect(opened.single, (groupId: 'a', itemId: '4'));
+    await tester.pumpAndSettle();
+    expect(find.text('*a/4').hitTestable(), findsOneWidget);
+  });
+
+  testWidgets('a page uses the previous viewport until a new column mounts', (
+    tester,
+  ) async {
+    cursor.replaceGroups([
+      ...cursor.groups.take(99),
+      ChoiceGroup(
+        id: '99',
+        label: 'Last column',
+        items: [for (var i = 0; i < 10; i++) Choice('$i', 'Task $i')],
+      ),
+    ]);
+    await mount(tester, pageAxis: Axis.vertical, headerExtent: 60);
+    await tester.sendKeyEvent(right);
+    await tester.sendKeyEvent(LogicalKeyboardKey.pageDown);
+    await tester.sendKeyEvent(LogicalKeyboardKey.enter);
+    expect(opened.single, (groupId: '99', itemId: '2'));
+    expect(built, isNot(contains('99/2')));
+    await tester.pumpAndSettle();
+    expect(find.text('*99/2').hitTestable(), findsOneWidget);
+  });
 
   testWidgets(
     'RTL board pages by two columns and restores the remembered card',

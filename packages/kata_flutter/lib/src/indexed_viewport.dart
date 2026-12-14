@@ -5,8 +5,11 @@ part of '../kata_flutter.dart';
 int _pageSize(BuildContext context, Axis axis, double extent) {
   final size = context.size!;
   final available = axis == Axis.horizontal ? size.width : size.height;
-  return available < extent ? 1 : available ~/ extent;
+  return _wholeSlots(available, extent);
 }
+
+int _wholeSlots(double available, double extent) =>
+    available < extent ? 1 : available ~/ extent;
 
 /// Mounted views own scroll offsets. The logical index survives eviction.
 class _IndexedViewport extends StatefulWidget {
