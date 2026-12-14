@@ -30,6 +30,20 @@ void main() {
     expect(list.state.selected, {'a', 'b'});
   });
 
+  test('each snapshot iterates selections in its own display order', () {
+    list.dispatch(SelectionAction.select, target: 'c');
+    list.dispatch(SelectionAction.select, target: 'a');
+    final original = list.state;
+
+    list.replaceItems([c, a, b]);
+    final reordered = list.state;
+    list.replaceItems([locked, a, const Choice('d', 'New'), c]);
+
+    expect(original.selected, orderedEquals(['a', 'b', 'c']));
+    expect(reordered.selected, orderedEquals(['c', 'a', 'b']));
+    expect(list.state.selected, orderedEquals(['a', 'c']));
+  });
+
   test(
     'disabled focus moves forward, then backward when the end is removed',
     () {

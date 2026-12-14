@@ -168,8 +168,19 @@ final projects = SelectionController(
   const [Choice('atlas', 'Atlas'), Choice('orbit', 'Orbit')],
   initialSelection: ['orbit'],
 );
-projects.setSelection(['atlas', 'orbit']);
+projects.setSelection(['orbit', 'atlas']);
+final saved = projects.state;
+print(saved.selected.toList()); // [atlas, orbit]
+
+projects.replaceItems(saved.items.reversed);
+print(projects.state.selected.toList()); // [orbit, atlas]
+print(saved.selected.toList()); // [atlas, orbit]
+projects.dispose();
 ```
+
+`SelectionState.selected` iterates in the display order of that snapshot.
+This also applies when the user selects rows from bottom to top. A
+multi-select picker keeps its tags in commit order.
 
 The active row stays where the user left it. A changed set clears the old
 range anchor, so the next Shift+Arrow starts from the current row. Replaying

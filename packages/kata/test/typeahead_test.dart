@@ -192,17 +192,72 @@ void main() {
         }),
     ]);
 
-    // First unmatched key scans past the threshold and builds the bucket index.
+    // A complete miss can be reused on the next press.
     expect(type('q', 0), isFalse);
     expect(type('q', 100), isFalse);
 
-    // Subsequent sparse lookups cycle via the cached bucket index.
+    // A different initial discovers its own matches.
     expect(type('z', 200), isTrue);
     expect(controller.state.active, '1');
     expect(type('z', 300), isTrue);
     expect(controller.state.active, '${size - 2}');
     expect(type('z', 400), isTrue);
     expect(controller.state.active, '1');
+  });
+
+  test(
+    'a partial index searches unseen rows before wrapping to a cached hit',
+    () {
+      controller.replaceItems([
+        for (var i = 0; i < 900; i++)
+          Choice('$i', switch (i) {
+            30 => 'Zulu',
+            557 => 'Zebra',
+            600 => 'Zero',
+            700 => 'Zenith',
+            _ => 'Atlas',
+          }, enabled: i != 600),
+      ]);
+      controller.dispatch(SelectionAction.highlight, target: '300');
+      expect(type('z', 0), isTrue);
+      expect(controller.state.active, '557');
+      expect(type('z', 100), isTrue);
+      expect(controller.state.active, '700');
+      expect(type('z', 200), isTrue);
+      expect(controller.state.active, '30');
+      expect(type('z', 300), isTrue);
+      expect(controller.state.active, '557');
+      expect(type('u', 400), isTrue);
+      expect(controller.state.active, '30');
+    },
+  );
+
+  test('a refinement indexes skipped initials for later cycling', () {
+    controller.replaceItems([
+      const Choice('start', 'Start'),
+      const Choice('near', 'Zebra'),
+      for (var i = 0; i < 400; i++) Choice('$i', 'Alpha'),
+      const Choice('far', 'Zulu'),
+    ]);
+    expect(type('z', 0), isTrue);
+    expect(type('u', 100), isTrue);
+    expect(controller.state.active, 'far');
+    expect(type('z', 900), isTrue);
+    expect(controller.state.active, 'near');
+  });
+
+  test('jumping beyond a partial index starts at the new cursor', () {
+    controller.replaceItems([
+      for (var i = 0; i < 1200; i++)
+        Choice('$i', i == 300 || i == 1000 ? 'Zebra' : 'Alpha'),
+    ]);
+    expect(type('z', 0), isTrue);
+    expect(controller.state.active, '300');
+    controller.dispatch(SelectionAction.highlight, target: '600');
+    expect(type('z', 100), isTrue);
+    expect(controller.state.active, '1000');
+    expect(type('z', 200), isTrue);
+    expect(controller.state.active, '300');
   });
 
   test('indexed lookups wrap from the end to index zero', () {
@@ -213,8 +268,7 @@ void main() {
       Choice('${size - 1}', 'Zero'),
     ]);
 
-    // Trigger bucket index build with an unmatched key, then start at the end.
-    expect(type('q', 0), isFalse);
+    expect(type('z', 0), isTrue);
     controller.dispatch(SelectionAction.highlight, target: '${size - 1}');
 
     expect(type('z', 100), isTrue);
@@ -237,12 +291,14 @@ void main() {
     expect(type('e', 800), isTrue);
     expect(controller.state.active, 'tabs');
 
-    // Trigger bucket index build, then verify all whitespace forms still match.
-    expect(type('q', 1600), isFalse);
+    // Start each search far enough away to exercise its own index.
+    controller.dispatch(SelectionAction.highlight, target: '0');
     expect(type('f', 2400), isTrue);
     expect(controller.state.active, 'nbsp');
+    controller.dispatch(SelectionAction.highlight, target: '0');
     expect(type('d', 3200), isTrue);
     expect(controller.state.active, 'spaces');
+    controller.dispatch(SelectionAction.highlight, target: '0');
     expect(type('e', 4000), isTrue);
     expect(controller.state.active, 'tabs');
   });
@@ -256,7 +312,6 @@ void main() {
       for (var i = 0; i < size; i++) Choice('$i', 'Alpha $i'),
     ]);
 
-    // Before bucket index build.
     expect(type('é', 0), isTrue);
     expect(controller.state.active, 'etoile');
     expect(type('i', 800), isTrue);
@@ -264,14 +319,15 @@ void main() {
     expect(type('k', 1600), isTrue);
     expect(controller.state.active, 'kelvin');
 
-    // Trigger bucket index build, then repeat the exact same checks.
-    expect(type('q', 2400), isFalse);
+    // Wrap through the long run of ASCII rows before matching again.
     controller.dispatch(SelectionAction.highlight, target: '0');
 
     expect(type('é', 3200), isTrue);
     expect(controller.state.active, 'etoile');
+    controller.dispatch(SelectionAction.highlight, target: '0');
     expect(type('i', 4000), isTrue);
     expect(controller.state.active, 'istanbul');
+    controller.dispatch(SelectionAction.highlight, target: '0');
     expect(type('k', 4800), isTrue);
     expect(controller.state.active, 'kelvin');
   });
@@ -284,9 +340,6 @@ void main() {
       const Choice('me', 'Mercury'),
       const Choice('mo', 'Moon'),
     ]);
-
-    // Build bucket index.
-    expect(type('q', 0), isFalse);
 
     // Cycle single letter across the bucket.
     expect(type('m', 800), isTrue);
@@ -323,8 +376,7 @@ void main() {
       const Choice('et', 'Étoile'),
     ]);
 
-    expect(type('q', 0), isFalse);
-    expect(type('É', 800), isTrue);
+    expect(type('É', 0), isTrue);
     expect(controller.state.active, 'et');
   });
 }
