@@ -188,6 +188,67 @@ void main() {
     await tester.pump();
     expect(c.state.selected, {'a', 'c'});
   });
+  testWidgets('semantic focus preserves selection and the range anchor', (
+    tester,
+  ) async {
+    final controller = make()..dispatch(SelectionAction.toggle, target: 'a');
+    addTearDown(controller.dispose);
+    final node = FocusNode();
+    addTearDown(node.dispose);
+    final events = <Transition>[];
+    controller.events.listen(events.add);
+    await tester.pumpWidget(host(controller, node: node));
+    await tester.pumpAndSettle();
+    expect(
+      tester.getSemantics(find.bySemanticsLabel('Locked')),
+      isSemantics(hasFocusAction: false),
+    );
+    final last = tester.getSemantics(find.bySemanticsLabel('Last'));
+    last.owner!.performAction(last.id, SemanticsAction.focus);
+    await tester.pumpAndSettle();
+
+    expect(node.hasPrimaryFocus, isTrue);
+    expect(controller.state.active, 'c');
+    expect(controller.state.anchor, 'a');
+    expect(controller.state.selected, {'a'});
+    expect(events.single.origin, Origin.accessibility);
+    expect(events.single.action, SelectionAction.highlight);
+  });
+
+  testWidgets(
+    'old semantic focus cannot target a replacement with the same ID',
+    (tester) async {
+      final controller = make();
+      addTearDown(controller.dispose);
+      await tester.pumpWidget(host(controller));
+      await tester.pumpAndSettle();
+      final old = tester.getSemantics(find.bySemanticsLabel('Last'));
+      controller.replaceItems(const [Choice('a', 'First'), Choice('c', 'New')]);
+      old.owner!.performAction(old.id, SemanticsAction.focus);
+      expect(controller.state.active, 'a');
+      await tester.pumpAndSettle();
+    },
+  );
+
+  testWidgets('a list that cannot request focus offers no focus action', (
+    tester,
+  ) async {
+    final controller = make();
+    addTearDown(controller.dispose);
+    final node = FocusNode(canRequestFocus: false);
+    addTearDown(node.dispose);
+    await tester.pumpWidget(host(controller, node: node));
+    await tester.pumpAndSettle();
+    expect(
+      tester.getSemantics(find.bySemanticsLabel('Last')),
+      isSemantics(
+        isFocusable: false,
+        hasFocusAction: false,
+        hasTapAction: true,
+      ),
+    );
+  });
+
   testWidgets('a semantic tap yields one accessibility event', (tester) async {
     final c = make();
     addTearDown(c.dispose);

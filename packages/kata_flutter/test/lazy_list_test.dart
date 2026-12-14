@@ -1,3 +1,5 @@
+import 'dart:ui' show SemanticsAction;
+
 import 'package:flutter/services.dart';
 import 'package:flutter/widgets.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -55,6 +57,24 @@ void main() {
     );
     await tester.pumpAndSettle();
   }
+
+  testWidgets('semantic focus reveals a clipped action without opening it', (
+    tester,
+  ) async {
+    controller.replaceItems([
+      for (var i = 0; i < 20; i++) Choice('$i', 'Title $i'),
+    ]);
+    await mount(tester, rail(width: 240, autofocus: false));
+    final target = tester.getSemantics(find.bySemanticsLabel('Title 2'));
+    target.owner!.performAction(target.id, SemanticsAction.focus);
+    await tester.pumpAndSettle();
+
+    expect(opened, isEmpty);
+    expect(controller.state.selected, isEmpty);
+    expect(find.text('*Title 2').hitTestable(), findsOneWidget);
+    await tester.sendKeyEvent(LogicalKeyboardKey.enter);
+    expect(opened, ['2']);
+  });
 
   testWidgets('page keys use whole slots in the current RTL viewport', (
     tester,

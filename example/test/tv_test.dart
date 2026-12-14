@@ -31,6 +31,7 @@ void main() {
         hasEnabledState: true,
         isEnabled: true,
         hasTapAction: true,
+        hasFocusAction: true,
       ),
     );
   }
