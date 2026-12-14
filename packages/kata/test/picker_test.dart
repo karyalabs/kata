@@ -324,6 +324,144 @@ void main() {
     expect(picker.state.isOpen, isFalse);
   });
 
+  group('Search filtering and query edge cases', () {
+    test(
+      'whitespace-only query changes reuse visible choices and activeIndex',
+      () {
+        final picker = createPicker(PickerMode.single);
+        picker.open();
+        picker.move(2);
+        picker.search('atlas');
+        final filtered = picker.state;
+
+        picker.search('  ATLAS  ');
+        expect(picker.state.revision, filtered.revision + 1);
+        expect(picker.state.query.text, '  ATLAS  ');
+        expect(picker.state.visible, same(filtered.visible));
+        expect(picker.state.activeIndex, filtered.activeIndex);
+        expect(picker.state.active, 'other-atlas');
+
+        picker.search('');
+        final cleared = picker.state;
+        expect(cleared.visible, same(picker.items));
+        picker.search('   ');
+        expect(picker.state.visible, same(cleared.visible));
+        expect(picker.state.activeIndex, cleared.activeIndex);
+      },
+    );
+
+    test('incremental narrowing, widening, and clearing stay consistent', () {
+      final picker = PickerController(const [
+        Choice('a', 'Alpha'),
+        Choice('ab', 'Alpha Beta'),
+        Choice('g', 'Gamma'),
+        Choice('b', 'Beta'),
+      ]);
+      addTearDown(picker.dispose);
+
+      picker.open();
+      picker.search('a');
+      expect(picker.state.visible.map((c) => c.id), ['a', 'ab', 'g', 'b']);
+
+      picker.search('al');
+      expect(picker.state.visible.map((c) => c.id), ['a', 'ab']);
+      expect(picker.state.visible.clear, throwsUnsupportedError);
+
+      picker.search('alpha b');
+      expect(picker.state.visible.map((c) => c.id), ['ab']);
+
+      // Widening and prepending characters still match against the full list.
+      picker.search('al');
+      expect(picker.state.visible.map((c) => c.id), ['a', 'ab']);
+
+      picker.search('gam');
+      expect(picker.state.visible.map((c) => c.id), ['g']);
+
+      picker.search('eta');
+      expect(picker.state.visible.map((c) => c.id), ['ab', 'b']);
+      picker.search('beta');
+      expect(picker.state.visible.map((c) => c.id), ['ab', 'b']);
+
+      picker.search('');
+      expect(picker.state.visible, same(picker.items));
+    });
+
+    test('non-ASCII Unicode labels and needles fold case accurately', () {
+      final picker = PickerController(const [
+        Choice('istanbul', 'İstanbul'),
+        Choice('tail-i', 'abc\u0130'),
+        Choice('kelvin', '100\u212A'),
+        Choice('kelvin-only', '\u212A'),
+        Choice('etoile', 'Étoile'),
+      ]);
+      addTearDown(picker.dispose);
+
+      picker.open();
+      picker.search('i');
+      expect(picker.state.visible.map((c) => c.id), [
+        'istanbul',
+        'tail-i',
+        'etoile',
+      ]);
+
+      picker.search('İstanbul');
+      expect(picker.state.visible.map((c) => c.id), ['istanbul']);
+
+      picker.search('k');
+      expect(picker.state.visible.map((c) => c.id), ['kelvin', 'kelvin-only']);
+
+      picker.search('\u212A');
+      expect(picker.state.visible.map((c) => c.id), ['kelvin', 'kelvin-only']);
+
+      picker.search('kk');
+      expect(picker.state.visible, isEmpty);
+
+      picker.search('étoile');
+      expect(picker.state.visible.map((c) => c.id), ['etoile']);
+
+      picker.search('ÉTOILE');
+      expect(picker.state.visible.map((c) => c.id), ['etoile']);
+
+      picker.search('toile');
+      expect(picker.state.visible.map((c) => c.id), ['etoile']);
+    });
+
+    test(
+      'custom matcher evaluates all items on narrowing and case-only queries',
+      () {
+        final evaluated = <String>[];
+        final picker = PickerController(
+          const [
+            Choice('a', 'Alpha'),
+            Choice('b', 'Onyx'),
+            Choice('c', 'Alpha Gamma'),
+          ],
+          matcher: (query, item) {
+            evaluated.add(item.id);
+            return query.matches(item) ||
+                (item.id == 'b' && query.text.contains('al'));
+          },
+        );
+        addTearDown(picker.dispose);
+
+        picker.open();
+        picker.search('a');
+        expect(evaluated, ['a', 'b', 'c']);
+        expect(picker.state.visible.map((c) => c.id), ['a', 'c']);
+
+        evaluated.clear();
+        picker.search('al');
+        expect(evaluated, ['a', 'b', 'c']);
+        expect(picker.state.visible.map((c) => c.id), ['a', 'b', 'c']);
+
+        evaluated.clear();
+        picker.search(' AL ');
+        expect(evaluated, ['a', 'b', 'c']);
+        expect(picker.state.visible.map((c) => c.id), ['a', 'c']);
+      },
+    );
+  });
+
   group('Controller boundaries', () {
     test('choice IDs must be unique and nonempty', () {
       expect(

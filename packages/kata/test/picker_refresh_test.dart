@@ -108,6 +108,74 @@ void main() {
   );
 
   test(
+    'open refresh preserves surviving active index without losing position',
+    () {
+      final picker = create();
+      picker.open();
+      picker.search('project');
+      picker.move(1);
+      expect(picker.state.active, 'orbit');
+      expect(picker.state.activeIndex, 1);
+
+      picker.replaceItems([nova, atlas, orbit, mesa]);
+      expect(picker.state.active, 'orbit');
+      expect(picker.state.activeIndex, 2);
+      expect(picker.state.visible, [nova, atlas, orbit, mesa]);
+
+      picker.search('');
+      picker.replaceItems([mesa, orbit]);
+      expect(picker.state.active, 'orbit');
+      expect(picker.state.activeIndex, 1);
+      expect(picker.state.visible, same(picker.items));
+    },
+  );
+
+  test(
+    'open refresh restores neighbor when active is disabled or null becomes enabled',
+    () {
+      final picker = create();
+      picker.open();
+      picker.search('project');
+      picker.move(1);
+      expect(picker.state.active, 'orbit');
+
+      // Disabling the active row keeps it visible but moves active to next.
+      picker.replaceItems(const [
+        atlas,
+        Choice('orbit', 'Project Orbit', enabled: false),
+        mesa,
+      ]);
+      expect(picker.state.visible.map((c) => c.id), ['atlas', 'orbit', 'mesa']);
+      expect(picker.state.active, 'mesa');
+      expect(picker.state.activeIndex, 2);
+
+      // Disabling the last row falls back to the previous enabled neighbor.
+      picker.replaceItems(const [
+        atlas,
+        Choice('orbit', 'Project Orbit', enabled: false),
+        Choice('mesa', 'Project Mesa', enabled: false),
+      ]);
+      expect(picker.state.active, 'atlas');
+      expect(picker.state.activeIndex, 0);
+
+      // When no visible row is enabled, active becomes null until one enables.
+      picker.replaceItems(const [
+        Choice('atlas', 'Project Atlas', enabled: false),
+        Choice('orbit', 'Project Orbit', enabled: false),
+      ]);
+      expect(picker.state.active, isNull);
+      expect(picker.state.activeIndex, isNull);
+
+      picker.replaceItems(const [
+        Choice('atlas', 'Project Atlas', enabled: false),
+        orbit,
+      ]);
+      expect(picker.state.active, 'orbit');
+      expect(picker.state.activeIndex, 1);
+    },
+  );
+
+  test(
     'inspection can read a refresh early and never recycles removed numbers',
     () {
       final picker = create();

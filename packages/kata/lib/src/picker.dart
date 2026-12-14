@@ -25,18 +25,85 @@ enum PickerAction {
 
 /// Committed search text. The editor owns intermediate IME text.
 final class PickerQuery {
-  PickerQuery(this.text) : _needle = text.trim().toLowerCase();
+  PickerQuery(String text) : this._(text, text.trim().toLowerCase());
+
+  PickerQuery._(this.text, this._needle) : _asciiNeedle = _isAscii(_needle);
 
   /// Preserve the original text so filtering never rewrites the editor.
   final String text;
   final String _needle;
+  final bool _asciiNeedle;
 
   /// The default label match, also available inside a custom [PickerMatcher].
   bool matches(Choice item) => matchesText(item.label);
 
   /// Apply the default case-insensitive substring search to an alias.
-  bool matchesText(String candidate) =>
-      candidate.toLowerCase().contains(_needle);
+  bool matchesText(String candidate) {
+    if (_needle.isEmpty) {
+      return true;
+    }
+    if (!_asciiNeedle) {
+      return candidate.toLowerCase().contains(_needle);
+    }
+    return _containsIgnoreCase(candidate, _needle);
+  }
+
+  static bool _isAscii(String value) {
+    for (var i = 0; i < value.length; i++) {
+      if (value.codeUnitAt(i) >= 128) {
+        return false;
+      }
+    }
+    return true;
+  }
+
+  static bool _containsIgnoreCase(String candidate, String needle) {
+    final candidateLength = candidate.length;
+    final needleLength = needle.length;
+    final limit = candidateLength - needleLength;
+    if (limit < 0) {
+      return _isAscii(candidate)
+          ? false
+          : candidate.toLowerCase().contains(needle);
+    }
+
+    final first = needle.codeUnitAt(0);
+    for (var start = 0; start <= limit; start++) {
+      final head = candidate.codeUnitAt(start);
+      if (head >= 128) {
+        return candidate.toLowerCase().contains(needle);
+      }
+      if (_lowerAscii(head) != first) {
+        continue;
+      }
+      var matched = true;
+      for (var offset = 1; offset < needleLength; offset++) {
+        final unit = candidate.codeUnitAt(start + offset);
+        if (unit >= 128) {
+          return candidate.toLowerCase().contains(needle);
+        }
+        if (_lowerAscii(unit) != needle.codeUnitAt(offset)) {
+          matched = false;
+          break;
+        }
+      }
+      if (matched) {
+        return true;
+      }
+    }
+
+    // Check the remaining tail so non-ASCII expansions (e.g. 'İ', '\u212A')
+    // still fall back to full Unicode case folding.
+    for (var i = limit + 1; i < candidateLength; i++) {
+      if (candidate.codeUnitAt(i) >= 128) {
+        return candidate.toLowerCase().contains(needle);
+      }
+    }
+    return false;
+  }
+
+  static int _lowerAscii(int codeUnit) =>
+      codeUnit >= 65 && codeUnit <= 90 ? codeUnit | 32 : codeUnit;
 }
 
 /// Decide whether a choice matches a nonblank committed query.
@@ -252,21 +319,28 @@ final class PickerController {
 
   PickerState _refreshOpen(List<Choice> rows, Set<String> selected) {
     final query = state.query;
-    final matches = _filter(rows, query);
-    final order = _enabledOrder(matches);
-    final active = order.restore(
-      state.active,
-      previous: _enabledOrder(state.visible),
-    );
+    final previousActive = state.active;
+    final filtered = _filterWithCursor(rows, query, previousActive);
+    final int? activeIndex;
+    if (filtered.activeIndex >= 0) {
+      activeIndex = filtered.activeIndex;
+    } else if (previousActive == null) {
+      activeIndex = filtered.firstEnabled;
+    } else {
+      final restored = _enabledOrder(
+        filtered.matches,
+      ).restore(previousActive, previous: _enabledOrder(state.visible));
+      activeIndex = restored == null
+          ? null
+          : filtered.matches.indexWhere((row) => row.id == restored);
+    }
     return PickerState._open(
       items: rows,
       revision: state.revision + 1,
       selected: selected,
       query: query,
-      visible: matches,
-      activeIndex: active == null
-          ? null
-          : matches.indexWhere((row) => row.id == active),
+      visible: filtered.matches,
+      activeIndex: activeIndex,
     );
   }
 
@@ -311,37 +385,109 @@ final class PickerController {
 
     _checkWrite(origin);
     final query = PickerQuery(text);
-    final matches = _filter(items, query);
-    final active = state.active;
-    final index = active == null
-        ? -1
-        : matches.indexWhere((item) => item.id == active);
+    final previousQuery = state.query;
+    if (matcher == null && query._needle == previousQuery._needle) {
+      final next = PickerState._open(
+        items: items,
+        revision: state.revision + 1,
+        selected: state.selected,
+        query: query,
+        visible: state.visible,
+        activeIndex: state.activeIndex,
+      );
+      return _publish(PickerAction.search, origin, next: next);
+    }
+
+    // Substring containment is monotonic for the default matcher, so narrowing
+    // queries can filter the previous visible slice instead of all items.
+    final source =
+        matcher == null &&
+            previousQuery._needle.isNotEmpty &&
+            query._needle.contains(previousQuery._needle)
+        ? state.visible
+        : items;
+
+    final filtered = _filterWithCursor(source, query, state.active);
     final next = PickerState._open(
       items: items,
       revision: state.revision + 1,
       selected: state.selected,
       query: query,
-      visible: matches,
-      activeIndex: index < 0 ? _firstEnabled(matches) : index,
+      visible: filtered.matches,
+      activeIndex: filtered.activeIndex >= 0
+          ? filtered.activeIndex
+          : filtered.firstEnabled,
     );
     return _publish(PickerAction.search, origin, next: next);
   }
 
-  List<Choice> _filter(List<Choice> rows, PickerQuery query) {
+  ({List<Choice> matches, int activeIndex, int? firstEnabled})
+  _filterWithCursor(List<Choice> source, PickerQuery query, String? active) {
     if (query._needle.isEmpty) {
-      return rows;
-    }
-    final match = matcher;
-    if (match == null) {
-      return List.unmodifiable(rows.where(query.matches));
+      return _scanCursor(source, active);
     }
 
-    _matching = true;
-    try {
-      return List.unmodifiable(rows.where((row) => match(query, row)));
-    } finally {
-      _matching = false;
+    final match = matcher;
+    final matches = <Choice>[];
+    var activeIndex = -1;
+    int? firstEnabled;
+
+    if (match != null) {
+      _matching = true;
     }
+    try {
+      for (final row in source) {
+        final matched = match == null ? query.matches(row) : match(query, row);
+        if (!matched) {
+          continue;
+        }
+        final index = matches.length;
+        matches.add(row);
+        if (row.enabled) {
+          firstEnabled ??= index;
+          if (activeIndex < 0 && active != null && row.id == active) {
+            activeIndex = index;
+          }
+        }
+      }
+    } finally {
+      if (match != null) {
+        _matching = false;
+      }
+    }
+
+    return (
+      matches: UnmodifiableListView(matches),
+      activeIndex: activeIndex,
+      firstEnabled: firstEnabled,
+    );
+  }
+
+  ({List<Choice> matches, int activeIndex, int? firstEnabled}) _scanCursor(
+    List<Choice> source,
+    String? active,
+  ) {
+    var activeIndex = -1;
+    int? firstEnabled;
+    for (var i = 0; i < source.length; i++) {
+      final row = source[i];
+      if (!row.enabled) {
+        continue;
+      }
+      firstEnabled ??= i;
+      if (active == null) {
+        break;
+      }
+      if (row.id == active) {
+        activeIndex = i;
+        break;
+      }
+    }
+    return (
+      matches: source,
+      activeIndex: activeIndex,
+      firstEnabled: firstEnabled,
+    );
   }
 
   int? _firstEnabled(List<Choice> choices) {
