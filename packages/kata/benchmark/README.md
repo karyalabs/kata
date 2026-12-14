@@ -48,6 +48,8 @@ other row disabled and all enabled rows selected. It reports the median of
 seven refreshes in microseconds after warmup. IDs and enabled flags stay
 in order, allowing the controller to keep the selection and focus order.
 A changed label still advances the revision and revokes existing ports.
+The second timing includes a full inspector read after each replacement.
+Registration and the warmup read are outside the measured samples.
 
 ## Flutter lazy list attachment
 
