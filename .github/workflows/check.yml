@@ -19,6 +19,7 @@ jobs:
           channel: stable
           cache: true
       - run: flutter pub get
+      - run: (cd tool/devtools_panel && flutter pub get)
       - run: dart format --output=none --set-exit-if-changed packages example/lib example/test example/browser example/tool
       - run: dart analyze --fatal-infos
       - run: (cd packages/kata && dart test)
