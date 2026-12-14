@@ -83,6 +83,20 @@ Future<void> _exercise(
   report['disposed'] = (await vm.invoke(_method))['result'];
 
   report['large'] = await _measureList(vm, inspector, '$session');
+  final cursor = GroupedCursor([
+    ChoiceGroup(
+      id: 'private',
+      label: 'Private',
+      items: const [Choice('private', 'Private')],
+    ),
+  ]);
+  final grouped = inspector.watchGrouped(cursor);
+  report['grouped'] = (await vm.invoke(_method, {
+    'session': '$session',
+    'target': '$grouped',
+    'summary': 'true',
+  }))['result'];
+  cursor.dispose();
   disconnect();
   report['offline'] = (await vm.invoke(_method))['result'];
   final other = InteractionInspector();

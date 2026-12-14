@@ -52,7 +52,15 @@ class KataGroupedList extends StatefulWidget {
   State<KataGroupedList> createState() => _KataGroupedListState();
 }
 
-class _KataGroupedListState extends State<KataGroupedList> {
+class _KataGroupedListState extends State<KataGroupedList>
+    with _Inspected<KataGroupedList> {
+  @override
+  GroupedCursor controllerOf(KataGroupedList widget) => widget.cursor;
+
+  @override
+  int watch(InteractionInspector inspector) =>
+      inspector.watchGrouped(widget.cursor, readFocus: () => _focus.hasFocus);
+
   final _defaultFocus = FocusNode(debugLabel: 'KataGroupedList');
   FocusNode get _focus => widget.focusNode ?? _defaultFocus;
   late StreamSubscription<void> _subscription;

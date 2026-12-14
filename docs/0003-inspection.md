@@ -44,6 +44,12 @@ void main() {
 - Use `watchSelection` for a list and `watchPicker` for a dropdown, palette or
   tags. A registration has its own ID and history. Replacing a controller
   requires a fresh registration even when the revision starts at zero.
+- Use `watchGrouped` for a grouped cursor. Read `grouped.groupCount` and
+  `grouped.active` for the current one-based group and item positions and
+  the active group's item count. Positions include empty groups and disabled
+  choices and follow reordering. No eligible choice means no active position.
+  Each move or replacement advances the revision. Grouped cursors expose
+  change notifications without attempt history or input origin.
 - A choice number is its one-based position in the original collection.
   Filtering and reordering preserve those numbers. New or reintroduced IDs
   receive fresh numbers after `replaceItems`. A target outside the collection maps
@@ -81,8 +87,8 @@ Wrap the subtree you want to inspect in `KataInspectionScope` from
 `package:kata_flutter/kata_flutter.dart`. Pass the caller-owned
 `InteractionInspector` as `inspector` and the subtree as `child`. Only
 debug builds register views. The nearest scope wins. Each mounted
-`KataList` and `KataPicker` gets a distinct target, even for a shared
-controller. Rebuilding keeps history. Replacing the controller or registry
+`KataList`, `KataGroupedList` and `KataPicker` gets a distinct target, even
+for a shared controller. Rebuilding keeps history. Replacing the controller or registry
 starts a new target. Unmounting detaches it without disposing the controller.
 
 A list reads its existing focus node. A picker reads its traversal group,

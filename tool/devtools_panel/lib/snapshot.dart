@@ -27,6 +27,11 @@ String _choices(List<int> items, {int? total}) {
 }
 
 String _activeChoice(Map<String, dynamic> data) {
+  if (data['kind'] == 'grouped') {
+    final grouped = data['grouped'] as Map<String, dynamic>;
+    final item = grouped['item'] as int?;
+    return item == null ? 'None' : '$item of ${grouped['itemCount'] as int}';
+  }
   final active = data['active'] as int?;
   final label = _choice(active);
   if (active == null || data['kind'] == 'command') {
@@ -58,6 +63,7 @@ String _actionLabel(Map<String, dynamic> action) {
 class Snapshot {
   Snapshot.fromJson(Map<String, dynamic> data)
     : kind = switch (data['kind']) {
+        'grouped' => 'Grouped list',
         'selection' => 'Selection',
         'single' => 'Single picker',
         'multiple' => 'Multi-select picker',
@@ -70,6 +76,8 @@ class Snapshot {
         false => 'Outside',
         _ => 'Unknown',
       },
+      groupCount = data['grouped']?['groupCount'] as int?,
+      group = data['grouped']?['group'] as int?,
       active = _activeChoice(data),
       anchor = data['kind'] == 'selection'
           ? _choice(data['anchor'] as int?)
@@ -103,6 +111,8 @@ class Snapshot {
   final String kind;
   final int revision;
   final String focus;
+  final int? groupCount;
+  final int? group;
   final String active;
   final String? anchor;
   final String selected;
@@ -128,7 +138,10 @@ class SnapshotView extends StatelessWidget {
     final status = [
       'Revision ${snapshot.revision}',
       if (snapshot.open != null) snapshot.open! ? 'Open' : 'Closed',
-      '${snapshot.visible} visible',
+      if (snapshot.groupCount case final count?)
+        count == 1 ? '1 group' : '$count groups'
+      else
+        '${snapshot.visible} visible',
     ];
 
     return Column(
@@ -157,10 +170,13 @@ class SnapshotView extends StatelessWidget {
             children: [
               for (final (label, value) in [
                 ('Keyboard focus', snapshot.focus),
+                if (snapshot.groupCount != null)
+                  ('Active group', snapshot.group?.toString() ?? 'None'),
                 ('Active choice', snapshot.active),
                 if (snapshot.anchor case final anchor?)
                   ('Range anchor', anchor),
-                ('Selected', snapshot.selected),
+                if (snapshot.groupCount == null)
+                  ('Selected', snapshot.selected),
               ])
                 Column(
                   crossAxisAlignment: CrossAxisAlignment.start,
@@ -179,25 +195,34 @@ class SnapshotView extends StatelessWidget {
             ],
           ),
         ),
-        const SizedBox(height: 20),
-        Text('Available actions', style: title),
-        const SizedBox(height: 8),
-        Wrap(
-          spacing: 16,
-          runSpacing: 6,
-          children: [for (final action in snapshot.actions) Text(action)],
-        ),
-        const SizedBox(height: 24),
-        Text('Recent activity', style: title),
-        if (snapshot.history.isEmpty)
-          const Text('No recorded events.')
+        if (snapshot.groupCount != null && snapshot.actions.isEmpty)
+          const Padding(
+            padding: EdgeInsets.only(top: 20),
+            child: Text('No enabled choices.'),
+          )
         else ...[
-          const SizedBox(height: 12),
-          if (MediaQuery.sizeOf(context).width >= 560) const _Activity(),
+          const SizedBox(height: 20),
+          Text('Available actions', style: title),
+          const SizedBox(height: 8),
+          Wrap(
+            spacing: 16,
+            runSpacing: 6,
+            children: [for (final action in snapshot.actions) Text(action)],
+          ),
         ],
-        for (final event in snapshot.history) ...[
-          const Divider(height: 20),
-          _Activity(event: event),
+        if (snapshot.groupCount == null) ...[
+          const SizedBox(height: 24),
+          Text('Recent activity', style: title),
+          if (snapshot.history.isEmpty)
+            const Text('No recorded events.')
+          else ...[
+            const SizedBox(height: 12),
+            if (MediaQuery.sizeOf(context).width >= 560) const _Activity(),
+          ],
+          for (final event in snapshot.history) ...[
+            const Divider(height: 20),
+            _Activity(event: event),
+          ],
         ],
       ],
     );

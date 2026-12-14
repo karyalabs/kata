@@ -55,6 +55,11 @@ final class GroupedCursor {
   List<ChoiceGroup> get groups => _groups;
   GroupedLocation? get active => _active;
 
+  int _revision = 0;
+
+  /// Number of cursor moves and successful group replacements since creation.
+  int get revision => _revision;
+
   /// Read-only observers receive one notification per move or collection update.
   Stream<void> get changes => _changes.stream;
 
@@ -72,6 +77,7 @@ final class GroupedCursor {
   bool _notifying = false;
 
   void _notify() {
+    _revision++;
     _notifying = true;
     try {
       _changes.add(null);

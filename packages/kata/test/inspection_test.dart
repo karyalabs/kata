@@ -27,6 +27,45 @@ void main() {
     picker.dispose();
   });
 
+  test('grouped positions follow reorder without exposing local IDs', () async {
+    final first = ChoiceGroup(id: 'private-a', label: 'Private', items: _items);
+    final second = ChoiceGroup(
+      id: 'private-b',
+      label: 'Private',
+      items: _items,
+    );
+    final cursor = GroupedCursor([first, second]);
+    cursor.moveItem(1);
+    final id = inspector.watchGrouped(cursor);
+    final initial = inspector.read(id)!;
+    expect(initial.revision, 1);
+    expect(initial.grouped!.active, (group: 1, item: 3, itemCount: 3));
+    expect(jsonEncode(initial).toLowerCase(), isNot(contains('private')));
+    expect(jsonEncode(initial), isNot(contains('Confidential')));
+
+    cursor.moveItem(1);
+    expect(inspector.read(id)!.revision, 1);
+    cursor.replaceGroups([second, first]);
+    expect(inspector.read(id)!.grouped!.active, (
+      group: 2,
+      item: 3,
+      itemCount: 3,
+    ));
+    expect(initial.grouped!.active!.group, 1);
+
+    cursor.replaceGroups([]);
+    final empty = inspector.read(id)!;
+    expect(empty.revision, 3);
+    expect(empty.grouped!.groupCount, 0);
+    expect(empty.grouped!.active, isNull);
+    expect(empty.actions, isEmpty);
+    expect(empty.history, isEmpty);
+
+    cursor.dispose();
+    await Future<void>.delayed(Duration.zero);
+    expect(inspector.targets, isEmpty);
+  });
+
   test('discovery follows unique focus across views without new events', () {
     var listFocused = false;
     var pickerFocused = false;

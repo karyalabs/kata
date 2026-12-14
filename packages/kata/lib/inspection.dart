@@ -49,6 +49,44 @@ final class InspectionEvent {
   };
 }
 
+/// Current one-based positions, including empty groups and disabled choices.
+/// Positions can change on reorder even when the cursor keeps the same IDs.
+final class GroupedInspection {
+  GroupedInspection._(GroupedCursor cursor)
+    : groupCount = cursor.groups.length,
+      active = _position(cursor);
+
+  final int groupCount;
+
+  /// Null when no group contains an enabled choice.
+  final ({int group, int item, int itemCount})? active;
+
+  static ({int group, int item, int itemCount})? _position(
+    GroupedCursor cursor,
+  ) {
+    final location = cursor.active;
+    if (location == null) {
+      return null;
+    }
+    final index = cursor.indexOf(location.groupId)!;
+    final group = cursor.groups[index];
+    return (
+      group: index + 1,
+      item: group.indexOf(location.itemId)! + 1,
+      itemCount: group.items.length,
+    );
+  }
+
+  Map<String, int> toJson() => {
+    'groupCount': groupCount,
+    if (active case final position?) ...{
+      'group': position.group,
+      'item': position.item,
+      'itemCount': position.itemCount,
+    },
+  };
+}
+
 /// An immutable local projection. Choice numbers are one-based positions
 /// on first observation, stable while an ID remains in the collection.
 final class InspectionSnapshot {
@@ -58,6 +96,7 @@ final class InspectionSnapshot {
     required this.revision,
     required this.active,
     required this.activeSelected,
+    this.grouped,
     required this.hasFocus,
     required this.anchor,
     required this.isOpen,
@@ -71,6 +110,9 @@ final class InspectionSnapshot {
   final int target;
   final String kind;
   final int revision;
+
+  /// Grouped cursors report positions here and leave flat choice fields empty.
+  final GroupedInspection? grouped;
 
   /// Logical cursor, which can remain active after keyboard focus leaves.
   final int? active;
@@ -100,6 +142,7 @@ final class InspectionSnapshot {
     'kind': kind,
     'revision': revision,
     'active': active,
+    if (grouped != null) 'grouped': grouped!.toJson(),
     if (hasFocus != null) 'hasFocus': hasFocus,
     'anchor': anchor,
     'open': isOpen,
@@ -190,6 +233,39 @@ final class InteractionInspector {
     return target.id;
   }
 
+  /// Observe current positions without indexing choices in other groups.
+  ///
+  /// [GroupedCursor.changes] reports state changes without action or origin,
+  /// so these snapshots have no attempt history.
+  int watchGrouped(GroupedCursor cursor, {bool? Function()? readFocus}) {
+    final target = _register(const [], readFocus);
+    target.snapshot = () => InspectionSnapshot._(
+      target: target.id,
+      kind: 'grouped',
+      revision: cursor.revision,
+      grouped: GroupedInspection._(cursor),
+      hasFocus: readFocus?.call(),
+      active: null,
+      activeSelected: false,
+      anchor: null,
+      isOpen: null,
+      visible: const [],
+      selected: const [],
+      actions: [
+        if (cursor.active != null) ...[
+          const InspectionAction._('moveGroup', []),
+          const InspectionAction._('moveItem', []),
+        ],
+      ],
+      history: const [],
+    );
+    target.subscription = cursor.changes.listen(
+      null,
+      onDone: () => _targets.remove(target.id),
+    );
+    return target.id;
+  }
+
   /// Observe a picker without retaining transition objects or search text.
   ///
   /// [readFocus] has the same lifetime as in [watchSelection]. Include any
@@ -257,7 +333,7 @@ class _Target {
   final bool? Function()? readFocus;
   final _positions = <String, int>{};
   final _history = Queue<InspectionEvent>();
-  late final StreamSubscription<Object> subscription;
+  late final StreamSubscription<void> subscription;
   late final InspectionSnapshot Function() snapshot;
 
   // Both controllers share immutable collections across cursor moves. Keep
