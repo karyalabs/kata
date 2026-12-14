@@ -127,6 +127,12 @@ Kata compares the normalized prefix with normalized, left-trimmed labels.
 A key mapped to an empty string is ignored. Keep the callback stable across
 builds. Changing it starts a fresh prefix without moving the cursor.
 
+For a page of fixed-height rows, pass the signed number of whole rows to
+`SelectionController.moveByRows`. In a list with A, disabled B, C and D,
+`moveByRows(2)` from A lands on C. The arrow-style `move(2)` lands on D.
+A disabled destination advances to the next enabled row in the direction
+of travel. Both operations stop at the edges and support `extend: true`.
+
 The lazy binding builds a bounded viewport and reveals the active row.
 Flutter tests
 exercise semantic activation. Manual platform screen reader testing remains

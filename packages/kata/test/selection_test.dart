@@ -15,6 +15,45 @@ void main() {
   setUp(() => c = SelectionController(items));
   tearDown(() => c.dispose());
 
+  test(
+    'page distance includes disabled rows and preserves the range anchor',
+    () {
+      final events = <Transition>[];
+      c.events.listen(events.add);
+      c.moveByRows(2, extend: true, origin: Origin.keyboard);
+      expect(events.single.action, SelectionAction.extend);
+      expect(events.single.origin, Origin.keyboard);
+      expect(events.single.target, 'c');
+      expect(c.state.selected, orderedEquals(['a', 'c']));
+      c.moveByRows(1, extend: true);
+      expect(c.state.anchor, 'a');
+      expect(c.state.selected, orderedEquals(['a', 'c', 'd']));
+      c.moveByRows(-2, extend: true);
+      expect(c.state.active, 'a');
+      expect(c.state.selected, ['a']);
+      c.moveByRows(1);
+      expect(c.state.active, 'c');
+      expect(c.state.selected, ['a']);
+    },
+  );
+
+  test('row movement uses current positions and clamps at enabled edges', () {
+    c.replaceItems([
+      const Choice('first', 'First', enabled: false),
+      ...items.reversed,
+      const Choice('last', 'Last', enabled: false),
+    ]);
+    expect(c.moveByRows(10), Outcome.unchanged);
+    expect(c.moveByRows(-2), Outcome.changed);
+    expect(c.state.active, 'c');
+    expect(c.moveByRows(0), Outcome.unchanged);
+    c.moveByRows(-10);
+    expect(c.state.active, 'd');
+    c.replaceItems([items[1]]);
+    expect(c.moveByRows(1), Outcome.unknown);
+    expect(c.state.active, isNull);
+  });
+
   test('saved membership is validated and copied at revision zero', () {
     final saved = ['d', 'c', 'c'];
     final list = SelectionController(items, initialSelection: saved);
