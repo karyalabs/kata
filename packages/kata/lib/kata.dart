@@ -70,7 +70,7 @@ final class SelectionState {
     this.revision,
     this.active,
     this.anchor,
-    _UnmodifiableSelectionSet this.selected,
+    this.selected,
   );
 
   SelectionState._highlight(SelectionState previous, String id)
@@ -131,7 +131,7 @@ final class SelectionController {
       _order.stops.firstOrNull,
       null,
       selected.isEmpty
-          ? const _EmptySelectionSet()
+          ? const <String>{}
           : _BitSetSelectionSet.fromIds(_order, selected),
     );
   }
@@ -203,7 +203,7 @@ final class SelectionController {
     final active = order.restore(state.active, previous: _order);
     final anchor = enabled.contains(state.anchor) ? state.anchor : null;
     final selected = state.selected.isEmpty
-        ? const _EmptySelectionSet()
+        ? const <String>{}
         : _BitSetSelectionSet.fromIds(
             order,
             state.selected.where(enabled.contains),
@@ -214,7 +214,7 @@ final class SelectionController {
       state.revision + 1,
       active,
       anchor,
-      selected.isEmpty ? const _EmptySelectionSet() : selected,
+      selected.isEmpty ? const <String>{} : selected,
     );
     _byId = indexed;
     _order = order;
@@ -277,7 +277,7 @@ final class SelectionController {
     }
     var active = before.active;
     var anchor = before.anchor;
-    final _UnmodifiableSelectionSet next;
+    final Set<String> next;
     if (action == SelectionAction.setSelection) {
       if (selection == null) {
         return finish(Outcome.denied);
@@ -296,7 +296,7 @@ final class SelectionController {
         active,
         null,
         selection.isEmpty
-            ? const _EmptySelectionSet()
+            ? const <String>{}
             : _BitSetSelectionSet.fromIds(_order, selection),
       );
       return finish(Outcome.changed);
@@ -309,7 +309,7 @@ final class SelectionController {
         if (before.selected.isEmpty && anchor == null) {
           return finish(Outcome.unchanged);
         }
-        next = const _EmptySelectionSet();
+        next = const <String>{};
         anchor = null;
       } else {
         // Only enabled IDs can be selected. Equal counts prove full membership,
@@ -318,7 +318,7 @@ final class SelectionController {
           return finish(Outcome.unchanged);
         }
         next = _order.stops.isEmpty
-            ? const _EmptySelectionSet()
+            ? const <String>{}
             : _RangeSelectionSet(_order, 0, _order.stops.length - 1);
         anchor = null;
       }
@@ -387,7 +387,7 @@ final class SelectionController {
     }
     if (active == before.active &&
         anchor == before.anchor &&
-        _sameSelection(next, before.selected as _UnmodifiableSelectionSet)) {
+        _sameSelection(next, before.selected)) {
       return finish(Outcome.unchanged);
     }
     _state = SelectionState._(
