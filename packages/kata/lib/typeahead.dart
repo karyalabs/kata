@@ -136,15 +136,12 @@ final class ListTypeahead {
   }
 
   int? _matchCustom(List<Choice> rows, String prefix, int origin) {
-    for (var pass = 0; pass < 2; pass++) {
-      final from = pass == 0 ? origin : 0;
-      final to = pass == 0 ? rows.length : origin;
-      for (var i = from; i < to; i++) {
-        final item = rows[i];
-        if (item.enabled &&
-            _normalize(item.label.trimLeft()).startsWith(prefix)) {
-          return i;
-        }
+    for (var offset = 0; offset < rows.length; offset++) {
+      final index = (origin + offset) % rows.length;
+      final item = rows[index];
+      if (item.enabled &&
+          _normalize(item.label.trimLeft()).startsWith(prefix)) {
+        return index;
       }
     }
     return null;
@@ -221,14 +218,10 @@ final class ListTypeahead {
       return bucket[pos];
     }
 
-    for (var pass = 0; pass < 2; pass++) {
-      final from = pass == 0 ? pos : 0;
-      final to = pass == 0 ? bucket.length : pos;
-      for (var i = from; i < to; i++) {
-        final index = bucket[i];
-        if (_startsWithIgnoreCase(rows[index].label, prefix, asciiPrefix)) {
-          return index;
-        }
+    for (var offset = 0; offset < bucket.length; offset++) {
+      final index = bucket[(pos + offset) % bucket.length];
+      if (_startsWithIgnoreCase(rows[index].label, prefix, asciiPrefix)) {
+        return index;
       }
     }
     return null;
@@ -276,29 +269,27 @@ final class ListTypeahead {
     String prefix,
     bool asciiPrefix,
   ) {
-    if (!asciiPrefix) {
-      return label.trimLeft().toLowerCase().startsWith(prefix);
-    }
-    final offset = _skipAsciiWhitespace(label);
-    if (offset >= label.length) {
-      return false;
-    }
-    if (label.codeUnitAt(offset) >= 128) {
-      return label.trimLeft().toLowerCase().startsWith(prefix);
-    }
-    if (label.length - offset < prefix.length) {
-      return false;
-    }
-    for (var j = 0; j < prefix.length; j++) {
-      final c = label.codeUnitAt(offset + j);
-      if (c >= 128) {
-        return label.trimLeft().toLowerCase().startsWith(prefix);
-      }
-      final lower = (c >= 65 && c <= 90) ? (c | 32) : c;
-      if (lower != prefix.codeUnitAt(j)) {
+    if (asciiPrefix) {
+      final offset = _skipAsciiWhitespace(label);
+      if (offset >= label.length) {
         return false;
       }
+      if (label.codeUnitAt(offset) < 128) {
+        if (label.length - offset < prefix.length) {
+          return false;
+        }
+        for (var j = 0; j < prefix.length; j++) {
+          final c = label.codeUnitAt(offset + j);
+          if (c >= 128) {
+            return label.trimLeft().toLowerCase().startsWith(prefix);
+          }
+          if (((c >= 65 && c <= 90) ? (c | 32) : c) != prefix.codeUnitAt(j)) {
+            return false;
+          }
+        }
+        return true;
+      }
     }
-    return true;
+    return label.trimLeft().toLowerCase().startsWith(prefix);
   }
 }
