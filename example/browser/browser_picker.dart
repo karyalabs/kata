@@ -158,7 +158,15 @@ final class BrowserPicker {
     }
 
     if (!controller.state.isOpen) {
-      if (event.target == trigger && event.key == 'Select' && !event.shiftKey) {
+      if (event.target != trigger) {
+        return;
+      }
+      // Commit, close and tag removal can return focus to the trigger
+      // before Enter is released. Its native repeat click would reopen it.
+      if (event.key == 'Enter' && event.repeat) {
+        event.preventDefault();
+      }
+      if (event.key == 'Select' && !event.shiftKey) {
         event.preventDefault();
         if (!event.repeat) {
           controller.open(origin: Origin.keyboard);

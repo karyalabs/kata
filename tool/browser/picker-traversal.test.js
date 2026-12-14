@@ -1,7 +1,11 @@
 import assert from 'node:assert/strict';
 import { readFile } from 'node:fs/promises';
 import { after, before, test } from 'node:test';
-import { launchKeyboardBrowser, pressPickerKey } from './keyboard-browser.js';
+import {
+  checkEnterReturnsToTrigger,
+  launchKeyboardBrowser,
+  pressPickerKey,
+} from './keyboard-browser.js';
 import { checkImeKeys } from './composition.js';
 import { checkPickerPaging } from './picker-paging.js';
 import { assertActiveVisible, checkRestoredOption } from './picker-visibility.js';
@@ -291,4 +295,42 @@ test('returning from the dialog close button reveals the active command', async 
   await options.evaluate((list) => { list.scrollTop = 0; });
   await page.keyboard.press('Shift+Tab');
   await assertActiveVisible(editor);
+});
+
+async function openPicker(t, id) {
+  const page = await browser.newPage();
+  t.after(() => page.close());
+  await page.goto(lab.href);
+  await page.locator(`#${id}-trigger`).click();
+  return page;
+}
+
+test('held Enter commits a project without reopening the dropdown', async (t) => {
+  const page = await openPicker(t, 'picker');
+  await page.locator('#picker-search').fill('orb');
+  await checkEnterReturnsToTrigger(page, 'picker');
+  assert.equal(await page.locator('#picker-trigger').textContent(), 'Orbit');
+});
+
+test('held Enter runs a command once and leaves the dialog closed', async (t) => {
+  const page = await openPicker(t, 'commands');
+  await checkEnterReturnsToTrigger(page, 'commands');
+  assert.equal(await page.locator('#commands-result').textContent(), 'Toggle theme');
+});
+
+test('held Enter on Close dismisses the dialog without running a command', async (t) => {
+  const page = await openPicker(t, 'commands');
+  await page.keyboard.press('Tab');
+  await checkEnterReturnsToTrigger(page, 'commands');
+  assert.equal(await page.locator('#commands-result').textContent(), '');
+});
+
+test('held Enter removes a tag without opening its picker', async (t) => {
+  const page = await openPicker(t, 'tags');
+  await page.keyboard.press('Enter');
+  await page.keyboard.press('Escape');
+  const tag = page.getByRole('button', { name: 'Remove Atlas' });
+  await tag.focus();
+  await checkEnterReturnsToTrigger(page, 'tags');
+  assert.equal(await tag.count(), 0);
 });
