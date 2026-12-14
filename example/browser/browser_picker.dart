@@ -42,6 +42,7 @@ final class BrowserPicker {
     });
 
     _on<KeyboardEvent>(root, 'keydown', _onKey);
+    _on<FocusEvent>(input, 'focus', (_) => _revealActive());
     _on<Event>(input, 'input', (event) {
       if (event.isA<InputEvent>() && (event as InputEvent).isComposing) {
         return;
@@ -70,6 +71,16 @@ final class BrowserPicker {
       });
     } else {
       root.addEventListener('focusout', _onExit.toJS);
+    }
+
+    // Attaching an open field restores its snapshot without replaying open.
+    // Only a modal must move focus inside the newly mounted surface.
+    final state = controller.state;
+    if (state.isOpen) {
+      input.value = state.query.text;
+      element('$id-active').textContent = state.active ?? '—';
+      _showPopup(true, focusEditor: _modal);
+      _renderOptions(state, forceScroll: false);
     }
   }
 
@@ -255,7 +266,7 @@ final class BrowserPicker {
     }
   }
 
-  void _showPopup(bool open) {
+  void _showPopup(bool open, {bool focusEditor = true}) {
     if (_modal) {
       if (open) {
         _dialog.showModal();
@@ -266,7 +277,7 @@ final class BrowserPicker {
     } else {
       // Move the input into the tab order before hiding the focused opener.
       popup.toggleAttribute('hidden', !open);
-      if (open) {
+      if (open && focusEditor) {
         input.focus();
       }
       trigger.toggleAttribute('hidden', open);
@@ -404,7 +415,8 @@ final class BrowserPicker {
   }
 
   void _syncActive(PickerState state, {required bool forceScroll}) {
-    if (state.active != _renderedActive) {
+    final changed = state.active != _renderedActive;
+    if (changed) {
       if (_renderedActive != null) {
         _rows[_renderedActive]?.classList.remove('active');
       }
@@ -414,15 +426,22 @@ final class BrowserPicker {
         final row = _rows[state.active]!;
         row.classList.add('active');
         input.setAttribute('aria-activedescendant', row.id);
-        row.scrollIntoView(ScrollIntoViewOptions(block: 'nearest'));
       }
       _renderedActive = state.active;
     } else if (state.active == null) {
       if (input.hasAttribute('aria-activedescendant')) {
         input.removeAttribute('aria-activedescendant');
       }
-    } else if (forceScroll) {
-      _rows[state.active]?.scrollIntoView(
+    }
+    if (changed || forceScroll) {
+      _revealActive();
+    }
+  }
+
+  void _revealActive() {
+    // A refresh can move an option while another control owns focus.
+    if (document.activeElement == input) {
+      _rows[_renderedActive]?.scrollIntoView(
         ScrollIntoViewOptions(block: 'nearest'),
       );
     }
