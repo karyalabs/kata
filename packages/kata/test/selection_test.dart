@@ -24,13 +24,25 @@ void main() {
     expect(list.state.revision, 0);
     expect(list.state.active, 'a');
     expect(list.state.anchor, isNull);
-    expect(list.state.selected, {'c', 'd'});
+    expect(list.state.selected, orderedEquals(['c', 'd']));
     for (final id in ['missing', 'b']) {
       expect(
         () => SelectionController(items, initialSelection: ['a', id]),
         throwsArgumentError,
       );
     }
+  });
+
+  test('restored IDs and later toggles follow the displayed rows', () {
+    c.setSelection(['d', 'a', 'd']);
+    expect(c.state.selected, orderedEquals(['a', 'd']));
+
+    c.dispatch(SelectionAction.toggle, target: 'c');
+    expect(c.state.selected, orderedEquals(['a', 'c', 'd']));
+
+    final restored = c.state;
+    expect(c.setSelection(['d', 'c', 'a']), Outcome.unchanged);
+    expect(c.state, same(restored));
   });
 
   test('a form echo preserves the range while a new value resets it', () {
@@ -517,7 +529,10 @@ void main() {
         if (outcome != Outcome.changed) {
           expect(large.state, same(before));
         }
-        expect(large.state.selected, equals(expected));
+        final displayOrder = items
+            .map((item) => item.id)
+            .where(expected.contains);
+        expect(large.state.selected, orderedEquals(displayOrder));
         expect(large.state.selected.length, expected.length);
         if (step % 25 == 0) {
           snapshots.add((before, beforeExpected));

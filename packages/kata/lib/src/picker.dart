@@ -569,7 +569,8 @@ final class PickerController {
   }
 
   static Set<String> _immutableSet(Iterable<String> ids) {
-    final copy = ids.toSet();
+    // Calling ids.toSet() can preserve a comparator that equates distinct IDs.
+    final copy = Set<String>.of(ids);
     return copy.isEmpty ? const <String>{} : UnmodifiableSetView(copy);
   }
 

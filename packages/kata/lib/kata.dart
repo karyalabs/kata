@@ -99,6 +99,13 @@ final class SelectionState {
   final int revision;
   final String? active;
   final String? anchor;
+
+  /// A read-only set of selected IDs in the display order of [items].
+  ///
+  /// Iteration follows row order even if IDs were selected or restored
+  /// in a different order.
+  /// After [SelectionController.replaceItems], the new set follows the
+  /// updated row order. Earlier snapshots retain their original order.
   final Set<String> selected;
 }
 

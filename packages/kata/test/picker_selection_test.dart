@@ -1,3 +1,5 @@
+import 'dart:collection';
+
 import 'package:kata/kata.dart';
 import 'package:test/test.dart';
 
@@ -41,6 +43,57 @@ void main() {
       );
     },
   );
+
+  group('case-sensitive choice IDs', () {
+    const items = [
+      Choice('A', 'Uppercase'),
+      Choice('a', 'Lowercase'),
+      Choice('b', 'Other'),
+    ];
+
+    SplayTreeSet<String> savedIds(List<String> ids) => SplayTreeSet<String>(
+      (left, right) => left.toLowerCase().compareTo(right.toLowerCase()),
+    )..addAll(ids);
+
+    test('initial selection opens on the exact saved ID', () {
+      final saved = savedIds(['a']);
+      final picker = PickerController(
+        items,
+        mode: PickerMode.multiple,
+        initialSelection: saved,
+      );
+      addTearDown(picker.dispose);
+      final initial = picker.state.selected;
+      saved.clear();
+
+      expect(initial.toList(), ['a']);
+      expect(initial.contains('A'), isFalse);
+      expect(initial.clear, throwsUnsupportedError);
+      picker.open();
+      expect(picker.state.active, 'a');
+      picker.commit(target: 'A');
+      expect(picker.state.selected.toList(), ['a', 'A']);
+      expect(initial.toList(), ['a']);
+    });
+
+    test('setSelection preserves iteration order and exact membership', () {
+      final picker = PickerController(items, mode: PickerMode.multiple);
+      addTearDown(picker.dispose);
+      final saved = savedIds(['b', 'a']);
+      expect(picker.setSelection(saved), Outcome.changed);
+      final restored = picker.state.selected;
+      saved.clear();
+
+      expect(restored.toList(), ['a', 'b']);
+      expect(restored.contains('A'), isFalse);
+      expect(() => restored.add('A'), throwsUnsupportedError);
+      picker.open();
+      picker.commit(target: 'A');
+      picker.commit(target: 'a');
+      expect(picker.state.selected.toList(), ['b', 'A']);
+      expect(restored.toList(), ['a', 'b']);
+    });
+  });
 
   test('invalid constructor values fail before exposing a picker', () {
     expect(() => create(initialSelection: ['missing']), throwsArgumentError);
