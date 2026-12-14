@@ -2,7 +2,11 @@ import assert from 'node:assert/strict';
 import { readFile } from 'node:fs/promises';
 import { fileURLToPath } from 'node:url';
 import { after, before, test } from 'node:test';
-import { launchKeyboardBrowser, pressPickerKey } from './keyboard-browser.js';
+import {
+  checkEnterReturnsToTrigger,
+  launchKeyboardBrowser,
+  pressPickerKey,
+} from './keyboard-browser.js';
 import { checkComposition, checkImeKeys } from './composition.js';
 import { checkPickerPaging } from './picker-paging.js';
 import { assertActiveVisible, checkRestoredOption } from './picker-visibility.js';
@@ -57,6 +61,7 @@ async function load(t, { deferFocus, controlled = false } = {}) {
       : controlled ? 'Orbit' : 'Choose a project';
     assert.equal(await trigger.textContent(), expected);
     assert.equal(await trigger.getAttribute('aria-expanded'), 'false');
+    assert.equal(await trigger.getAttribute('type'), 'button');
     await trigger.focus();
     ready.resolve();
     await page.locator('html[data-ready]').waitFor();
@@ -604,4 +609,49 @@ test('a focused editor reveals the active option of its replacement controller',
   await assertActiveVisible(editor);
   await editor.press('Enter');
   assert.equal(await trigger.textContent(), 'Orbit');
+});
+
+test('held Enter commits a project without reopening the Jaspr picker', async (t) => {
+  const page = await load(t);
+  const trigger = page.locator('#source-trigger');
+  await trigger.click();
+  await page.locator('#source-editor').fill('orb');
+  await checkEnterReturnsToTrigger(page, 'source');
+  assert.equal(await trigger.textContent(), 'Orbit');
+});
+
+test('opening and choosing a project leave submission to the host form', async (t) => {
+  const page = await load(t);
+  const trigger = page.locator('#source-trigger');
+  const editor = page.locator('#source-editor');
+  // Embed the hydrated field in a real form with its own submit button.
+  await trigger.evaluate((button) => {
+    const field = button.closest('.picker');
+    const form = document.createElement('form');
+    const submit = document.createElement('button');
+    submit.type = 'submit';
+    submit.textContent = 'Save project';
+    form.addEventListener('submit', (event) => {
+      event.preventDefault();
+      form.dataset.submittedBy = event.submitter.textContent;
+    });
+    field.before(form);
+    form.append(field, submit);
+  });
+  const submittedBy = () => page.locator('form').getAttribute('data-submitted-by');
+
+  await trigger.click();
+  assert.equal(await submittedBy(), null);
+  await editor.fill('lum');
+  await editor.press('Enter');
+  assert.ok(await editor.isVisible());
+  await editor.fill('orb');
+  await editor.press('Enter');
+  assert.equal(await trigger.textContent(), 'Orbit');
+  await trigger.press('Space');
+  await editor.press('Escape');
+  assert.equal(await submittedBy(), null);
+
+  await page.getByRole('button', { name: 'Save project' }).click();
+  assert.equal(await submittedBy(), 'Save project');
 });

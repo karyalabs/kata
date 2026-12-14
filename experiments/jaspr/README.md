@@ -80,6 +80,11 @@ source.open();
 source.search('or');
 ```
 
+The trigger renders with `type="button"` so it can open inside a form without
+submitting it. Enter commits an enabled result and restores trigger focus.
+Holding Enter leaves the picker closed until the next press. The host can
+read the selected ID from the controller when its own form submits.
+
 The editor receives focus after the open renders, even when the search
 runs in the same turn. A later close or controller swap cancels that focus
 request. If the parent moves focus to another control before the render
@@ -128,8 +133,8 @@ These runs skip the Chromium-only composition case. When WebKit skips links,
 Shift+Tab from Source must leave the document. From Destination it must land
 on Source. The runner probes link behavior on an unrelated page.
 
-On Dart 3.14.3 with Jaspr 0.23.5, the initial HTML took 1,460 bytes and the
-standalone optimized JavaScript took 152,380 bytes (48,271 bytes gzip).
+On Dart 3.14.3 with Jaspr 0.23.5, the initial HTML took 1,488 bytes and the
+standalone optimized JavaScript took 153,097 bytes (48,536 bytes gzip).
 The script includes the framework, host and controller. The stylesheet is
 separate. The command prints fresh sizes for each build.
 
