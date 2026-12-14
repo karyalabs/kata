@@ -48,6 +48,8 @@ async function load(t, { deferFocus, controlled = false } = {}) {
   await page.goto(origin, { waitUntil: 'commit' });
   if (deferFocus) {
     const trigger = await page.locator(`#${deferFocus}-trigger`).elementHandle();
+    const status = await page.locator(`#${deferFocus}-status`).elementHandle();
+    assert.equal(await status.textContent(), '');
     const expected = deferFocus === 'city'
       ? 'Choisir une ville'
       : controlled ? 'Orbit' : 'Choose a project';
@@ -57,6 +59,7 @@ async function load(t, { deferFocus, controlled = false } = {}) {
     ready.resolve();
     await page.locator('html[data-ready]').waitFor();
     assert.ok(await trigger.evaluate((node) => node === document.activeElement));
+    assert.ok(await status.evaluate((node) => node.isConnected));
   } else {
     await page.locator('html[data-ready]').waitFor();
   }
@@ -119,10 +122,11 @@ test('disabled results reject clicks and commits, arrows skip them', async (t) =
   assert.equal(await active(), 'source-option-2');
   await editor.fill('lum');
   assert.equal(await active(), null);
+  assert.equal(await page.locator('#source-status').textContent(), 'All matching projects are archived');
   await editor.press('Enter');
   assert.ok(await editor.isVisible());
   await editor.fill('none');
-  assert.equal(await page.getByRole('status').textContent(), 'No projects found');
+  assert.equal(await page.locator('#source-status').textContent(), 'No projects found');
   await editor.fill(' ORB ');
   assert.equal(await active(), 'source-option-2');
   await editor.press('Enter');
@@ -443,6 +447,58 @@ test('opaque IDs keep duplicate labels distinct through filtering and commitment
   assert.equal(await rows.last().getAttribute('aria-selected'), 'false');
 });
 
+test('one live status follows available choices through filtering and language changes', async (t) => {
+  const page = await load(t, { controlled: true, deferFocus: 'city' });
+  const status = page.locator('#city-status');
+  assert.equal(await status.count(), 1);
+  assert.equal(await status.getAttribute('role'), 'status');
+  assert.equal(await status.textContent(), '');
+  const original = await status.elementHandle();
+
+  await page.keyboard.press('Enter');
+  const editor = page.locator('#city-editor');
+  assert.equal(await status.textContent(), '2 villes disponibles');
+  await editor.fill('ly');
+  assert.equal(await editor.getAttribute('aria-activedescendant'), null);
+  assert.equal(await status.textContent(), 'Toutes les villes proposées sont indisponibles');
+  await page.locator('#language').evaluate((button) => button.click());
+  assert.equal(await status.textContent(), 'All matching cities are unavailable');
+  await editor.fill('l');
+  assert.equal(await status.textContent(), '1 city available');
+  await editor.fill('zz');
+  assert.equal(await status.textContent(), 'No cities found');
+  assert.ok((await status.boundingBox()).height > 1);
+  assert.equal(await page.locator('#source-status').textContent(), '');
+  assert.equal(await page.locator(':focus').getAttribute('id'), 'city-editor');
+
+  await editor.press('Escape');
+  assert.equal(await status.textContent(), '');
+  assert.ok(await original.evaluate((node) => node.isConnected));
+});
+
+test('live results update after async refresh and stay quiet during navigation', async (t) => {
+  const page = await load(t, { controlled: true });
+  await page.locator('#search').click();
+  const status = page.locator('#source-status');
+  assert.equal(await status.count(), 1);
+  assert.equal(await status.textContent(), '1 project available');
+  await page.locator('#refresh').evaluate((button) => button.click());
+  await page.getByRole('option', { name: 'Orbit West' }).waitFor();
+  assert.equal(await status.textContent(), '2 projects available');
+  await status.evaluate((node) => {
+    const observer = new MutationObserver(() => {
+      node.dataset.changed = 'true';
+    });
+    observer.observe(node, { childList: true, characterData: true, subtree: true });
+  });
+
+  await page.keyboard.press('ArrowDown');
+  assert.equal(await status.getAttribute('data-changed'), null);
+  await page.keyboard.press('Enter');
+  assert.equal(await page.locator('#source-trigger').textContent(), 'Orbit West');
+  assert.equal(await status.textContent(), '');
+});
+
 test('a localized city picker keeps its editor and choice when copy changes', async (t) => {
   const page = await load(t, { controlled: true, deferFocus: 'city' });
   const trigger = page.locator('#city-trigger');
@@ -461,9 +517,9 @@ test('a localized city picker keeps its editor and choice when copy changes', as
   assert.equal(await unavailable.getAttribute('aria-disabled'), 'true');
 
   await editor.fill('absent');
-  assert.equal(await page.getByRole('status').textContent(), 'Aucune ville trouvée');
+  assert.equal(await page.locator('#city-status').textContent(), 'Aucune ville trouvée');
   await toggleLanguage();
-  assert.equal(await page.getByRole('status').textContent(), 'No cities found');
+  assert.equal(await page.locator('#city-status').textContent(), 'No cities found');
   assert.equal(await editor.inputValue(), 'absent');
   assert.ok(await original.evaluate((node) => node === document.activeElement));
   assert.equal(await editor.getAttribute('aria-label'), 'Delivery city');

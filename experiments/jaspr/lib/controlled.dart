@@ -79,11 +79,13 @@ class _ControlledTrialState extends State<ControlledTrial> {
         ),
         button(
           id: 'refresh',
-          onClick: () => current.replaceItems(const [
-            Choice('orbit', 'Orbit East'),
-            Choice('orbit west', 'Orbit West'),
-            Choice('atlas', 'Atlas'),
-          ]),
+          onClick: () => current.refreshItems(
+            Future.value(const [
+              Choice('orbit', 'Orbit East'),
+              Choice('orbit west', 'Orbit West'),
+              Choice('atlas', 'Atlas'),
+            ]),
+          ),
           [.text('Refresh projects')],
         ),
         button(
@@ -144,6 +146,9 @@ final PickerLabels _frenchLabels = (
   listbox: 'Villes proposées',
   disabled: (value) => '$value · Indisponible',
   empty: 'Aucune ville trouvée',
+  unavailable: 'Toutes les villes proposées sont indisponibles',
+  available: (count) =>
+      count == 1 ? '1 ville disponible' : '$count villes disponibles',
 );
 
 final PickerLabels _englishLabels = (
@@ -155,4 +160,7 @@ final PickerLabels _englishLabels = (
   listbox: 'Suggested cities',
   disabled: (value) => '$value · Unavailable',
   empty: 'No cities found',
+  unavailable: 'All matching cities are unavailable',
+  available: (count) =>
+      count == 1 ? '1 city available' : '$count cities available',
 );
