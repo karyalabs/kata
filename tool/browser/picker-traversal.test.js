@@ -4,6 +4,7 @@ import { after, before, test } from 'node:test';
 import { launchKeyboardBrowser, pressPickerKey } from './keyboard-browser.js';
 import { checkImeKeys } from './composition.js';
 import { checkPickerPaging } from './picker-paging.js';
+import { assertActiveVisible, checkRestoredOption } from './picker-visibility.js';
 
 const lab = new URL('../../build/site/kata/app/index.html', import.meta.url);
 const fixture = new URL(
@@ -265,4 +266,29 @@ test('page keys navigate results while the editor keeps focus', async (t) => {
   await page.goto(lab.href);
   await page.locator('#lab').waitFor({ state: 'visible' });
   await checkPickerPaging(page, 'picker', 'picker-option-3');
+});
+
+test('reopening reveals the saved choice in the full list', async (t) => {
+  const page = await browser.newPage();
+  t.after(() => page.close());
+  await page.goto(lab.href);
+  await checkRestoredOption(page, 'picker');
+});
+
+test('returning from the dialog close button reveals the active command', async (t) => {
+  const page = await browser.newPage();
+  t.after(() => page.close());
+  await page.goto(lab.href);
+  await page.locator('#commands-trigger').click();
+  const editor = page.locator('#commands-search');
+  const options = page.locator('#commands-options');
+  await options.evaluate((list) => { list.style.height = '68px'; });
+  await editor.press('ArrowDown');
+  await assertActiveVisible(editor);
+
+  await editor.press('Tab');
+  assert.ok(await page.locator('#commands-close').evaluate((node) => node === document.activeElement));
+  await options.evaluate((list) => { list.scrollTop = 0; });
+  await page.keyboard.press('Shift+Tab');
+  await assertActiveVisible(editor);
 });

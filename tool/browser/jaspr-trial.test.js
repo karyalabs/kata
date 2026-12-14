@@ -5,6 +5,7 @@ import { after, before, test } from 'node:test';
 import { launchKeyboardBrowser, pressPickerKey } from './keyboard-browser.js';
 import { checkComposition, checkImeKeys } from './composition.js';
 import { checkPickerPaging } from './picker-paging.js';
+import { assertActiveVisible, checkRestoredOption } from './picker-visibility.js';
 
 const build = new URL('../../experiments/jaspr/build/', import.meta.url);
 const fixture = new URL(
@@ -544,4 +545,63 @@ test('the Jaspr editor leaves IME boundary keys to the browser', async (t) => {
 test('page keys navigate results while the editor keeps focus', async (t) => {
   const page = await load(t);
   await checkPickerPaging(page, 'source', 'source-option-2');
+});
+
+test('reopening reveals the saved choice in the full list', async (t) => {
+  await checkRestoredOption(await load(t), 'source');
+});
+
+async function compactProjects(t) {
+  const page = await load(t, { controlled: true });
+  await page.addStyleTag({
+    content: '#source-options { height: 68px; overflow: auto; }',
+  });
+  return page;
+}
+
+test('a refreshed active option stays visible when its index changes', async (t) => {
+  const page = await compactProjects(t);
+  await page.locator('#source-trigger').click();
+  const editor = page.locator('#source-editor');
+  await editor.press('ArrowUp');
+  const atlas = await editor.getAttribute('aria-activedescendant');
+  await page.locator('#refresh').evaluate((button) => button.click());
+  await page.getByRole('option', { name: 'Orbit West' }).waitFor();
+
+  assert.equal(await editor.getAttribute('aria-activedescendant'), atlas);
+  await assertActiveVisible(editor);
+  await editor.fill('or');
+  await assertActiveVisible(editor);
+  await editor.press('Enter');
+  assert.equal(await page.locator('#source-trigger').textContent(), 'Orbit East');
+});
+
+test('an open picker waits for editor focus before scrolling to the saved row', async (t) => {
+  const page = await compactProjects(t);
+  await page.evaluate(() => {
+    document.querySelector('#source-trigger').click();
+    document.querySelector('#city-trigger').focus();
+  });
+  const editor = page.locator('#source-editor');
+  assert.equal(await page.locator('#source-options').evaluate((list) => list.scrollTop), 0);
+  assert.equal(await page.locator(':focus').getAttribute('id'), 'city-trigger');
+
+  await editor.focus();
+  await assertActiveVisible(editor);
+});
+
+test('a focused editor reveals the active option of its replacement controller', async (t) => {
+  const page = await compactProjects(t);
+  const trigger = page.locator('#source-trigger');
+  const swap = () => page.locator('#swap').evaluate((button) => button.click());
+  await trigger.click();
+  await swap();
+  await trigger.click();
+  const editor = page.locator('#source-editor');
+  await assertActiveVisible(editor);
+  await swap();
+
+  await assertActiveVisible(editor);
+  await editor.press('Enter');
+  assert.equal(await trigger.textContent(), 'Orbit');
 });

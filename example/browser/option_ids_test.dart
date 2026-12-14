@@ -18,6 +18,7 @@ PickerController _mount(
   String id, {
   PickerMode mode = PickerMode.single,
   List<Choice> choices = _choices,
+  void Function(PickerController)? beforeMount,
 }) {
   final root = HTMLDivElement()..id = id;
   document.body!.append(root);
@@ -38,6 +39,7 @@ PickerController _mount(
     picker.dispose();
     root.remove();
   });
+  beforeMount?.call(picker);
   BrowserPicker(id, picker).mount();
   return picker;
 }
@@ -82,8 +84,65 @@ HTMLElement _activeOption(String id) {
   return row;
 }
 
+HTMLButtonElement _focusOutside() {
+  final outside = HTMLButtonElement();
+  document.body!.append(outside);
+  addTearDown(() => document.body!.removeChild(outside));
+  outside.focus();
+  return outside;
+}
+
 void main() {
   setUpAll(showTestFrame);
+
+  test('mount restores an open search without taking focus', () {
+    final outside = _focusOutside();
+
+    final picker = _mount(
+      'source',
+      beforeMount: (controller) {
+        controller.open();
+        controller.search('dep');
+        controller.move(1);
+      },
+    );
+
+    final editor = element('source-search') as HTMLInputElement;
+    expect(document.activeElement, outside);
+    expect(element('source-popup').hidden, isFalse);
+    expect(element('source-trigger').hidden, isTrue);
+    expect(editor.value, 'dep');
+    expect(element('source-status').textContent, '2 matches');
+    expect(element('source-active').textContent, '駅 / #2');
+    _expectDomMatchesState('source', picker);
+
+    editor.focus();
+    _activeOption('source').click();
+    expect(picker.state.selected.single, '駅 / #2');
+    expect(document.activeElement, element('source-trigger'));
+  });
+
+  test('refresh waits for editor focus before revealing a moved option', () {
+    final outside = _focusOutside();
+    final picker = _mount(
+      'source',
+      beforeMount: (controller) {
+        controller.open();
+      },
+    );
+    final options = element('source-options');
+    options.style
+      ..height = '24px'
+      ..overflow = 'auto'
+      ..lineHeight = '24px';
+
+    picker.replaceItems(_choices.reversed);
+    expect(document.activeElement, outside);
+    expect(options.scrollTop, 0);
+    element('source-search').focus();
+    expect(options.scrollTop, greaterThan(0));
+    expect(_activeOption('source').textContent, 'Depot');
+  });
 
   test(
     'refresh updates one status without repeating cursor movement',
