@@ -37,6 +37,102 @@ void main() {
     request = session.snapshot().items.first.request!.toJson();
   });
 
+  test('one JSON array applies opposite offers once and retries go stale', () {
+    controller.dispatch(SelectionAction.toggle, target: 'private');
+    controller.dispatch(SelectionAction.toggle, target: 'mesa');
+    final editor = SelectionSession(
+      controller,
+      visible: ['orbit', 'mesa'],
+      writable: ['orbit', 'mesa'],
+    );
+    addTearDown(editor.revoke);
+    final snapshot = editor.snapshot();
+    final batch = jsonDecode(
+      jsonEncode([for (final item in snapshot.items) item.request!]),
+    );
+    final events = <Transition>[];
+    controller.events.listen(events.add);
+
+    expect(editor.applyBatch(batch), SelectionResult.changed);
+    expect(events.single.after.revision, snapshot.revision + 1);
+    expect(controller.state.selected, {'private', 'orbit'});
+    expect(controller.state.active, 'mesa');
+    expect(editor.applyBatch(batch), SelectionResult.stale);
+    expect(controller.state.selected, {'private', 'orbit'});
+  });
+
+  test('invalid arrays never reach the controller', () {
+    final events = <Transition>[];
+    controller.events.listen(events.add);
+    final other = {...request, 'id': 'mesa'};
+    for (final invalid in <Object?>[
+      request,
+      [],
+      [request, null],
+      [request, request],
+      [
+        request,
+        {...request, 'action': 'deselect'},
+      ],
+      [
+        request,
+        {...other, 'revision': 1},
+      ],
+      [
+        request,
+        {...other, 'extra': true},
+      ],
+    ]) {
+      expect(session.applyBatch(invalid), SelectionResult.invalidRequest);
+    }
+    expect(
+      session.applyBatch([
+        request,
+        {...other, 'version': 2},
+      ]),
+      SelectionResult.unsupportedVersion,
+    );
+    expect(
+      session.applyBatch([
+        request,
+        {...other, 'session': 'other'},
+      ]),
+      SelectionResult.wrongSession,
+    );
+    expect(events, isEmpty);
+    expect(controller.state.selected, isEmpty);
+  });
+
+  test('the complete batch obeys scope, availability and lifetime', () {
+    for (final id in ['private', 'mesa', 'unknown']) {
+      expect(
+        session.applyBatch([
+          request,
+          {...request, 'id': id},
+        ]),
+        SelectionResult.denied,
+      );
+    }
+    expect(
+      session.applyBatch([
+        request,
+        {...request, 'id': 'lumen'},
+      ]),
+      SelectionResult.disabled,
+    );
+    expect(
+      session.applyBatch([
+        {...request, 'action': 'deselect'},
+      ]),
+      SelectionResult.unchanged,
+    );
+    final expired = connect(controller, lifetime: Duration.zero);
+    expect(expired.applyBatch([request]), SelectionResult.expired);
+    session.revoke();
+    expect(session.applyBatch([request]), SelectionResult.revoked);
+    expect(controller.state.selected, isEmpty);
+  });
+
   test('JSON round trip keeps only permitted items and absolute actions', () {
     final view = session.snapshot();
     expect(view.items.map((item) => item.id), ['orbit', 'mesa', 'lumen']);

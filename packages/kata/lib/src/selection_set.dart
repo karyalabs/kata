@@ -173,6 +173,29 @@ final class _BitSetSelectionSet extends _UnmodifiableSelectionSet {
     );
   }
 
+  // Each entry is a distinct position whose membership actually changes.
+  // Copy each touched chunk once, including shared full chunks from ranges.
+  _BitSetSelectionSet withChanges(Map<int, bool> edits) {
+    final chunks = List<List<int>?>.of(_chunks);
+    var count = length;
+    for (final entry in edits.entries) {
+      final index = entry.key;
+      final chunkIndex = index >> 11;
+      var chunk = chunks[chunkIndex];
+      if (chunk == null) {
+        chunk = chunks[chunkIndex] = List<int>.filled(64, 0);
+      } else if (identical(chunk, _chunks[chunkIndex])) {
+        chunk = chunks[chunkIndex] = List<int>.of(chunk, growable: false);
+      }
+      final word = (index >> 5) & 63;
+      final bit = 1 << (index & 31);
+      chunk[word] =
+          (entry.value ? chunk[word] | bit : chunk[word] & ~bit) >>> 0;
+      count += entry.value ? 1 : -1;
+    }
+    return _BitSetSelectionSet._(_order, chunks, count);
+  }
+
   @override
   bool contains(Object? element) {
     final index = _order._indices[element];

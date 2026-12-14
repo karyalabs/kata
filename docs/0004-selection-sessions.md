@@ -104,3 +104,49 @@ Treat labels as untrusted data. Keep raw diagnostics, credentials, transport
 and external effects outside this API. Even a scoped revision reveals that
 something changed elsewhere on the same controller. Use separate controllers
 for data requiring independent activity boundaries.
+
+## Atomic edits in a trusted host
+
+With a scoped `SelectionPort`, submit several absolute membership changes
+against one revision. The host must already have granted write access to
+every ID in the map.
+
+```dart
+final outcome = port.setSelectedBatch(
+  {'orbit': true, 'mesa': false},
+  revision: snapshot.revision,
+);
+```
+
+The port checks the whole batch before changing any row. Even a redundant
+edit must be writable and enabled. Omitted rows, including private selections,
+keep their membership. The cursor and range anchor stay in place. A live
+port reports one targetless `setSelection` transition with agent origin.
+Only a changed batch advances the revision, once. An empty map at the
+current revision is unchanged. A closed port returns `revoked` silently.
+
+## Applying several offers together
+
+Hosts can opt into `session.applyBatch` for a decoded JSON array of v1
+requests. Keep using `apply` for a single request. Each object has the
+same five fields as before. Route the array to the session chosen by
+the host, just as for one request.
+
+```dart
+final snapshot = session.snapshot();
+final requests = [
+  for (final item in snapshot.items)
+    if (item.request case final request?) request,
+];
+if (requests.isNotEmpty) {
+  final result = session.applyBatch(jsonDecode(jsonEncode(requests)));
+  print(result.code);
+}
+```
+
+This example flips every offered row. A caller can send a subset.
+Empty arrays, duplicate IDs (even identical requests), and mixed revisions
+return `invalid_request`. Every request must match the session and version.
+Validation errors produce no controller event. A well-formed array uses
+the atomic port operation above and returns one result. Replaying a changed
+batch returns `stale`. Read a fresh snapshot before making further edits.

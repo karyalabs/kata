@@ -46,6 +46,7 @@ final class SelectionRequest {
         revision < 0 ||
         id is! String ||
         id.trim().isEmpty ||
+        action is! String ||
         (action != 'select' && action != 'deselect')) {
       return null;
     }
@@ -177,26 +178,65 @@ final class SelectionSession {
     if (_closed case final reason?) {
       return reason;
     }
-    if (value is! Map<String, Object?> || value['version'] is! int) {
-      return SelectionResult.invalidRequest;
-    }
-    if (value['version'] != version) {
-      return SelectionResult.unsupportedVersion;
-    }
-
-    final request = SelectionRequest._parse(value);
+    final (request, error) = _decode(value);
     if (request == null) {
-      return SelectionResult.invalidRequest;
+      return error!;
     }
-    if (request.session != _id) {
-      return SelectionResult.wrongSession;
-    }
-
     final outcome = _port.setSelected(
       request.id,
       selected: request.selected,
       revision: request.revision,
     );
+    return _result(outcome);
+  }
+
+  /// Apply a nonempty JSON array of distinct requests from one snapshot.
+  /// A duplicate ID or mixed revision invalidates the entire array.
+  /// Refresh the snapshot after a successful change, even for a retry.
+  SelectionResult applyBatch(Object? value) {
+    if (_closed case final reason?) {
+      return reason;
+    }
+    if (value is! List<Object?> || value.isEmpty) {
+      return SelectionResult.invalidRequest;
+    }
+    final edits = <String, bool>{};
+    int? revision;
+    for (final item in value) {
+      final (request, error) = _decode(item);
+      if (request == null) {
+        return error!;
+      }
+      revision ??= request.revision;
+      if (revision != request.revision || edits.containsKey(request.id)) {
+        return SelectionResult.invalidRequest;
+      }
+      edits[request.id] = request.selected;
+    }
+    if (_closed case final reason?) {
+      return reason;
+    }
+    return _result(_port.setSelectedBatch(edits, revision: revision!));
+  }
+
+  (SelectionRequest?, SelectionResult?) _decode(Object? value) {
+    if (value is! Map<String, Object?> || value['version'] is! int) {
+      return (null, SelectionResult.invalidRequest);
+    }
+    if (value['version'] != version) {
+      return (null, SelectionResult.unsupportedVersion);
+    }
+    final request = SelectionRequest._parse(value);
+    if (request == null) {
+      return (null, SelectionResult.invalidRequest);
+    }
+    if (request.session != _id) {
+      return (null, SelectionResult.wrongSession);
+    }
+    return (request, null);
+  }
+
+  SelectionResult _result(Outcome outcome) {
     return switch (outcome) {
       Outcome.changed => SelectionResult.changed,
       Outcome.unchanged => SelectionResult.unchanged,
