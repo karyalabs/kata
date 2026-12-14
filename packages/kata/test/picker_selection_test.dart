@@ -68,7 +68,7 @@ void main() {
 
       expect(initial.toList(), ['a']);
       expect(initial.contains('A'), isFalse);
-      expect(() => initial.clear(), throwsUnsupportedError);
+      expect(initial.clear, throwsUnsupportedError);
       picker.open();
       expect(picker.state.active, 'a');
       picker.commit(target: 'A');
