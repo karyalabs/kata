@@ -1,8 +1,10 @@
 import 'dart:async';
+import 'dart:collection';
 
 part 'src/focus_order.dart';
 part 'src/grouped_cursor.dart';
 part 'src/picker.dart';
+part 'src/selection_set.dart';
 part 'src/spatial_focus.dart';
 
 /// A stable identity and its display label. Labels may repeat.
@@ -83,8 +85,8 @@ final class SelectionState {
     this.revision,
     this.active,
     this.anchor,
-    Iterable<String> ids,
-  ) : selected = Set.unmodifiable(ids);
+    this.selected,
+  );
 
   SelectionState._highlight(SelectionState previous, String id)
     : items = previous.items,
@@ -144,7 +146,9 @@ final class SelectionController {
       0,
       _order.stops.firstOrNull,
       null,
-      selected,
+      selected.isEmpty
+          ? const <String>{}
+          : _BitSetSelectionSet.fromIds(_order, selected),
     );
   }
 
@@ -219,14 +223,19 @@ final class SelectionController {
     final order = KataFocusOrder(enabled);
     final active = order.restore(state.active, previous: _order);
     final anchor = enabled.contains(state.anchor) ? state.anchor : null;
-    final selected = state.selected.where(enabled.contains);
+    final selected = state.selected.isEmpty
+        ? const <String>{}
+        : _BitSetSelectionSet.fromIds(
+            order,
+            state.selected.where(enabled.contains),
+          );
 
     _state = SelectionState._(
       rows,
       state.revision + 1,
       active,
       anchor,
-      selected,
+      selected.isEmpty ? const <String>{} : selected,
     );
     _positions = indexed.positions;
     _order = order;
@@ -298,21 +307,42 @@ final class SelectionController {
       if (invalid != null) {
         return finish(invalid);
       }
-      next = selection;
+      if (selection.length == before.selected.length &&
+          selection.every(before.selected.contains)) {
+        return finish(Outcome.unchanged);
+      }
+      _state = SelectionState._(
+        before.items,
+        before.revision + 1,
+        active,
+        null,
+        selection.isEmpty
+            ? const <String>{}
+            : _BitSetSelectionSet.fromIds(_order, selection),
+      );
+      return finish(Outcome.changed);
     } else if (action == SelectionAction.clear ||
         action == SelectionAction.selectAll) {
       if (target != null) {
         throw ArgumentError('${action.name} takes no target');
       }
-      // Only enabled IDs can be selected. Equal counts prove full membership,
-      // but Select All still needs to clear an existing range anchor.
-      if (action == SelectionAction.selectAll &&
-          anchor == null &&
-          before.selected.length == _order.stops.length) {
-        return finish(Outcome.unchanged);
+      if (action == SelectionAction.clear) {
+        if (before.selected.isEmpty && anchor == null) {
+          return finish(Outcome.unchanged);
+        }
+        next = const <String>{};
+        anchor = null;
+      } else {
+        // Only enabled IDs can be selected. Equal counts prove full membership,
+        // but Select All still needs to clear an existing range anchor.
+        if (anchor == null && before.selected.length == _order.stops.length) {
+          return finish(Outcome.unchanged);
+        }
+        next = _order.stops.isEmpty
+            ? const <String>{}
+            : _RangeSelectionSet(_order, 0, _order.stops.length - 1);
+        anchor = null;
       }
-      next = action == SelectionAction.selectAll ? _order.stops.toSet() : {};
-      anchor = null;
     } else {
       final item = _choiceById(target);
       if (item == null) return finish(Outcome.unknown);
@@ -327,26 +357,48 @@ final class SelectionController {
           return finish(Outcome.changed);
         case SelectionAction.extend:
           anchor ??= active ?? id;
-          next = _order._rangeBetween(anchor, id).toSet();
+          final (start, end) = _order._rangeBounds(anchor, id);
+          next = _RangeSelectionSet(_order, start, end);
           active = id;
         case SelectionAction.toggle:
-          next = {...before.selected};
-          if (next.contains(id)) {
-            next.remove(id);
-          } else {
-            next.add(id);
-          }
-          active = anchor = id;
+          final index = _order._indices[id]!;
+          final base = _asBitSet(before.selected);
+          _state = SelectionState._(
+            before.items,
+            before.revision + 1,
+            id,
+            id,
+            base.containsIndex(index)
+                ? base.withRemoved(index)
+                : base.withAdded(index),
+          );
+          return finish(Outcome.changed);
         case SelectionAction.select:
           if (before.selected.contains(id)) {
             return finish(Outcome.unchanged);
           }
-          next = {...before.selected, id};
+          final index = _order._indices[id]!;
+          _state = SelectionState._(
+            before.items,
+            before.revision + 1,
+            active,
+            anchor,
+            _asBitSet(before.selected).withAdded(index),
+          );
+          return finish(Outcome.changed);
         case SelectionAction.deselect:
           if (!before.selected.contains(id)) {
             return finish(Outcome.unchanged);
           }
-          next = {...before.selected}..remove(id);
+          final index = _order._indices[id]!;
+          _state = SelectionState._(
+            before.items,
+            before.revision + 1,
+            active,
+            anchor,
+            _asBitSet(before.selected).withRemoved(index),
+          );
+          return finish(Outcome.changed);
         case SelectionAction.clear:
         case SelectionAction.selectAll:
         case SelectionAction.setSelection:
@@ -356,18 +408,27 @@ final class SelectionController {
     }
     if (active == before.active &&
         anchor == before.anchor &&
-        next.length == before.selected.length &&
-        next.containsAll(before.selected)) {
+        _sameSelection(next, before.selected)) {
       return finish(Outcome.unchanged);
     }
     _state = SelectionState._(
       before.items,
       before.revision + 1,
       active,
-      action == SelectionAction.setSelection ? null : anchor,
+      anchor,
       next,
     );
     return finish(Outcome.changed);
+  }
+
+  _BitSetSelectionSet _asBitSet(Set<String> current) {
+    if (current is _BitSetSelectionSet) {
+      return current;
+    }
+    if (current is _RangeSelectionSet) {
+      return current.toBitSet();
+    }
+    return _BitSetSelectionSet.empty(_order);
   }
 
   void dispose() {

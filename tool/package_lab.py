@@ -11,6 +11,7 @@ from string import Template
 source = Path("example/browser")
 site = Path("build/site")
 app = site / "kata/app"
+app.mkdir(parents=True, exist_ok=True)
 
 script = Path("build/lab.js").read_text()
 if "</script" in script.lower():

@@ -85,6 +85,7 @@ class KataFocusRegion extends StatefulWidget {
 
 class _KataFocusRegionState extends State<KataFocusRegion> {
   final _anchors = <Object, _FocusAnchor>{};
+  final _stopIndices = <Object, int>{};
   late KataFocusOrder<Object> _order;
   SpatialDecision<Object>? _previous;
   FocusNode? _expected;
@@ -112,8 +113,7 @@ class _KataFocusRegionState extends State<KataFocusRegion> {
       if (!mounted || _entered || !widget.autofocus) {
         return;
       }
-      final first = _available().stops.firstOrNull;
-      final target = _anchors[first]?.entry;
+      final target = _firstEntry();
       if (target != null) {
         _entered = true;
         FocusScope.of(context).autofocus(target);
@@ -164,6 +164,23 @@ class _KataFocusRegionState extends State<KataFocusRegion> {
       for (final group in widget.groups)
         if (group.enabled) group.id,
     ]);
+    _stopIndices.clear();
+    for (final (index, id) in _order.stops.indexed) {
+      _stopIndices[id] = index;
+    }
+  }
+
+  FocusNode? _firstEntry() {
+    for (final id in _order.stops) {
+      final entry = _anchors[id]?.entry;
+      if (entry == null) {
+        continue;
+      }
+      if (!widget.spatial || _screenBounds(entry) != null) {
+        return entry;
+      }
+    }
+    return null;
   }
 
   bool _eligible(Object id) {
@@ -226,12 +243,29 @@ class _KataFocusRegionState extends State<KataFocusRegion> {
   }
 
   bool _move(Object source, int delta) {
-    final target = _available().move(source, delta, wrap: widget.wrap);
-    if (target == null || target == source) {
+    final sourceIndex = _stopIndices[source];
+    if (sourceIndex == null || _anchors[source]?.entry == null) {
       return false;
     }
-    _requestEntry(_anchors[target]?.entry);
-    return true;
+    final stops = _order.stops;
+    if (delta == 0 || stops.length <= 1) {
+      return false;
+    }
+
+    final step = delta.sign;
+    for (var offset = 1; offset < stops.length; offset++) {
+      final raw = sourceIndex + step * offset;
+      if (!widget.wrap && (raw < 0 || raw >= stops.length)) {
+        return false;
+      }
+      final index = widget.wrap ? raw % stops.length : raw;
+      final entry = _anchors[stops[index]]?.entry;
+      if (entry != null) {
+        _requestEntry(entry);
+        return true;
+      }
+    }
+    return false;
   }
 
   bool _moveSpatially(Object source, SpatialDirection direction) {
