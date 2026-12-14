@@ -116,7 +116,6 @@ class _KataPickerState extends State<KataPicker> with _Inspected<KataPicker> {
   final _text = TextEditingController();
   final _options = GlobalKey();
   final _rows = <String, GlobalKey>{};
-  final _indices = <String, int>{};
   int _viewportRevision = 0;
   late StreamSubscription<PickerTransition> _subscription;
   String? _focusedTag;
@@ -141,26 +140,14 @@ class _KataPickerState extends State<KataPicker> with _Inspected<KataPicker> {
       _rows.clear();
       _attach();
     } else if (oldWidget.itemExtent != widget.itemExtent) {
-      _indexOptions();
+      _rows.clear();
       if (_picker.state.isOpen && widget.itemExtent == null) {
         _revealActive(focusInput: false);
       }
     }
   }
 
-  // A cursor move reuses the visible list. Only new results need indexing.
-  void _indexOptions() {
-    _indices.clear();
-    if (widget.itemExtent != null) {
-      _rows.clear();
-      for (final (index, item) in _picker.state.visible.indexed) {
-        _indices[item.id] = index;
-      }
-    }
-  }
-
   void _attach() {
-    _indexOptions();
     _viewportRevision++;
     _subscription = _picker.events.listen(_onTransition);
     _syncText();
@@ -222,7 +209,7 @@ class _KataPickerState extends State<KataPicker> with _Inspected<KataPicker> {
       _syncText();
     }
 
-    if (event.action == PickerAction.replace) {
+    if (event.action == PickerAction.replace && _rows.isNotEmpty) {
       final ids = event.after.items.map((item) => item.id).toSet();
       _rows.removeWhere((id, _) => !ids.contains(id));
     }
@@ -234,9 +221,6 @@ class _KataPickerState extends State<KataPicker> with _Inspected<KataPicker> {
       _focusAfterRemoval();
     }
 
-    if (!identical(event.before.visible, event.after.visible)) {
-      _indexOptions();
-    }
     setState(() => _viewportRevision++);
     if (event.after.isOpen) {
       _revealActive(
@@ -502,10 +486,10 @@ class _KataPickerState extends State<KataPicker> with _Inspected<KataPicker> {
       return _IndexedViewport(
         axis: Axis.vertical,
         extent: extent,
-        index: _indices[state.active],
+        index: state.activeIndex,
         revision: _viewportRevision,
         count: state.visible.length,
-        indexOf: (id) => _indices[id],
+        indexOf: state.visibleIndexOf,
         builder: (context, index) => _buildOption(state.visible[index]),
       );
     }
