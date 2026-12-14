@@ -28,6 +28,61 @@ void main() {
     ),
   );
 
+  for (final lazy in [false, true]) {
+    testWidgets(
+      'changing normalization clears the pending prefix (lazy: $lazy)',
+      (tester) async {
+        controller.replaceItems(const [
+          Choice('a', 'Atlas'),
+          Choice('e', 'École'),
+          Choice('c', 'Café'),
+          Choice('ec', 'Echo'),
+        ]);
+        String fold(String text) => text.toLowerCase().replaceAll('é', 'e');
+        Widget row(
+          BuildContext context,
+          Choice item, {
+          required bool active,
+          required bool selected,
+        }) => Text(item.label);
+
+        Future<void> mount(String Function(String)? normalize) async {
+          await tester.pumpWidget(
+            Directionality(
+              textDirection: TextDirection.ltr,
+              child: lazy
+                  ? KataList.lazy(
+                      controller: controller,
+                      itemExtent: 40,
+                      itemBuilder: row,
+                      autofocus: true,
+                      typeahead: true,
+                      typeaheadNormalizer: normalize,
+                    )
+                  : KataList(
+                      controller: controller,
+                      itemBuilder: row,
+                      autofocus: true,
+                      typeahead: true,
+                      typeaheadNormalizer: normalize,
+                    ),
+            ),
+          );
+          await tester.pumpAndSettle();
+        }
+
+        await mount(fold);
+        await tester.sendKeyEvent(LogicalKeyboardKey.keyE, character: 'e');
+        expect(controller.state.active, 'e');
+
+        await mount(null);
+        await tester.sendKeyEvent(LogicalKeyboardKey.keyC, character: 'c');
+        expect(controller.state.active, 'c');
+        expect(controller.state.selected, isEmpty);
+      },
+    );
+  }
+
   testWidgets('printable keys are opt-in', (tester) async {
     await tester.pumpWidget(host(enabled: false));
     await tester.pump();

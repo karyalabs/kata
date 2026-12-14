@@ -109,9 +109,23 @@ Use `KataList(typeahead: true, ...)` or `KataList.lazy(typeahead: true, ...)`
 for keyboard prefix navigation. Other hosts can import
 `package:kata/typeahead.dart`, keep a `ListTypeahead` per list, pass printable
 keys and monotonic timestamps to `handle`, and call `reset` on blur. Exclude
-shortcuts and composition events. Matching scans labels linearly and uses
-Dart lowercase comparison without locale-specific folding. Repeating an initial
+shortcuts and composition events. Matching scans labels linearly and defaults
+to Dart lowercase comparison. Repeating an initial
 cycles matches. A 700 ms pause starts a new prefix. Space still toggles selection.
+
+For locale-specific comparisons, pass the same pure function to
+`ListTypeahead(normalize: ...)` in Dart or `typeaheadNormalizer` on either
+Flutter list constructor with `typeahead: true`. For example, a Turkish
+host can distinguish dotted and dotless initials with this mapping.
+
+```dart
+String foldTurkish(String text) =>
+    text.replaceAll('I', 'ı').replaceAll('İ', 'i').toLowerCase();
+```
+
+Kata compares the normalized prefix with normalized, left-trimmed labels.
+A key mapped to an empty string is ignored. Keep the callback stable across
+builds. Changing it starts a fresh prefix without moving the cursor.
 
 The lazy binding builds a bounded viewport and reveals the active row.
 Flutter tests

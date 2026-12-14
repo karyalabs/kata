@@ -104,6 +104,71 @@ void main() {
     expect(controller.state.revision, 0);
   });
 
+  test('localized initials cycle past disabled rows and refine in place', () {
+    controller.replaceItems(const [
+      Choice('a', 'Atlas'),
+      Choice('istanbul', 'İstanbul'),
+      Choice('ignored', 'Izgara', enabled: false),
+      Choice('izmir', 'İzmir'),
+      Choice('igdir', ' Iğdır'),
+    ]);
+    controller.dispatch(SelectionAction.toggle, target: 'a');
+    search = ListTypeahead(
+      controller,
+      normalize: (text) =>
+          text.replaceAll('I', 'ı').replaceAll('İ', 'i').toLowerCase(),
+    );
+
+    expect(type('i', 0), isTrue);
+    expect(controller.state.active, 'istanbul');
+    expect(type('İ', 10), isTrue);
+    expect(controller.state.active, 'izmir');
+    expect(type('i', 20), isTrue);
+    expect(controller.state.active, 'istanbul');
+    expect(type('z', 30), isTrue);
+    expect(controller.state.active, 'izmir');
+    expect(type('ı', 40), isTrue);
+    expect(controller.state.active, 'igdir');
+    expect(controller.state.selected, {'a'});
+    expect(controller.state.anchor, 'a');
+  });
+
+  test('normalizes the complete prefix and ignores stripped keys', () {
+    controller.replaceItems(const [
+      Choice('a', 'Aachen'),
+      Choice('b', 'Äpfel'),
+    ]);
+    search = ListTypeahead(
+      controller,
+      normalize: (text) =>
+          text.toLowerCase().replaceAll('-', '').replaceAll('ae', 'ä'),
+    );
+
+    expect(type('A', 10), isTrue);
+    expect(type('-', 20), isFalse);
+    expect(type('e', 30), isTrue);
+    expect(controller.state.active, 'b');
+  });
+
+  test('a replacement during normalization cannot redirect a match', () {
+    search = ListTypeahead(
+      controller,
+      normalize: (text) {
+        if (text == 'Mesa') {
+          controller.replaceItems(const [
+            Choice('o', 'Other'),
+            Choice('m', 'New'),
+          ]);
+        }
+        return text.toLowerCase();
+      },
+    );
+    expect(type('m', 0), isFalse);
+    expect(controller.state.active, 'o');
+    expect(type('n', 10), isTrue);
+    expect(controller.state.active, 'm');
+  });
+
   test('an empty collection cannot consume a key', () {
     final empty = SelectionController([]);
     addTearDown(empty.dispose);

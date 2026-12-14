@@ -11,6 +11,7 @@ import 'package:kata/kata.dart';
 final class ListTypeahead {
   ListTypeahead(
     this.controller, {
+    this.normalize,
     this.timeout = const Duration(milliseconds: 700),
   }) {
     if (timeout <= Duration.zero) {
@@ -24,6 +25,15 @@ final class ListTypeahead {
 
   final SelectionController controller;
   final Duration timeout;
+
+  /// Converts a typed prefix or left-trimmed label to comparable text.
+  ///
+  /// Defaults to [String.toLowerCase]. Keep this synchronous and pure.
+  /// A key that normalizes to an empty string leaves the prefix untouched.
+  final String Function(String text)? normalize;
+
+  String _normalize(String text) => normalize?.call(text) ?? text.toLowerCase();
+
   String _prefix = '';
   Duration? _lastInput;
   int? _revision;
@@ -60,20 +70,29 @@ final class ListTypeahead {
       reset();
     }
 
-    final letter = character.toLowerCase();
-    final refine = _prefix.isNotEmpty && _prefix != letter;
-    var prefix = refine ? '$_prefix$letter' : letter;
+    final letter = _normalize(character);
+    if (letter.isEmpty) {
+      return false;
+    }
+
+    // Keep the raw input so a host can normalize across character boundaries.
+    final cycle = _prefix.runes.length == 1 && _normalize(_prefix) == letter;
+    final refine = _prefix.isNotEmpty && !cycle;
+    var prefix = refine ? '$_prefix$character' : character;
+    final needle = refine ? _normalize(prefix) : letter;
 
     // A successful key already located the cursor. Any intervening move
     // or collection replacement invalidates that position via the revision.
     final current =
         _matchIndex ?? state.items.indexWhere((row) => row.id == state.active);
-    var index = _match(state.items, prefix, refine ? current : current + 1);
+    var index = needle.isEmpty
+        ? null
+        : _match(state.items, needle, refine ? current : current + 1);
     if (index == null && refine) {
-      prefix = letter;
-      index = _match(state.items, prefix, current + 1);
+      prefix = character;
+      index = _match(state.items, letter, current + 1);
     }
-    if (index == null) {
+    if (index == null || !identical(controller.state, state)) {
       reset();
       return false;
     }
@@ -95,7 +114,7 @@ final class ListTypeahead {
       final index = (start + offset) % rows.length;
       final item = rows[index];
       if (item.enabled &&
-          item.label.trimLeft().toLowerCase().startsWith(prefix)) {
+          _normalize(item.label.trimLeft()).startsWith(prefix)) {
         return index;
       }
     }
