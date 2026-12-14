@@ -83,6 +83,22 @@ cases start with all rows selected. The third leaves only the last row
 unselected. The median of five samples excludes setup and observers.
 Repeated select and deselect requests check membership before copying it.
 Select All can use the enabled count when there is no range anchor to clear.
+Repeated select and deselect requests check membership before copying it.
+Select All can use the enabled count when there is no range anchor to clear.
+
+## Sparse port and session grants
+
+```sh
+mkdir -p build
+dart compile exe packages/kata/benchmark/port_grant.dart -o build/port-grant-bench
+./build/port-grant-bench
+```
+
+Each trial constructs 100 two-row grants (`[last, '0']`, with `last` writable)
+and performs one `read()` or `snapshot()`, reporting the median of five trials
+after warmup and excluding controller setup. Sparse grants sort visible indices
+in `O(|visible| log |visible|)` without scanning the whole collection, and
+reads index directly into the immutable row list.
 
 ## Editing a large selection
 
@@ -95,6 +111,6 @@ dart compile exe packages/kata/benchmark/selection_edit.dart -o build/selection-
 Each sample measures 20 toggles on a full selection, 10 cycles of full-list
 range extension followed by Select All, and 20 multi-select picker commits on a
 full selection. The median of five samples excludes setup and observers.
-`SelectionController` shares range views and two-level bitset chunks instead of
+`SelectionController` shares range views and chunked bitsets instead of
 rebuilding hash sets on every write; `PickerController` uses an ordered delta
 overlay that compacts every 64 edits.

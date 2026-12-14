@@ -250,6 +250,75 @@ void main() {
     },
   );
   test(
+    'sparse, duplicate, single-row and empty grants preserve display order',
+    () {
+      final large = SelectionController([
+        for (var i = 0; i < 1000; i++) Choice('$i', 'Row $i'),
+      ]);
+      addTearDown(large.dispose);
+
+      final sparse = SelectionPort(
+        large,
+        visible: const ['999', '0', '999'],
+        writable: const ['999'],
+      );
+      final sparseView = sparse.read();
+      expect(sparseView.items.map((row) => row.id), ['0', '999']);
+      expect(sparseView.items.first.action, isNull);
+      expect(sparseView.items.last.action, SelectionAction.select);
+
+      final single = SelectionPort(large, visible: const ['500']);
+      expect(single.read().items.map((row) => row.id), ['500']);
+
+      final empty = SelectionPort(large, visible: const []);
+      expect(empty.read().items, isEmpty);
+    },
+  );
+  test('dense grants preserve display order across the sparse threshold', () {
+    final large = SelectionController([
+      for (var i = 0; i < 100; i++) Choice('$i', 'Row $i'),
+    ]);
+    addTearDown(large.dispose);
+
+    // 30 of 100 rows (> 25%) exceeds the sparse threshold (visible * 8 >= total).
+    final expected = [for (var i = 2; i < 100; i += 3) '$i'];
+    final dense = SelectionPort(large, visible: expected.reversed);
+    expect(dense.read().items.map((row) => row.id), expected);
+
+    // Verify exact threshold boundary (2 * 8 == 16) matches display order too.
+    final sixteen = SelectionController([
+      for (var i = 0; i < 16; i++) Choice('$i', 'Row $i'),
+    ]);
+    addTearDown(sixteen.dispose);
+    final boundary = SelectionPort(sixteen, visible: const ['15', '1']);
+    expect(boundary.read().items.map((row) => row.id), ['1', '15']);
+  });
+  test('replaceItems revokes existing ports only when the list changes', () {
+    final port = SelectionPort(
+      c,
+      visible: const ['a', 'c'],
+      writable: const ['a'],
+    );
+    final sameRows = [
+      for (final item in c.state.items)
+        Choice(item.id, item.label, enabled: item.enabled),
+    ];
+    expect(c.replaceItems(sameRows), Outcome.unchanged);
+    expect(port.isClosed, isFalse);
+    expect(port.read().items.map((row) => row.id), ['a', 'c']);
+
+    expect(
+      c.replaceItems([...c.state.items, const Choice('e', 'Added')]),
+      Outcome.changed,
+    );
+    expect(port.isClosed, isTrue);
+    expect(port.read, throwsStateError);
+    expect(
+      port.setSelected('a', selected: true, revision: c.state.revision),
+      Outcome.revoked,
+    );
+  });
+  test(
     'observers see accepted and rejected requests in order without reentry',
     () {
       final log = <Transition>[];
