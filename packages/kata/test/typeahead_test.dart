@@ -151,6 +151,7 @@ void main() {
   });
 
   test('a replacement during normalization cannot redirect a match', () {
+    controller.dispatch(SelectionAction.highlight, target: 'o');
     search = ListTypeahead(
       controller,
       normalize: (text) {
