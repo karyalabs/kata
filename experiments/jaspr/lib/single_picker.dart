@@ -162,11 +162,23 @@ class _SinglePickerState extends State<SinglePicker> {
     switch (key.key) {
       case 'ArrowDown':
       case 'ArrowUp':
+      case 'PageDown':
+      case 'PageUp':
         key.preventDefault();
-        final outcome = _picker.move(
-          key.key == 'ArrowDown' ? 1 : -1,
-          origin: Origin.keyboard,
-        );
+        final outcome = switch (key.key) {
+          'PageDown' => _picker.moveByRows(
+            _rowsPerPage(),
+            origin: Origin.keyboard,
+          ),
+          'PageUp' => _picker.moveByRows(
+            -_rowsPerPage(),
+            origin: Origin.keyboard,
+          ),
+          _ => _picker.move(
+            key.key == 'ArrowDown' ? 1 : -1,
+            origin: Origin.keyboard,
+          ),
+        };
         if (outcome == Outcome.changed) {
           context.binding.addPostFrameCallback(_revealActive);
         } else {
@@ -183,6 +195,14 @@ class _SinglePickerState extends State<SinglePicker> {
         key.preventDefault();
         _picker.dismiss(origin: Origin.keyboard);
     }
+  }
+
+  int _rowsPerPage() {
+    final options = web.document.getElementById(_id('options'));
+    final row = options?.querySelector('.active');
+    final height = row?.getBoundingClientRect().height ?? 0;
+    final viewport = options?.clientHeight ?? 0;
+    return height > 0 && viewport >= height ? viewport ~/ height : 1;
   }
 
   void _revealActive() {

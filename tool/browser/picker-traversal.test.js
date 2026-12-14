@@ -3,6 +3,7 @@ import { readFile } from 'node:fs/promises';
 import { after, before, test } from 'node:test';
 import { launchKeyboardBrowser, pressPickerKey } from './keyboard-browser.js';
 import { checkImeKeys } from './composition.js';
+import { checkPickerPaging } from './picker-paging.js';
 
 const lab = new URL('../../build/site/kata/app/index.html', import.meta.url);
 const fixture = new URL(
@@ -256,4 +257,12 @@ test('picker DOM attributes stay exact across search, move, commit, remove and r
       ['Nova', false, false, 'false'],
     ],
   );
+});
+
+test('page keys navigate results while the editor keeps focus', async (t) => {
+  const page = await browser.newPage();
+  t.after(() => page.close());
+  await page.goto(lab.href);
+  await page.locator('#lab').waitFor({ state: 'visible' });
+  await checkPickerPaging(page, 'picker', 'picker-option-3');
 });

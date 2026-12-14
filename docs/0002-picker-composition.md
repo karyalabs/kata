@@ -181,6 +181,12 @@ second copy of the selection.
 
 ## Keyboard parity across bindings
 
+The native HTML and Jaspr editors use the listbox height and the active
+option's rendered height to estimate the page size. Page Up and Page Down
+update `aria-activedescendant` and reveal the result while the editor keeps
+focus. The [shared paging test](../tool/browser/picker-paging.js) exercises
+both hosts with a partially visible row, a resize and filtered results.
+
 The [keyboard fixture](../example/test/fixtures/picker_traversal.json) starts
 each scenario on a closed trigger. After each key the host checks where
 keyboard focus landed and whether the editor is open. The roles `before`
