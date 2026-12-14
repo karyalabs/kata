@@ -12,6 +12,10 @@ final class BrowserPicker {
   // give each row a stable DOM ID within this picker for ARIA references.
   var _rows = <String, HTMLDivElement>{};
   int _nextOption = 0;
+  List<Choice>? _renderedVisible;
+  Set<String>? _renderedVisibleIds;
+  Set<String> _renderedSelected = const {};
+  String? _renderedActive;
 
   late final root = element(id);
   late final trigger = element('$id-trigger');
@@ -31,14 +35,14 @@ final class BrowserPicker {
     _mountOptions();
     _renderSelection();
 
-    trigger.onClick.listen((event) {
+    _on<MouseEvent>(trigger, 'click', (event) {
       controller.open(
         origin: event.detail == 0 ? Origin.keyboard : Origin.pointer,
       );
     });
 
-    root.onKeyDown.listen(_onKey);
-    input.onInput.listen((event) {
+    _on<KeyboardEvent>(root, 'keydown', _onKey);
+    _on<Event>(input, 'input', (event) {
       if (event.isA<InputEvent>() && (event as InputEvent).isComposing) {
         return;
       }
@@ -47,7 +51,11 @@ final class BrowserPicker {
     input.addEventListener('compositionend', ((Event _) => _syncQuery()).toJS);
 
     if (_modal) {
-      element('$id-close').onClick.listen((_) => controller.dismiss());
+      _on<MouseEvent>(
+        element('$id-close'),
+        'click',
+        (_) => controller.dismiss(),
+      );
       _dialog.addEventListener(
         'cancel',
         ((Event event) {
@@ -55,7 +63,7 @@ final class BrowserPicker {
           controller.dismiss(origin: Origin.keyboard);
         }).toJS,
       );
-      _dialog.onClick.listen((event) {
+      _on<MouseEvent>(_dialog, 'click', (event) {
         if (event.target == _dialog) {
           controller.dismiss(origin: Origin.pointer);
         }
@@ -92,6 +100,10 @@ final class BrowserPicker {
     // A removed ID gets a fresh reference if it returns in a later refresh.
     final previous = _rows;
     _rows = {};
+    _renderedVisible = controller.items;
+    _renderedVisibleIds = null;
+    _renderedSelected = const {};
+    _renderedActive = null;
     options.textContent = '';
     for (final item in controller.items) {
       final reference = previous[item.id]?.id ?? '$id-option-${_nextOption++}';
@@ -106,12 +118,13 @@ final class BrowserPicker {
       ..id = reference
       ..textContent = item.label
       ..setAttribute('role', 'option')
+      ..setAttribute('aria-selected', 'false')
       ..setAttribute('aria-disabled', '${!item.enabled}');
 
     // Preserve editor focus through the click, including disabled options.
-    row.onMouseDown.listen((event) => event.preventDefault());
+    _on<MouseEvent>(row, 'mousedown', (event) => event.preventDefault());
     if (item.enabled) {
-      row.onClick.listen((event) {
+      _on<MouseEvent>(row, 'click', (event) {
         // A queued click can outlive the row, even when its ID is reused.
         if (_rows[item.id] != row) {
           return;
@@ -211,8 +224,17 @@ final class BrowserPicker {
           .label;
     }
     if (state.isOpen) {
-      _renderOptions(state);
+      _renderOptions(
+        state,
+        forceScroll:
+            event.action == PickerAction.move ||
+            !identical(state.visible, _renderedVisible),
+      );
     } else if (event.before.isOpen) {
+      if (_renderedActive != null) {
+        _rows[_renderedActive]?.classList.remove('active');
+        _renderedActive = null;
+      }
       status.textContent = '';
       input.value = '';
       input.removeAttribute('aria-activedescendant');
@@ -293,11 +315,13 @@ final class BrowserPicker {
       controller.remove(itemId, origin: origin);
     }
 
-    button.onClick.listen(
+    _on<MouseEvent>(
+      button,
+      'click',
       (event) =>
           remove(event.detail == 0 ? Origin.accessibility : Origin.pointer),
     );
-    button.onKeyDown.listen((event) {
+    _on<KeyboardEvent>(button, 'keydown', (event) {
       if (event.key == 'Delete' || event.key == 'Backspace') {
         event.preventDefault();
         remove(Origin.keyboard);
@@ -322,22 +346,74 @@ final class BrowserPicker {
     }
   }
 
-  void _renderOptions(PickerState state) {
+  void _renderOptions(PickerState state, {required bool forceScroll}) {
     _renderStatus(state);
-    final visible = state.visible.toSet();
-    for (final item in controller.items) {
-      final row = _rows[item.id]!;
-      row.toggleAttribute('hidden', !visible.contains(item));
-      row.classList.toggle('active', state.active == item.id);
-      row.setAttribute('aria-selected', '${state.selected.contains(item.id)}');
-    }
+    _syncVisibility(state);
+    _syncSelected(state);
+    _syncActive(state, forceScroll: forceScroll);
+  }
 
-    if (state.active == null) {
-      input.removeAttribute('aria-activedescendant');
-    } else {
-      final row = _rows[state.active]!;
-      input.setAttribute('aria-activedescendant', row.id);
-      row.scrollIntoView(ScrollIntoViewOptions(block: 'nearest'));
+  void _syncVisibility(PickerState state) {
+    if (identical(state.visible, _renderedVisible)) {
+      return;
+    }
+    final previous = _renderedVisible!;
+    final previousIds =
+        _renderedVisibleIds ?? <String>{for (final item in previous) item.id};
+    final visibleIds = <String>{for (final item in state.visible) item.id};
+    for (final item in previous) {
+      if (!visibleIds.contains(item.id)) {
+        _rows[item.id]?.setAttribute('hidden', '');
+      }
+    }
+    for (final item in state.visible) {
+      if (!previousIds.contains(item.id)) {
+        _rows[item.id]?.removeAttribute('hidden');
+      }
+    }
+    _renderedVisible = state.visible;
+    _renderedVisibleIds = visibleIds;
+  }
+
+  void _syncSelected(PickerState state) {
+    if (identical(state.selected, _renderedSelected)) {
+      return;
+    }
+    for (final id in _renderedSelected) {
+      if (!state.selected.contains(id)) {
+        _rows[id]?.setAttribute('aria-selected', 'false');
+      }
+    }
+    for (final id in state.selected) {
+      if (!_renderedSelected.contains(id)) {
+        _rows[id]?.setAttribute('aria-selected', 'true');
+      }
+    }
+    _renderedSelected = state.selected;
+  }
+
+  void _syncActive(PickerState state, {required bool forceScroll}) {
+    if (state.active != _renderedActive) {
+      if (_renderedActive != null) {
+        _rows[_renderedActive]?.classList.remove('active');
+      }
+      if (state.active == null) {
+        input.removeAttribute('aria-activedescendant');
+      } else {
+        final row = _rows[state.active]!;
+        row.classList.add('active');
+        input.setAttribute('aria-activedescendant', row.id);
+        row.scrollIntoView(ScrollIntoViewOptions(block: 'nearest'));
+      }
+      _renderedActive = state.active;
+    } else if (state.active == null) {
+      if (input.hasAttribute('aria-activedescendant')) {
+        input.removeAttribute('aria-activedescendant');
+      }
+    } else if (forceScroll) {
+      _rows[state.active]?.scrollIntoView(
+        ScrollIntoViewOptions(block: 'nearest'),
+      );
     }
   }
 }

@@ -15,6 +15,18 @@ HTMLElement element(String id) => document.getElementById(id)! as HTMLElement;
 bool _isImeKey(KeyboardEvent event) =>
     event.isComposing || event.keyCode == 229;
 
+void _on<T extends Event>(
+  EventTarget target,
+  String type,
+  void Function(T event) handler,
+) {
+  target.addEventListener(type, ((Event event) => handler(event as T)).toJS);
+}
+
+extension _PromiseThen on JSPromise<JSAny?> {
+  external void then(JSFunction onFulfilled, JSFunction onRejected);
+}
+
 void main() {
   final view = BrowserLab();
   view.mount();
@@ -29,7 +41,7 @@ void _mountNavigation() {
   final links = document.querySelectorAll('a[href^="#"]');
   for (var i = 0; i < links.length; i++) {
     final link = links.item(i)! as HTMLAnchorElement;
-    link.onClick.listen((event) {
+    _on<MouseEvent>(link, 'click', (event) {
       if (link.hash != window.location.hash ||
           event.button != 0 ||
           event.ctrlKey ||
@@ -46,9 +58,13 @@ void _mountNavigation() {
 
   // Fragment navigation can blur a control after DOMContentLoaded. Wait for
   // the initial jump and respect focus that already belongs to another control.
-  window.onLoad.first.then((_) {
-    _followLink(moveFocus: document.activeElement == document.body);
-  });
+  window.addEventListener(
+    'load',
+    ((Event _) {
+      _followLink(moveFocus: document.activeElement == document.body);
+    }).toJS,
+    AddEventListenerOptions(once: true),
+  );
   window.addEventListener('hashchange', ((Event _) => _followLink()).toJS);
 }
 
@@ -89,7 +105,7 @@ final class BrowserLab {
         ..setAttribute('aria-disabled', '${!choice.enabled}');
 
       if (choice.enabled) {
-        row.onClick.listen((event) {
+        _on<MouseEvent>(row, 'click', (event) {
           projects.focus(FocusOptions(preventScroll: true));
           lab.controller.dispatch(
             event.shiftKey ? SelectionAction.extend : SelectionAction.toggle,
@@ -116,8 +132,8 @@ final class BrowserLab {
     for (final id in ['list', 'picker', 'commands', 'tags']) {
       _mountInspector(id);
     }
-    projects.onKeyDown.listen(_onKey);
-    projects.onBlur.listen((_) => _typeahead.reset());
+    _on<KeyboardEvent>(projects, 'keydown', _onKey);
+    _on<FocusEvent>(projects, 'blur', (_) => _typeahead.reset());
     lab.controller.events.listen((event) {
       _render();
       if (event.origin == Origin.keyboard &&
@@ -126,18 +142,20 @@ final class BrowserLab {
         row.scrollIntoView(ScrollIntoViewOptions(block: 'nearest'));
       }
     });
-    element('request').onClick.listen((_) {
+    _on<MouseEvent>(element('request'), 'click', (_) {
       lab.request();
       _renderRequest();
     });
 
-    element('new-session').onClick.listen((_) {
+    _on<MouseEvent>(element('new-session'), 'click', (_) {
       lab.replaceSession();
       _renderRequest();
     });
 
     _setTheme(systemDark.matches);
-    theme.onClick.listen(
+    _on<MouseEvent>(
+      theme,
+      'click',
       (_) => _setTheme(!document.body!.classList.contains('dark')),
     );
     _render();
@@ -175,17 +193,25 @@ final class BrowserLab {
     );
 
     final copy = element('$id-copy');
-    copy.onClick.listen((_) async {
-      try {
-        await window.navigator.clipboard
-            .writeText(element('$id-code').textContent!)
-            .toDart;
-        copy.textContent = 'Copied';
-      } catch (_) {
+    _on<MouseEvent>(copy, 'click', (_) {
+      void failed([JSAny? _]) {
         copy.textContent = 'Select code to copy';
       }
+
+      try {
+        window.navigator.clipboard
+            .writeText(element('$id-code').textContent!)
+            .then(
+              (() {
+                copy.textContent = 'Copied';
+              }).toJS,
+              failed.toJS,
+            );
+      } catch (_) {
+        failed();
+      }
     });
-    copy.onBlur.listen((_) => copy.textContent = 'Copy Dart');
+    _on<FocusEvent>(copy, 'blur', (_) => copy.textContent = 'Copy Dart');
   }
 
   void _setTheme(bool dark) {

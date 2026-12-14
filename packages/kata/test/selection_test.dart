@@ -250,6 +250,75 @@ void main() {
     },
   );
   test(
+    'sparse, duplicate, single-row and empty grants preserve display order',
+    () {
+      final large = SelectionController([
+        for (var i = 0; i < 1000; i++) Choice('$i', 'Row $i'),
+      ]);
+      addTearDown(large.dispose);
+
+      final sparse = SelectionPort(
+        large,
+        visible: const ['999', '0', '999'],
+        writable: const ['999'],
+      );
+      final sparseView = sparse.read();
+      expect(sparseView.items.map((row) => row.id), ['0', '999']);
+      expect(sparseView.items.first.action, isNull);
+      expect(sparseView.items.last.action, SelectionAction.select);
+
+      final single = SelectionPort(large, visible: const ['500']);
+      expect(single.read().items.map((row) => row.id), ['500']);
+
+      final empty = SelectionPort(large, visible: const []);
+      expect(empty.read().items, isEmpty);
+    },
+  );
+  test('dense grants preserve display order across the sparse threshold', () {
+    final large = SelectionController([
+      for (var i = 0; i < 100; i++) Choice('$i', 'Row $i'),
+    ]);
+    addTearDown(large.dispose);
+
+    // 30 of 100 rows (> 25%) exceeds the sparse threshold (visible * 8 >= total).
+    final expected = [for (var i = 2; i < 100; i += 3) '$i'];
+    final dense = SelectionPort(large, visible: expected.reversed);
+    expect(dense.read().items.map((row) => row.id), expected);
+
+    // Verify exact threshold boundary (2 * 8 == 16) matches display order too.
+    final sixteen = SelectionController([
+      for (var i = 0; i < 16; i++) Choice('$i', 'Row $i'),
+    ]);
+    addTearDown(sixteen.dispose);
+    final boundary = SelectionPort(sixteen, visible: const ['15', '1']);
+    expect(boundary.read().items.map((row) => row.id), ['1', '15']);
+  });
+  test('replaceItems revokes existing ports only when the list changes', () {
+    final port = SelectionPort(
+      c,
+      visible: const ['a', 'c'],
+      writable: const ['a'],
+    );
+    final sameRows = [
+      for (final item in c.state.items)
+        Choice(item.id, item.label, enabled: item.enabled),
+    ];
+    expect(c.replaceItems(sameRows), Outcome.unchanged);
+    expect(port.isClosed, isFalse);
+    expect(port.read().items.map((row) => row.id), ['a', 'c']);
+
+    expect(
+      c.replaceItems([...c.state.items, const Choice('e', 'Added')]),
+      Outcome.changed,
+    );
+    expect(port.isClosed, isTrue);
+    expect(port.read, throwsStateError);
+    expect(
+      port.setSelected('a', selected: true, revision: c.state.revision),
+      Outcome.revoked,
+    );
+  });
+  test(
     'observers see accepted and rejected requests in order without reentry',
     () {
       final log = <Transition>[];
@@ -290,6 +359,174 @@ void main() {
           old.revision + (outcome == Outcome.changed ? 1 : 0),
         );
         if (outcome != Outcome.changed) expect(c.state, same(old));
+      }
+    },
+  );
+
+  test(
+    'persistent selection sets stay isolated and unmodifiable across edits',
+    () {
+      c.dispatch(SelectionAction.selectAll);
+      final all = c.state;
+      expect(all.selected, orderedEquals(['a', 'c', 'd']));
+      expect(all.selected.lookup('c'), 'c');
+      expect(all.selected.lookup('b'), isNull);
+      expect(() => all.selected.add('x'), throwsUnsupportedError);
+      expect(() => all.selected.remove('a'), throwsUnsupportedError);
+
+      c.dispatch(SelectionAction.toggle, target: 'c');
+      final toggled = c.state;
+      expect(all.selected, orderedEquals(['a', 'c', 'd']));
+      expect(toggled.selected, orderedEquals(['a', 'd']));
+
+      c.dispatch(SelectionAction.select, target: 'c');
+      final readded = c.state;
+      expect(readded.selected, orderedEquals(['a', 'c', 'd']));
+      expect(toggled.selected, orderedEquals(['a', 'd']));
+
+      // Extending over an already identical bitset with matching endpoints is a no-op.
+      c.dispatch(SelectionAction.clear);
+      c.dispatch(SelectionAction.toggle, target: 'a');
+      c.dispatch(SelectionAction.select, target: 'c');
+      c.dispatch(SelectionAction.highlight, target: 'c');
+      final beforeExtend = c.state;
+      expect(
+        c.dispatch(SelectionAction.extend, target: 'c'),
+        Outcome.unchanged,
+      );
+      expect(c.state, same(beforeExtend));
+    },
+  );
+
+  test('range and bitset chunk boundaries stay exact past 16,384 items', () {
+    const count = 20000;
+    final large = SelectionController([
+      for (var i = 0; i < count; i++) Choice('id-$i', 'Row $i'),
+    ]);
+    addTearDown(large.dispose);
+
+    large.dispatch(SelectionAction.selectAll);
+    final all = large.state;
+    expect(all.selected.length, count);
+    expect(all.selected.contains('id-16383'), isTrue);
+    expect(all.selected.contains('id-16384'), isTrue);
+
+    final boundaryIds = [
+      'id-0',
+      'id-31',
+      'id-511',
+      'id-512',
+      'id-16383',
+      'id-16384',
+      'id-19999',
+    ];
+    for (final id in boundaryIds) {
+      expect(
+        large.dispatch(SelectionAction.deselect, target: id),
+        Outcome.changed,
+      );
+    }
+    final afterDeselect = large.state;
+    expect(afterDeselect.selected.length, count - boundaryIds.length);
+    for (final id in boundaryIds) {
+      expect(afterDeselect.selected.contains(id), isFalse);
+      expect(afterDeselect.selected.lookup(id), isNull);
+      expect(all.selected.contains(id), isTrue);
+    }
+
+    // Exercise partial-to-full-to-partial range conversion across mid chunks.
+    large.dispatch(SelectionAction.highlight, target: 'id-500');
+    large.dispatch(SelectionAction.extend, target: 'id-17000');
+    final range = large.state;
+    expect(range.selected.length, 17000 - 500 + 1);
+    large.dispatch(SelectionAction.deselect, target: 'id-16384');
+    expect(large.state.selected.length, 17000 - 500);
+    expect(large.state.selected.contains('id-16384'), isFalse);
+    expect(large.state.selected.contains('id-16383'), isTrue);
+    expect(large.state.selected.contains('id-500'), isTrue);
+    expect(range.selected.contains('id-16384'), isTrue);
+    expect(large.state.selected.toList(), hasLength(17000 - 500));
+  });
+
+  test(
+    'large randomized edits match a reference set and isolate snapshots',
+    () {
+      final items = [
+        for (var i = 0; i < 600; i++)
+          Choice('row-$i', 'Row $i', enabled: i % 7 != 0),
+      ];
+      final large = SelectionController(items);
+      addTearDown(large.dispose);
+      final expected = <String>{};
+      final random = Random(918273);
+      final snapshots = <(SelectionState, Set<String>)>[];
+
+      for (var step = 0; step < 500; step++) {
+        final action = switch (random.nextInt(6)) {
+          0 => SelectionAction.select,
+          1 => SelectionAction.deselect,
+          2 => SelectionAction.toggle,
+          3 => SelectionAction.extend,
+          4 => SelectionAction.selectAll,
+          _ => SelectionAction.clear,
+        };
+        final target =
+            action == SelectionAction.selectAll ||
+                action == SelectionAction.clear
+            ? null
+            : items[random.nextInt(items.length)].id;
+        final before = large.state;
+        final beforeExpected = Set<String>.of(expected);
+
+        final outcome = large.dispatch(action, target: target);
+        if (action == SelectionAction.selectAll) {
+          expected
+            ..clear()
+            ..addAll(items.where((e) => e.enabled).map((e) => e.id));
+        } else if (action == SelectionAction.clear) {
+          expected.clear();
+        } else {
+          final choice = items.firstWhere((e) => e.id == target);
+          if (choice.enabled) {
+            switch (action) {
+              case SelectionAction.select:
+                expected.add(choice.id);
+              case SelectionAction.deselect:
+                expected.remove(choice.id);
+              case SelectionAction.toggle:
+                if (!expected.remove(choice.id)) expected.add(choice.id);
+              case SelectionAction.extend:
+                final anchorId = before.anchor ?? before.active ?? choice.id;
+                final enabledIds = [
+                  for (final item in items)
+                    if (item.enabled) item.id,
+                ];
+                final a = enabledIds.indexOf(anchorId);
+                final b = enabledIds.indexOf(choice.id);
+                final start = a <= b ? a : b;
+                final end = a <= b ? b : a;
+                expected
+                  ..clear()
+                  ..addAll(enabledIds.getRange(start, end + 1));
+              default:
+                break;
+            }
+          }
+        }
+
+        if (outcome != Outcome.changed) {
+          expect(large.state, same(before));
+        }
+        expect(large.state.selected, equals(expected));
+        expect(large.state.selected.length, expected.length);
+        if (step % 25 == 0) {
+          snapshots.add((before, beforeExpected));
+        }
+      }
+
+      for (final (snapshot, expectedSet) in snapshots) {
+        expect(snapshot.selected, equals(expectedSet));
+        expect(snapshot.selected.clear, throwsUnsupportedError);
       }
     },
   );

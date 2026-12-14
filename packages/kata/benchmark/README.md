@@ -13,8 +13,29 @@ dart compile exe packages/kata/benchmark/typeahead.dart -o build/typeahead-bench
 Repeat the first letter of 100 adjacent matching labels, ending on the last
 row. The median of five trials includes finding the cursor on the first key.
 Following keys resume at the previous match until the prefix resets or the
-controller revision changes. An unmatched prefix can still scan every row.
-The benchmark excludes constructing the list and rendering the result.
+controller revision changes. The benchmark excludes constructing the list and
+rendering the result.
+
+## Sparse and unmatched typeahead
+
+```sh
+mkdir -p build
+dart compile exe packages/kata/benchmark/typeahead_sparse.dart -o build/typeahead-sparse-bench
+./build/typeahead-sparse-bench
+```
+
+For each list size (`1000`, `10000`, `100000`), measures the median of five
+trials after warmup for:
+
+- 50 alternating sparse matches between two `'Zebra'` rows at opposite ends of
+  the list (`1` and `size - 2`)
+- 50 unmatched single-letter presses (`'q'`)
+
+When default case-folding is used (`normalize == null`), scanning 256 rows
+without a match lazily builds a first-character bucket index cached by the
+immutable item list identity so subsequent sparse and unmatched keys run in
+logarithmic or constant time. The benchmark excludes constructing the list and
+rendering the result.
 
 ## Picker movement
 
@@ -82,4 +103,34 @@ cases start with all rows selected. The third leaves only the last row
 unselected. The median of five samples excludes setup and observers.
 Repeated select and deselect requests check membership before copying it.
 Select All can use the enabled count when there is no range anchor to clear.
-Writes that change membership can still copy the selection.
+Repeated select and deselect requests check membership before copying it.
+Select All can use the enabled count when there is no range anchor to clear.
+
+## Sparse port and session grants
+
+```sh
+mkdir -p build
+dart compile exe packages/kata/benchmark/port_grant.dart -o build/port-grant-bench
+./build/port-grant-bench
+```
+
+Each trial constructs 100 two-row grants (`[last, '0']`, with `last` writable)
+and performs one `read()` or `snapshot()`, reporting the median of five trials
+after warmup and excluding controller setup. Sparse grants sort visible indices
+in `O(|visible| log |visible|)` without scanning the whole collection, and
+reads index directly into the immutable row list.
+
+## Editing a large selection
+
+```sh
+mkdir -p build
+dart compile exe packages/kata/benchmark/selection_edit.dart -o build/selection-edit-bench
+./build/selection-edit-bench
+```
+
+Each sample measures 20 toggles on a full selection, 10 cycles of full-list
+range extension followed by Select All, and 20 multi-select picker commits on a
+full selection. The median of five samples excludes setup and observers.
+`SelectionController` shares range views and chunked bitsets instead of
+rebuilding hash sets on every write; `PickerController` uses an ordered delta
+overlay that compacts every 64 edits.

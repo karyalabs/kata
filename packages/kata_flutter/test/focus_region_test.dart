@@ -449,4 +449,195 @@ void main() {
     await mount(tester, ['a']);
     expectFocus('outside');
   });
+
+  testWidgets(
+    'direct stepping skips disabled and offstage groups when wrapping',
+    (tester) async {
+      await tester.pumpWidget(
+        WidgetsApp(
+          color: const Color(0xffffffff),
+          builder: (_, _) => KataFocusRegion(
+            autofocus: true,
+            wrap: true,
+            groups: [
+              KataFocusGroup(id: 'a', child: stop('a')),
+              KataFocusGroup(id: 'b', enabled: false, child: stop('b')),
+              KataFocusGroup(
+                id: 'c',
+                child: Offstage(child: stop('c')),
+              ),
+              KataFocusGroup(id: 'd', child: stop('d')),
+            ],
+            builder: (_, children) => Column(children: children),
+          ),
+        ),
+      );
+      await tester.pumpAndSettle();
+      expectFocus('a');
+
+      await press(tester, LogicalKeyboardKey.arrowDown);
+      expectFocus('d');
+
+      await press(tester, LogicalKeyboardKey.arrowDown);
+      expectFocus('a');
+
+      await press(tester, LogicalKeyboardKey.arrowUp);
+      expectFocus('d');
+
+      await press(tester, LogicalKeyboardKey.arrowUp);
+      expectFocus('a');
+    },
+  );
+
+  testWidgets(
+    'wrap with a single eligible group does not move and honors bubbleAtEdge',
+    (tester) async {
+      Future<void> mountNested({required bool bubbleAtEdge}) async {
+        await tester.pumpWidget(
+          WidgetsApp(
+            color: const Color(0xffffffff),
+            builder: (_, _) => KataFocusRegion(
+              autofocus: true,
+              groups: [
+                KataFocusGroup(
+                  id: 'inner',
+                  child: KataFocusRegion(
+                    wrap: true,
+                    bubbleAtEdge: bubbleAtEdge,
+                    groups: [
+                      KataFocusGroup(id: 'a', child: stop('a')),
+                      KataFocusGroup(id: 'b', enabled: false, child: stop('b')),
+                      KataFocusGroup(
+                        id: 'c',
+                        child: Offstage(child: stop('c')),
+                      ),
+                    ],
+                    builder: (_, children) => Column(children: children),
+                  ),
+                ),
+                KataFocusGroup(id: 'd', child: stop('d')),
+              ],
+              builder: (_, children) => Column(children: children),
+            ),
+          ),
+        );
+        await tester.pumpAndSettle();
+      }
+
+      await mountNested(bubbleAtEdge: false);
+      expectFocus('a');
+      await press(tester, LogicalKeyboardKey.arrowDown);
+      expectFocus('a');
+
+      await mountNested(bubbleAtEdge: true);
+      expectFocus('a');
+      await press(tester, LogicalKeyboardKey.arrowDown);
+      expectFocus('d');
+    },
+  );
+
+  testWidgets('offstage source group cannot step within the region', (
+    tester,
+  ) async {
+    final hideSource = ValueNotifier<bool>(false);
+    addTearDown(hideSource.dispose);
+
+    await tester.pumpWidget(
+      WidgetsApp(
+        color: const Color(0xffffffff),
+        builder: (_, _) => KataFocusRegion(
+          autofocus: true,
+          groups: [
+            KataFocusGroup(
+              id: 'outer-first',
+              child: KataFocusRegion(
+                bubbleAtEdge: true,
+                groups: [
+                  KataFocusGroup(
+                    id: 'a',
+                    child: ValueListenableBuilder<bool>(
+                      valueListenable: hideSource,
+                      builder: (_, hidden, child) =>
+                          Offstage(offstage: hidden, child: child),
+                      child: stop('a'),
+                    ),
+                  ),
+                  KataFocusGroup(id: 'b', child: stop('b')),
+                ],
+                builder: (_, children) => Column(children: children),
+              ),
+            ),
+            KataFocusGroup(id: 'd', child: stop('d')),
+          ],
+          builder: (_, children) => Column(children: children),
+        ),
+      ),
+    );
+    await tester.pumpAndSettle();
+    expectFocus('a');
+
+    hideSource.value = true;
+    await tester.pumpAndSettle();
+
+    // Inner region rejects stepping from the offstage source and bubbles out.
+    await press(tester, LogicalKeyboardKey.arrowDown);
+    expectFocus('d');
+  });
+
+  testWidgets('large region steps forward, backward, and wraps across stops', (
+    tester,
+  ) async {
+    const count = 120;
+    final groupNodes = [
+      for (var i = 0; i < count; i++) FocusNode(debugLabel: 'g$i'),
+    ];
+    addTearDown(() {
+      for (final node in groupNodes) {
+        node.dispose();
+      }
+    });
+
+    await tester.pumpWidget(
+      WidgetsApp(
+        color: const Color(0xffffffff),
+        builder: (_, _) => KataFocusRegion(
+          autofocus: true,
+          wrap: true,
+          groups: [
+            for (var i = 0; i < count; i++)
+              KataFocusGroup(
+                id: i,
+                enabled: i != 1,
+                child: Offstage(
+                  offstage: i == count - 2,
+                  child: Focus(focusNode: groupNodes[i], child: Text('$i')),
+                ),
+              ),
+          ],
+          builder: (_, children) =>
+              SingleChildScrollView(child: Column(children: children)),
+        ),
+      ),
+    );
+    await tester.pumpAndSettle();
+    expect(FocusManager.instance.primaryFocus, same(groupNodes[0]));
+
+    await press(tester, LogicalKeyboardKey.arrowDown);
+    expect(FocusManager.instance.primaryFocus, same(groupNodes[2]));
+
+    await press(tester, LogicalKeyboardKey.arrowUp);
+    expect(FocusManager.instance.primaryFocus, same(groupNodes[0]));
+
+    await press(tester, LogicalKeyboardKey.arrowUp);
+    expect(FocusManager.instance.primaryFocus, same(groupNodes[count - 1]));
+
+    await press(tester, LogicalKeyboardKey.arrowUp);
+    expect(FocusManager.instance.primaryFocus, same(groupNodes[count - 3]));
+
+    await press(tester, LogicalKeyboardKey.arrowDown);
+    expect(FocusManager.instance.primaryFocus, same(groupNodes[count - 1]));
+
+    await press(tester, LogicalKeyboardKey.arrowDown);
+    expect(FocusManager.instance.primaryFocus, same(groupNodes[0]));
+  });
 }

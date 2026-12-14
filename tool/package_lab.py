@@ -3,14 +3,45 @@
 import base64
 import gzip
 import hashlib
+import re
 import shutil
 from html import escape
 from pathlib import Path
 from string import Template
 
+_QUOTED_CSS = r"'(?:\\.|[^'])*'|\"(?:\\.|[^\"])*\""
+
+
+def _minify_css(text: str) -> str:
+    def replace(match: re.Match[str]) -> str:
+        token = match.group(0)
+        if token[0] in ("'", '"'):
+            return token
+        return "" if token.startswith("/*") else " "
+
+    collapsed = re.sub(rf"{_QUOTED_CSS}|/\*.*?\*/|\s+", replace, text, flags=re.S)
+    parts = re.split(rf"({_QUOTED_CSS})", collapsed)
+    for i in range(0, len(parts), 2):
+        parts[i] = re.sub(r"\s*([{}:;,>+~])\s*", r"\1", parts[i]).replace(";}", "}")
+    return "".join(parts).strip()
+
+
+def _minify_html(text: str) -> str:
+    parts = re.split(
+        r"(<pre\b.*?</pre>|<script\b.*?</script>|<style\b.*?</style>)",
+        text,
+        flags=re.S | re.I,
+    )
+    for i in range(0, len(parts), 2):
+        chunk = re.sub(r"<!--.*?-->", "", parts[i], flags=re.S)
+        chunk = re.sub(r">\s+<", "><", chunk)
+        parts[i] = re.sub(r"\s{2,}", " ", chunk).strip()
+    return "".join(parts)
+
 source = Path("example/browser")
 site = Path("build/site")
 app = site / "kata/app"
+app.mkdir(parents=True, exist_ok=True)
 
 script = Path("build/lab.js").read_text()
 if "</script" in script.lower():
@@ -46,8 +77,9 @@ for name, host in [
     page = page.replace(f"<!-- RESULTS {name} -->", fields)
     page = page.replace(f"<!-- INSPECT {name} -->", inspector.substitute(id=name))
 
-page = page.replace("<!-- LOGO -->", logo)
-page = page.replace("/* LAB_CSS */", (source / "lab.css").read_text())
+page = page.replace("<!-- LOGO -->", _minify_html(logo))
+page = page.replace("/* LAB_CSS */", _minify_css((source / "lab.css").read_text()))
+page = _minify_html(page)
 page = page.replace("/* LAB_JS */", script)
 
 size = len(gzip.compress(page.encode()))

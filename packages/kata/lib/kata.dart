@@ -4,6 +4,7 @@ import 'dart:collection';
 part 'src/focus_order.dart';
 part 'src/grouped_cursor.dart';
 part 'src/picker.dart';
+part 'src/selection_set.dart';
 part 'src/spatial_focus.dart';
 
 /// A stable identity and its display label. Labels may repeat.
@@ -24,6 +25,21 @@ Map<String, Choice> _indexChoices(Iterable<Choice> items) {
     byId[item.id] = item;
   }
   return byId;
+}
+
+({List<Choice> rows, Map<String, int> positions}) _indexChoicePositions(
+  Iterable<Choice> items,
+) {
+  final rows = <Choice>[];
+  final positions = <String, int>{};
+  for (final item in items) {
+    if (item.id.trim().isEmpty || positions.containsKey(item.id)) {
+      throw ArgumentError.value(item.id, 'id', 'Expected a unique nonempty ID');
+    }
+    positions[item.id] = rows.length;
+    rows.add(item);
+  }
+  return (rows: List<Choice>.unmodifiable(rows), positions: positions);
 }
 
 bool _sameRows(List<Choice> before, List<Choice> after) {
@@ -69,8 +85,8 @@ final class SelectionState {
     this.revision,
     this.active,
     this.anchor,
-    Iterable<String> ids,
-  ) : selected = Set.unmodifiable(ids);
+    this.selected,
+  );
 
   SelectionState._highlight(SelectionState previous, String id)
     : items = previous.items,
@@ -115,25 +131,28 @@ final class SelectionController {
     Iterable<Choice> items, {
     Iterable<String> initialSelection = const [],
   }) {
-    _byId = _indexChoices(items);
+    final indexed = _indexChoicePositions(items);
+    _positions = indexed.positions;
     _order = KataFocusOrder([
-      for (final item in _byId.values)
+      for (final item in indexed.rows)
         if (item.enabled) item.id,
     ]);
     final selected = initialSelection.toSet();
-    if (_invalidSelection(selected) != null) {
+    if (_invalidSelection(selected, indexed.rows) != null) {
       throw ArgumentError('Initial selection must contain only enabled IDs');
     }
     _state = SelectionState._(
-      List.unmodifiable(_byId.values),
+      indexed.rows,
       0,
       _order.stops.firstOrNull,
       null,
-      selected,
+      selected.isEmpty
+          ? const <String>{}
+          : _BitSetSelectionSet.fromIds(_order, selected),
     );
   }
 
-  late Map<String, Choice> _byId;
+  late Map<String, int> _positions;
   int _generation = 0;
   late KataFocusOrder<String> _order;
   late SelectionState _state;
@@ -142,6 +161,11 @@ final class SelectionController {
 
   SelectionState get state => _state;
   Stream<Transition> get events => _events.stream;
+
+  Choice? _choiceById(String? id) {
+    final index = _positions[id];
+    return index == null ? null : _state.items[index];
+  }
 
   /// Restore membership in one transition without moving the active row.
   ///
@@ -157,13 +181,13 @@ final class SelectionController {
     );
   }
 
-  Outcome? _invalidSelection(Set<String> ids) {
+  Outcome? _invalidSelection(Set<String> ids, List<Choice> rows) {
     for (final id in ids) {
-      final item = _byId[id];
-      if (item == null) {
+      final index = _positions[id];
+      if (index == null) {
         return Outcome.unknown;
       }
-      if (!item.enabled) {
+      if (!rows[index].enabled) {
         return Outcome.disabled;
       }
     }
@@ -177,7 +201,7 @@ final class SelectionController {
   /// the next surviving enabled neighbor in the old order, then the previous
   /// one, then the first enabled choice in the new list.
   Outcome replaceItems(Iterable<Choice> items) {
-    final indexed = _indexChoices(items);
+    final indexed = _indexChoicePositions(items);
     return _apply(
       SelectionAction.replace,
       null,
@@ -186,8 +210,8 @@ final class SelectionController {
     );
   }
 
-  Outcome _replace(Map<String, Choice> indexed) {
-    final rows = List<Choice>.unmodifiable(indexed.values);
+  Outcome _replace(({List<Choice> rows, Map<String, int> positions}) indexed) {
+    final rows = indexed.rows;
     if (_sameRows(state.items, rows)) {
       return Outcome.unchanged;
     }
@@ -199,16 +223,21 @@ final class SelectionController {
     final order = KataFocusOrder(enabled);
     final active = order.restore(state.active, previous: _order);
     final anchor = enabled.contains(state.anchor) ? state.anchor : null;
-    final selected = state.selected.where(enabled.contains);
+    final selected = state.selected.isEmpty
+        ? const <String>{}
+        : _BitSetSelectionSet.fromIds(
+            order,
+            state.selected.where(enabled.contains),
+          );
 
     _state = SelectionState._(
       rows,
       state.revision + 1,
       active,
       anchor,
-      selected,
+      selected.isEmpty ? const <String>{} : selected,
     );
-    _byId = indexed;
+    _positions = indexed.positions;
     _order = order;
     _generation++;
     return Outcome.changed;
@@ -241,7 +270,7 @@ final class SelectionController {
     String? target,
     Origin origin, {
     Outcome? rejection,
-    Map<String, Choice>? replacement,
+    ({List<Choice> rows, Map<String, int> positions})? replacement,
     Set<String>? selection,
   }) {
     if (_events.isClosed) throw StateError('SelectionController disposed');
@@ -274,27 +303,48 @@ final class SelectionController {
       if (selection == null) {
         return finish(Outcome.denied);
       }
-      final invalid = _invalidSelection(selection);
+      final invalid = _invalidSelection(selection, before.items);
       if (invalid != null) {
         return finish(invalid);
       }
-      next = selection;
+      if (selection.length == before.selected.length &&
+          selection.every(before.selected.contains)) {
+        return finish(Outcome.unchanged);
+      }
+      _state = SelectionState._(
+        before.items,
+        before.revision + 1,
+        active,
+        null,
+        selection.isEmpty
+            ? const <String>{}
+            : _BitSetSelectionSet.fromIds(_order, selection),
+      );
+      return finish(Outcome.changed);
     } else if (action == SelectionAction.clear ||
         action == SelectionAction.selectAll) {
       if (target != null) {
         throw ArgumentError('${action.name} takes no target');
       }
-      // Only enabled IDs can be selected. Equal counts prove full membership,
-      // but Select All still needs to clear an existing range anchor.
-      if (action == SelectionAction.selectAll &&
-          anchor == null &&
-          before.selected.length == _order.stops.length) {
-        return finish(Outcome.unchanged);
+      if (action == SelectionAction.clear) {
+        if (before.selected.isEmpty && anchor == null) {
+          return finish(Outcome.unchanged);
+        }
+        next = const <String>{};
+        anchor = null;
+      } else {
+        // Only enabled IDs can be selected. Equal counts prove full membership,
+        // but Select All still needs to clear an existing range anchor.
+        if (anchor == null && before.selected.length == _order.stops.length) {
+          return finish(Outcome.unchanged);
+        }
+        next = _order.stops.isEmpty
+            ? const <String>{}
+            : _RangeSelectionSet(_order, 0, _order.stops.length - 1);
+        anchor = null;
       }
-      next = action == SelectionAction.selectAll ? _order.stops.toSet() : {};
-      anchor = null;
     } else {
-      final item = _byId[target];
+      final item = _choiceById(target);
       if (item == null) return finish(Outcome.unknown);
       if (!item.enabled) return finish(Outcome.disabled);
       final id = item.id;
@@ -307,26 +357,46 @@ final class SelectionController {
           return finish(Outcome.changed);
         case SelectionAction.extend:
           anchor ??= active ?? id;
-          next = _order._rangeBetween(anchor, id).toSet();
+          final (start, end) = _order._rangeBounds(anchor, id);
+          next = _RangeSelectionSet(_order, start, end);
           active = id;
         case SelectionAction.toggle:
-          next = {...before.selected};
-          if (next.contains(id)) {
-            next.remove(id);
-          } else {
-            next.add(id);
-          }
-          active = anchor = id;
+          final index = _order._indices[id]!;
+          final base = _asBitSet(before.selected);
+          _state = SelectionState._(
+            before.items,
+            before.revision + 1,
+            id,
+            id,
+            base.withBit(index, add: !base.containsIndex(index)),
+          );
+          return finish(Outcome.changed);
         case SelectionAction.select:
           if (before.selected.contains(id)) {
             return finish(Outcome.unchanged);
           }
-          next = {...before.selected, id};
+          final index = _order._indices[id]!;
+          _state = SelectionState._(
+            before.items,
+            before.revision + 1,
+            active,
+            anchor,
+            _asBitSet(before.selected).withBit(index, add: true),
+          );
+          return finish(Outcome.changed);
         case SelectionAction.deselect:
           if (!before.selected.contains(id)) {
             return finish(Outcome.unchanged);
           }
-          next = {...before.selected}..remove(id);
+          final index = _order._indices[id]!;
+          _state = SelectionState._(
+            before.items,
+            before.revision + 1,
+            active,
+            anchor,
+            _asBitSet(before.selected).withBit(index, add: false),
+          );
+          return finish(Outcome.changed);
         case SelectionAction.clear:
         case SelectionAction.selectAll:
         case SelectionAction.setSelection:
@@ -336,18 +406,27 @@ final class SelectionController {
     }
     if (active == before.active &&
         anchor == before.anchor &&
-        next.length == before.selected.length &&
-        next.containsAll(before.selected)) {
+        _sameSelection(next, before.selected)) {
       return finish(Outcome.unchanged);
     }
     _state = SelectionState._(
       before.items,
       before.revision + 1,
       active,
-      action == SelectionAction.setSelection ? null : anchor,
+      anchor,
       next,
     );
     return finish(Outcome.changed);
+  }
+
+  _BitSetSelectionSet _asBitSet(Set<String> current) {
+    if (current is _BitSetSelectionSet) {
+      return current;
+    }
+    if (current is _RangeSelectionSet) {
+      return current.toBitSet();
+    }
+    return _BitSetSelectionSet.empty(_order);
   }
 
   void dispose() {
@@ -374,24 +453,48 @@ final class SelectionPort {
   }) : _generation = _controller._generation,
        _writable = Set.unmodifiable(writable) {
     final granted = Set<String>.of(visible);
-    final choices = _controller._byId;
+    final positions = _controller._positions;
     if (!granted.containsAll(_writable) ||
-        !granted.every(choices.containsKey)) {
+        !granted.every(positions.containsKey)) {
       throw ArgumentError('Expected writable ⊆ visible ⊆ known IDs');
     }
 
     // A change to the collection closes this port, so the display order
-    // is valid for its entire lifetime. Keep only IDs within the grant.
-    _visible = granted.isEmpty
-        ? const []
-        : choices.keys.where(granted.contains).toList(growable: false);
+    // is valid for its entire lifetime. Keep only indices within the grant.
+    _visibleIndices = _resolveVisibleIndices(
+      _controller.state.items,
+      positions,
+      granted,
+    );
   }
 
   final SelectionController _controller;
   final int _generation;
-  late final List<String> _visible;
+  late final List<int> _visibleIndices;
   final Set<String> _writable;
   bool _revoked = false;
+
+  static List<int> _resolveVisibleIndices(
+    List<Choice> items,
+    Map<String, int> positions,
+    Set<String> granted,
+  ) {
+    if (granted.isEmpty) {
+      return const [];
+    }
+    // Sort sparse grants in O(|visible| log |visible|); scan once dense.
+    if (granted.length * 8 < items.length) {
+      final indices = [for (final id in granted) positions[id]!];
+      if (indices.length > 1) {
+        indices.sort();
+      }
+      return List<int>.unmodifiable(indices);
+    }
+    return List<int>.unmodifiable([
+      for (var i = 0; i < items.length; i++)
+        if (granted.contains(items[i].id)) i,
+    ]);
+  }
 
   /// A revoked port, replaced collection or disposed owner closes access.
   bool get isClosed =>
@@ -408,9 +511,9 @@ final class SelectionPort {
     }
     final state = _controller.state;
     final items = <PortItem>[];
-    for (final id in _visible) {
-      final item = _controller._byId[id]!;
-      final selected = state.selected.contains(id);
+    for (final index in _visibleIndices) {
+      final item = state.items[index];
+      final selected = state.selected.contains(item.id);
       SelectionAction? action;
       if (item.enabled && _writable.contains(item.id)) {
         action = selected ? SelectionAction.deselect : SelectionAction.select;
