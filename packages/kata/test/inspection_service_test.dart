@@ -139,6 +139,15 @@ void _checkLargeList(_Json measurement) {
   expect(snapshot['selectedCount'], 5000);
   expect(snapshot['selected'], [1, 3, 5, 7, 9]);
 
+  final edited = (measurement['edited'] as _Json)['snapshot'] as _Json;
+  expect(edited['revision'], (snapshot['revision'] as int) + 1);
+  expect(edited['activePosition'], 9997);
+  expect(edited['activeSelected'], isTrue);
+  expect(edited['selectedCount'], 4999);
+  expect(edited['selected'], snapshot['selected']);
+  expect(measurement['fullSelected'], 4999);
+  expect(measurement['fullVisible'], 10000);
+
   final actions = (snapshot['actions'] as List).cast<_Json>();
   final select = actions.singleWhere((action) => action['name'] == 'select');
   expect(select['targetCount'], 5000);

@@ -171,11 +171,12 @@ includes `type: KataInspection` and `version: 1`.
   cursor is missing from a truncated preview. A complete snapshot lets
   clients check membership in `selected` directly.
   Omit the parameter to retrieve complete lists or talk to older services.
-  The debug isolate still builds a snapshot on each read. Each target
+  The debug isolate uses `readSummary` for these requests. Each target
   reuses immutable position lists while the visible rows and selection
   stay the same. Moving the cursor alone does not rescan the collection.
   The first read and reads after filtering or replacement can still visit
-  every visible row. A selection change rebuilds the selected positions.
+  every visible row. A selection change
+  projects at most five selected positions for the panel.
   Focus and recent events are sampled on every read.
 - Disconnecting clears the registry reference. The RPC stays registered
   until isolate shutdown and returns a null session and no targets while

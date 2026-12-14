@@ -171,3 +171,16 @@ Collection creation and search run outside the timed sections.
 `PickerState.visibleIndexOf` uses the snapshot's ID index directly for
 unfiltered results. Filtered results preserve source order, so a binary
 search resolves visible positions without a second map per query.
+
+## Inspecting a changing selection
+
+```sh
+mkdir -p build
+dart compile exe packages/kata/benchmark/inspection_range.dart -o build/inspection-range
+./build/inspection-range
+```
+
+Compare full and summary projections during 20 alternating range edits near
+the end of each list. Each column reports the median microseconds across
+five trials after a warmup. The timer excludes registration, first row
+projection, JSON encoding and VM transport.
