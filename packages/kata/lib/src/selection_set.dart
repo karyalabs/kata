@@ -31,6 +31,10 @@ abstract final class _UnmodifiableSelectionSet extends SetBase<String> {
   void retainWhere(bool Function(String element) test) => throw _unsupported();
 
   @override
+  String? lookup(Object? element) =>
+      contains(element) ? element as String : null;
+
+  @override
   Set<String> toSet() => Set<String>.of(this);
 }
 
@@ -50,15 +54,6 @@ final class _RangeSelectionSet extends _UnmodifiableSelectionSet {
   bool contains(Object? element) {
     final index = _order._indices[element];
     return index != null && index >= _start && index <= _end;
-  }
-
-  @override
-  String? lookup(Object? element) {
-    final index = _order._indices[element];
-    if (index == null || index < _start || index > _end) {
-      return null;
-    }
-    return _order.stops[index];
   }
 
   @override
@@ -123,34 +118,27 @@ final class _BitSetSelectionSet extends _UnmodifiableSelectionSet {
     int start,
     int end,
   ) {
-    final chunkCount = (order.stops.length + 2047) >> 11;
-    final chunks = List<List<int>?>.filled(chunkCount, null);
+    final chunks = List<List<int>?>.filled(
+      (order.stops.length + 2047) >> 11,
+      null,
+    );
     final first = start >> 11;
     final last = end >> 11;
     for (var c = first; c <= last; c++) {
-      final chunkStart = c << 11;
-      final chunkEnd = chunkStart + 2047;
-      if (chunkStart >= start && chunkEnd <= end) {
+      final base = c << 11;
+      final lo = start > base ? start - base : 0;
+      final hi = end < base + 2047 ? end - base : 2047;
+      if (lo == 0 && hi == 2047) {
         chunks[c] = _fullChunk;
         continue;
       }
-      final chunk = List<int>.filled(64, 0);
-      chunks[c] = chunk;
-      final lo = start > chunkStart ? start - chunkStart : 0;
-      final hi = end < chunkEnd ? end - chunkStart : 2047;
+      final chunk = chunks[c] = List<int>.filled(64, 0);
       final wLo = lo >> 5;
       final wHi = hi >> 5;
       for (var w = wLo; w <= wHi; w++) {
-        if (w > wLo && w < wHi) {
-          chunk[w] = 0xFFFFFFFF;
-          continue;
-        }
-        final bitStart = w == wLo ? (lo & 31) : 0;
-        final bitEnd = w == wHi ? (hi & 31) : 31;
-        final bits = bitEnd - bitStart + 1;
-        chunk[w] = bits == 32
-            ? 0xFFFFFFFF
-            : ((((1 << bits) - 1) << bitStart) >>> 0);
+        final bLo = w == wLo ? (lo & 31) : 0;
+        final bHi = w == wHi ? (hi & 31) : 31;
+        chunk[w] = ((0xFFFFFFFF >>> (31 - bHi + bLo)) << bLo) >>> 0;
       }
     }
     return _BitSetSelectionSet._(order, chunks, end - start + 1);
@@ -162,45 +150,33 @@ final class _BitSetSelectionSet extends _UnmodifiableSelectionSet {
         (chunk[(index >> 5) & 63] & (1 << (index & 31))) != 0;
   }
 
-  Set<String> withAdded(int index) {
+  Set<String> withBit(int index, {required bool add}) {
+    if (!add && length == 1) {
+      return const <String>{};
+    }
     final chunkIndex = index >> 11;
     final wordIndex = (index >> 5) & 63;
+    final mask = 1 << (index & 31);
     final nextChunks = List<List<int>?>.of(_chunks);
     final oldChunk = _chunks[chunkIndex];
     final nextChunk = oldChunk == null
         ? List<int>.filled(64, 0)
         : List<int>.of(oldChunk, growable: false);
-    nextChunk[wordIndex] = (nextChunk[wordIndex] | (1 << (index & 31))) >>> 0;
+    nextChunk[wordIndex] =
+        (add ? nextChunk[wordIndex] | mask : nextChunk[wordIndex] & ~mask) >>>
+        0;
     nextChunks[chunkIndex] = nextChunk;
-    return _BitSetSelectionSet._(_order, nextChunks, length + 1);
-  }
-
-  Set<String> withRemoved(int index) {
-    if (length == 1) {
-      return const <String>{};
-    }
-    final chunkIndex = index >> 11;
-    final wordIndex = (index >> 5) & 63;
-    final nextChunks = List<List<int>?>.of(_chunks);
-    final nextChunk = List<int>.of(_chunks[chunkIndex]!, growable: false);
-    nextChunk[wordIndex] = (nextChunk[wordIndex] ^ (1 << (index & 31))) >>> 0;
-    nextChunks[chunkIndex] = nextChunk;
-    return _BitSetSelectionSet._(_order, nextChunks, length - 1);
+    return _BitSetSelectionSet._(
+      _order,
+      nextChunks,
+      add ? length + 1 : length - 1,
+    );
   }
 
   @override
   bool contains(Object? element) {
     final index = _order._indices[element];
     return index != null && containsIndex(index);
-  }
-
-  @override
-  String? lookup(Object? element) {
-    final index = _order._indices[element];
-    if (index == null || !containsIndex(index)) {
-      return null;
-    }
-    return _order.stops[index];
   }
 
   @override
@@ -224,9 +200,25 @@ final class _BitSetIterator implements Iterator<String> {
   @override
   bool moveNext() {
     while (_word == 0) {
-      if (!_advanceWord()) {
+      if (_chunkIndex >= _chunks.length) {
         _current = null;
         return false;
+      }
+      final chunk = _chunks[_chunkIndex];
+      if (chunk != null) {
+        while (_wordIndex < 64) {
+          final w = chunk[_wordIndex];
+          final wordIndex = _wordIndex++;
+          if (w != 0) {
+            _word = w;
+            _bit = (_chunkIndex << 11) + (wordIndex << 5);
+            break;
+          }
+        }
+      }
+      if (_word == 0) {
+        _chunkIndex++;
+        _wordIndex = 0;
       }
     }
     while ((_word & 1) == 0) {
@@ -236,26 +228,6 @@ final class _BitSetIterator implements Iterator<String> {
     _current = _stops[_bit++];
     _word >>>= 1;
     return true;
-  }
-
-  bool _advanceWord() {
-    while (_chunkIndex < _chunks.length) {
-      final chunk = _chunks[_chunkIndex];
-      if (chunk != null) {
-        while (_wordIndex < 64) {
-          final w = chunk[_wordIndex];
-          final wordIndex = _wordIndex++;
-          if (w != 0) {
-            _word = w;
-            _bit = (_chunkIndex << 11) + (wordIndex << 5);
-            return true;
-          }
-        }
-      }
-      _chunkIndex++;
-      _wordIndex = 0;
-    }
-    return false;
   }
 }
 
@@ -298,11 +270,6 @@ final class _OrderedDeltaSet extends _UnmodifiableSelectionSet {
   bool contains(Object? element) =>
       _added.contains(element) ||
       (!_removed.contains(element) && _base.contains(element));
-
-  @override
-  String? lookup(Object? element) =>
-      _added.lookup(element) ??
-      (_removed.contains(element) ? null : _base.lookup(element));
 
   @override
   Iterator<String> get iterator =>

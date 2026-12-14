@@ -347,9 +347,7 @@ final class SelectionController {
             before.revision + 1,
             id,
             id,
-            base.containsIndex(index)
-                ? base.withRemoved(index)
-                : base.withAdded(index),
+            base.withBit(index, add: !base.containsIndex(index)),
           );
           return finish(Outcome.changed);
         case SelectionAction.select:
@@ -362,7 +360,7 @@ final class SelectionController {
             before.revision + 1,
             active,
             anchor,
-            _asBitSet(before.selected).withAdded(index),
+            _asBitSet(before.selected).withBit(index, add: true),
           );
           return finish(Outcome.changed);
         case SelectionAction.deselect:
@@ -375,7 +373,7 @@ final class SelectionController {
             before.revision + 1,
             active,
             anchor,
-            _asBitSet(before.selected).withRemoved(index),
+            _asBitSet(before.selected).withBit(index, add: false),
           );
           return finish(Outcome.changed);
         case SelectionAction.clear:
