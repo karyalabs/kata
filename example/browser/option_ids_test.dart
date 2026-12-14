@@ -26,7 +26,7 @@ PickerController _mount(String id) {
     ..setAttribute('hidden', '');
   popup.append(HTMLInputElement()..id = '$id-search');
   popup.append(HTMLDivElement()..id = '$id-options');
-  popup.append(HTMLDivElement()..id = '$id-empty');
+  popup.append(HTMLDivElement()..id = '$id-status');
   root.append(popup);
 
   final picker = PickerController(_choices);
@@ -51,6 +51,35 @@ HTMLElement _activeOption(String id) {
 
 void main() {
   setUpAll(showTestFrame);
+
+  test(
+    'refresh updates one status without repeating cursor movement',
+    () async {
+      final picker = _mount('source');
+      final status = element('source-status');
+      picker.open();
+      expect(status.textContent, '3 matches');
+      final announcement = status.firstChild;
+      picker.move(1);
+      expect(status.firstChild, same(announcement));
+
+      picker.search('closed');
+      expect(status.textContent, 'No available matches');
+      await picker.refreshItems(
+        Future.value(const [Choice('new', 'Closed road')]),
+      );
+      expect(status.textContent, '1 match');
+      expect(document.activeElement, element('source-search'));
+
+      picker.search('private');
+      expect(status.textContent, 'No matches');
+      expect(status.classList.contains('visually-hidden'), isFalse);
+      picker.dismiss();
+      expect(status.textContent, isEmpty);
+      picker.open();
+      expect(status.textContent, '1 match');
+    },
+  );
 
   test(
     'refresh keeps the editor and reconciles filtered rows in order',
@@ -105,7 +134,7 @@ void main() {
         element('source-search').hasAttribute('aria-activedescendant'),
         isFalse,
       );
-      expect(element('source-empty').hasAttribute('hidden'), isFalse);
+      expect(element('source-status').hasAttribute('hidden'), isFalse);
 
       picker.replaceItems(const [Choice('north west', 'Replacement')]);
       original.click();

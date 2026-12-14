@@ -29,7 +29,7 @@ void main() {
       ..setAttribute('hidden', '');
     popup.append(HTMLInputElement()..id = 'field-search');
     popup.append(HTMLDivElement()..id = 'field-options');
-    popup.append(HTMLDivElement()..id = 'field-empty');
+    popup.append(HTMLDivElement()..id = 'field-status');
     root.append(popup);
   });
 

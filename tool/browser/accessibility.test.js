@@ -111,3 +111,34 @@ test('composing a disabled command cannot run the previous command', async (t) =
   assert.ok(await editor.isVisible());
   assert.equal(await page.locator('#commands-result').textContent(), '');
 });
+
+test('the command dialog exposes one polite result status while filtering', async (t) => {
+  const page = await browser.newPage();
+  t.after(() => page.close());
+  await page.goto(lab.href);
+  const session = await page.context().newCDPSession(page);
+  await session.send('Accessibility.enable');
+  await page.locator('#commands-trigger').click();
+  const editor = page.locator('#commands-search');
+  const status = page.locator('#commands-popup').getByRole('status');
+  const node = await status.elementHandle();
+  for (const [query, message] of [
+    ['', '3 matches'],
+    ['export', 'No available matches'],
+    ['private', 'No matches'],
+    ['theme', '1 match'],
+  ]) {
+    await editor.fill(query);
+    assert.equal(await node.textContent(), message);
+    const { nodes } = await session.send('Accessibility.getFullAXTree');
+    const regions = nodes.filter((entry) =>
+      !entry.ignored && entry.role.value === 'status' &&
+      entry.childIds.some((id) =>
+        nodes.some((child) => child.nodeId === id && child.name.value === message),
+      ),
+    );
+    assert.equal(regions.length, 1, message);
+    assert.equal(property(regions[0], 'live').value, 'polite');
+    assert.equal(property(regions[0], 'atomic').value, true);
+  }
+});
