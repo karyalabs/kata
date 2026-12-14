@@ -151,3 +151,109 @@ test('the list and editor leave IME boundary keys to the browser', async (t) => 
   await page.locator('#picker-trigger').click();
   await checkImeKeys(page.locator('#picker-search'));
 });
+
+async function readOptionDom(page, id) {
+  return page.evaluate((pickerId) => {
+    const input = document.getElementById(`${pickerId}-search`);
+    const rows = [...document.getElementById(`${pickerId}-options`).children];
+    return {
+      activeDescendant: input.getAttribute('aria-activedescendant'),
+      rows: rows.map((row) => ({
+        id: row.id,
+        label: row.textContent,
+        hidden: row.hasAttribute('hidden'),
+        active: row.classList.contains('active'),
+        selected: row.getAttribute('aria-selected'),
+      })),
+    };
+  }, id);
+}
+
+test('picker DOM attributes stay exact across search, move, commit, remove and reopen', async (t) => {
+  const page = await browser.newPage();
+  t.after(() => page.close());
+  await page.goto(lab.href);
+  await page.locator('#lab').waitFor({ state: 'visible' });
+
+  await page.locator('#tags-trigger').click();
+  let dom = await readOptionDom(page, 'tags');
+  assert.equal(dom.activeDescendant, 'tags-option-0');
+  assert.deepEqual(
+    dom.rows.map((r) => [r.label, r.hidden, r.active, r.selected]),
+    [
+      ['Atlas', false, true, 'false'],
+      ['Orbit', false, false, 'false'],
+      ['Lumen', false, false, 'false'],
+      ['Mesa', false, false, 'false'],
+      ['Nova', false, false, 'false'],
+    ],
+  );
+
+  // Move past disabled Lumen to Mesa, commit Orbit and Mesa.
+  await page.keyboard.press('ArrowDown');
+  await page.keyboard.press('Enter');
+  await page.keyboard.press('ArrowDown');
+  await page.keyboard.press('Enter');
+  dom = await readOptionDom(page, 'tags');
+  assert.equal(dom.activeDescendant, 'tags-option-3');
+  assert.deepEqual(
+    dom.rows.map((r) => [r.label, r.active, r.selected]),
+    [
+      ['Atlas', false, 'false'],
+      ['Orbit', false, 'true'],
+      ['Lumen', false, 'false'],
+      ['Mesa', true, 'true'],
+      ['Nova', false, 'false'],
+    ],
+  );
+
+  // Narrow search to Atlas, then remove hidden Orbit via its chip.
+  await page.locator('#tags-search').fill('at');
+  dom = await readOptionDom(page, 'tags');
+  assert.equal(dom.activeDescendant, 'tags-option-0');
+  assert.deepEqual(
+    dom.rows.map((r) => [r.label, r.hidden, r.active, r.selected]),
+    [
+      ['Atlas', false, true, 'false'],
+      ['Orbit', true, false, 'true'],
+      ['Lumen', true, false, 'false'],
+      ['Mesa', true, false, 'true'],
+      ['Nova', true, false, 'false'],
+    ],
+  );
+
+  await page.getByRole('button', { name: 'Remove Orbit' }).click();
+  await page.locator('#tags-search').fill('');
+  dom = await readOptionDom(page, 'tags');
+  assert.equal(dom.activeDescendant, 'tags-option-0');
+  assert.deepEqual(
+    dom.rows.map((r) => [r.label, r.hidden, r.active, r.selected]),
+    [
+      ['Atlas', false, true, 'false'],
+      ['Orbit', false, false, 'false'],
+      ['Lumen', false, false, 'false'],
+      ['Mesa', false, false, 'true'],
+      ['Nova', false, false, 'false'],
+    ],
+  );
+
+  // Dismiss clears active state and aria-activedescendant; reopen restores at first selected (Mesa).
+  await page.keyboard.press('Escape');
+  dom = await readOptionDom(page, 'tags');
+  assert.equal(dom.activeDescendant, null);
+  assert.equal(dom.rows.some((r) => r.active), false);
+
+  await page.locator('#tags-trigger').click();
+  dom = await readOptionDom(page, 'tags');
+  assert.equal(dom.activeDescendant, 'tags-option-3');
+  assert.deepEqual(
+    dom.rows.map((r) => [r.label, r.hidden, r.active, r.selected]),
+    [
+      ['Atlas', false, false, 'false'],
+      ['Orbit', false, false, 'false'],
+      ['Lumen', false, false, 'false'],
+      ['Mesa', false, true, 'true'],
+      ['Nova', false, false, 'false'],
+    ],
+  );
+});

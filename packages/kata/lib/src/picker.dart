@@ -145,7 +145,7 @@ final class PickerController {
     this.matcher,
     Iterable<String> initialSelection = const [],
   }) : _byId = _indexChoices(choices) {
-    final selected = Set<String>.unmodifiable(initialSelection);
+    final selected = _immutableSet(initialSelection);
     final rejection = _validateSelection(selected);
     if (rejection != null) {
       throw ArgumentError('Invalid initialSelection: ${rejection.name}');
@@ -232,7 +232,7 @@ final class PickerController {
       return _publish(PickerAction.replace, Origin.app);
     }
 
-    final selected = Set<String>.unmodifiable(
+    final selected = _immutableSet(
       state.selected.where((id) => indexed[id]?.enabled == true),
     );
     final next = state.isOpen
@@ -406,10 +406,10 @@ final class PickerController {
     }
 
     final next = switch (mode) {
-      PickerMode.single => state._close(selection: Set.unmodifiable([id])),
+      PickerMode.single => state._close(selection: UnmodifiableSetView({id})),
       PickerMode.multiple => state._updateOpen(
         cursor: index,
-        selection: _toggle(id),
+        selection: _OrderedDeltaSet.toggle(state.selected, id),
       ),
       PickerMode.command => state._close(),
     };
@@ -422,14 +422,11 @@ final class PickerController {
     );
   }
 
-  Set<String> _toggle(String id) {
-    final selected = {...state.selected};
-    if (selected.contains(id)) {
-      selected.remove(id);
-    } else {
-      selected.add(id);
-    }
-    return Set.unmodifiable(selected);
+  static Set<String> _immutableSet(Iterable<String> ids) {
+    final copy = ids.toSet();
+    return copy.isEmpty
+        ? const _EmptySelectionSet()
+        : UnmodifiableSetView(copy);
   }
 
   /// Apply a complete form value without committing a row or moving the cursor.
@@ -443,7 +440,7 @@ final class PickerController {
       return _publish(action, Origin.app, rejection: Outcome.denied);
     }
 
-    final selected = Set<String>.unmodifiable(ids);
+    final selected = _immutableSet(ids);
     final rejection = _validateSelection(selected);
     if (rejection != null) {
       return _publish(action, Origin.app, rejection: rejection);
@@ -503,7 +500,7 @@ final class PickerController {
       return _publish(action, origin, target: id);
     }
 
-    final remaining = Set<String>.unmodifiable(state.selected.difference({id}));
+    final remaining = _OrderedDeltaSet.removeId(state.selected, id);
     final next = state.isOpen
         ? state._updateOpen(selection: remaining)
         : state._close(selection: remaining);

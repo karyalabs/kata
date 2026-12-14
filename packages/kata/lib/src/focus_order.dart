@@ -31,11 +31,10 @@ final class KataFocusOrder<T extends Object> {
   }
 
   // Both endpoints are eligible. A reverse gesture still yields reading order.
-  Iterable<T> _rangeBetween(T anchor, T target) {
+  (int start, int end) _rangeBounds(T anchor, T target) {
     final from = _indices[anchor]!;
     final to = _indices[target]!;
-    final (start, end) = from <= to ? (from, to) : (to, from);
-    return stops.getRange(start, end + 1);
+    return from <= to ? (from, to) : (to, from);
   }
 
   /// Restore a stop after the order changes. Prefer the same ID, then the

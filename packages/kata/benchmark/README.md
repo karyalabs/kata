@@ -83,4 +83,18 @@ cases start with all rows selected. The third leaves only the last row
 unselected. The median of five samples excludes setup and observers.
 Repeated select and deselect requests check membership before copying it.
 Select All can use the enabled count when there is no range anchor to clear.
-Writes that change membership can still copy the selection.
+
+## Editing a large selection
+
+```sh
+mkdir -p build
+dart compile exe packages/kata/benchmark/selection_edit.dart -o build/selection-edit-bench
+./build/selection-edit-bench
+```
+
+Each sample measures 20 toggles on a full selection, 10 cycles of full-list
+range extension followed by Select All, and 20 multi-select picker commits on a
+full selection. The median of five samples excludes setup and observers.
+`SelectionController` shares range views and two-level bitset chunks instead of
+rebuilding hash sets on every write; `PickerController` uses an ordered delta
+overlay that compacts every 64 edits.
