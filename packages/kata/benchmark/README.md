@@ -63,3 +63,17 @@ unselected. The median of five samples excludes setup and observers.
 Repeated select and deselect requests check membership before copying it.
 Select All can use the enabled count when there is no range anchor to clear.
 Writes that change membership can still copy the selection.
+
+## Sparse port and session grants
+
+```sh
+mkdir -p build
+dart compile exe packages/kata/benchmark/port_grant.dart -o build/port-grant-bench
+./build/port-grant-bench
+```
+
+Each trial constructs 100 two-row grants (`[last, '0']`, with `last` writable)
+and performs one `read()` or `snapshot()`, reporting the median of five trials
+after warmup and excluding controller setup. Sparse grants sort visible indices
+in `O(|visible| log |visible|)` without scanning the whole collection, and
+reads index directly into the immutable row list.
