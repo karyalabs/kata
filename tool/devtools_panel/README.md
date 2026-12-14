@@ -35,6 +35,11 @@ resume tracking. A detached pin or new session resumes tracking as well.
 Older apps keep manual selection. Use Refresh after each step if polling
 is paused.
 
+Choice numbers stay stable across filters and reorders. The row beneath
+the active choice or range anchor shows its position now, counting disabled
+rows. For example, filtering a picker to its fifth choice shows **#5** and
+**Row 1 of 1**. Older summaries without positions omit this line.
+
 1. In the focused list, press Space and then Down. The selection target
    should report selected choice 1 and active choice 2. Press Tab. Focus
    leaves the list without changing its revision.

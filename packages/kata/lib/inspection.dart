@@ -96,6 +96,8 @@ final class InspectionSnapshot {
     required this.revision,
     required this.active,
     required this.activeSelected,
+    this.activePosition,
+    this.anchorPosition,
     this.grouped,
     required this.hasFocus,
     required this.anchor,
@@ -121,6 +123,13 @@ final class InspectionSnapshot {
   /// False when there is no active choice.
   final bool activeSelected;
 
+  /// One-based position of [active] within [visible], including disabled rows.
+  /// Null without an active row or for a grouped cursor.
+  final int? activePosition;
+
+  /// One-based position of the selection [anchor] within [visible], if set.
+  final int? anchorPosition;
+
   /// Whether keyboard focus is inside the component at the time of the read.
   /// Null when the host did not report focus. This value is independent of
   /// [active] and [isOpen].
@@ -142,6 +151,8 @@ final class InspectionSnapshot {
     'kind': kind,
     'revision': revision,
     'active': active,
+    if (activePosition != null) 'activePosition': activePosition,
+    if (anchorPosition != null) 'anchorPosition': anchorPosition,
     if (grouped != null) 'grouped': grouped!.toJson(),
     if (hasFocus != null) 'hasFocus': hasFocus,
     'anchor': anchor,
@@ -384,6 +395,10 @@ class _Target {
     );
   }
 
+  // Stable choice numbers and current display positions can differ after
+  // a reorder or filter. Use the controller's indices even for large lists.
+  int? _position(int? index) => index == null ? null : index + 1;
+
   InspectionSnapshot selection(SelectionState state) {
     // A listener registered before the inspector can read the new state
     // while the replacement event is still being delivered.
@@ -392,6 +407,8 @@ class _Target {
     return InspectionSnapshot._(
       target: id,
       kind: 'selection',
+      activePosition: _position(state.indexOf(state.active)),
+      anchorPosition: _position(state.indexOf(state.anchor)),
       revision: state.revision,
       active: _positions[state.active],
       activeSelected: state.selected.contains(state.active),
@@ -424,6 +441,7 @@ class _Target {
     return InspectionSnapshot._(
       target: id,
       kind: mode.name,
+      activePosition: _position(state.activeIndex),
       revision: state.revision,
       active: _positions[state.active],
       activeSelected: state.selected.contains(state.active),

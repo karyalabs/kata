@@ -27,6 +27,48 @@ void main() {
     picker.dispose();
   });
 
+  test('cursor and anchor positions follow rows while numbers stay stable', () {
+    final id = inspector.watchSelection(list);
+    list.dispatch(SelectionAction.toggle, target: 'private-one');
+    list.move(1);
+    final before = inspector.read(id)!;
+    expect(before.activePosition, 3);
+    expect(before.anchorPosition, 1);
+
+    list.replaceItems(_items.reversed);
+    final after = inspector.read(id)!;
+    expect(after.active, 3);
+    expect(after.anchor, 1);
+    expect(after.activePosition, 1);
+    expect(after.anchorPosition, 3);
+    expect(after.toJson()['activePosition'], 1);
+    expect(after.toJson()['anchorPosition'], 3);
+    expect(before.activePosition, 3);
+
+    list.replaceItems([_items[1]]);
+    final empty = inspector.read(id)!;
+    expect(empty.activePosition, isNull);
+    expect(empty.anchorPosition, isNull);
+    expect(empty.toJson(), isNot(contains('activePosition')));
+    expect(empty.toJson(), isNot(contains('anchorPosition')));
+  });
+
+  test('picker positions count only current results and omit the query', () {
+    final id = inspector.watchPicker(picker);
+    picker.open();
+    picker.move(1);
+    expect(inspector.read(id)!.activePosition, 3);
+    picker.search('Confidential');
+    final filtered = inspector.read(id)!;
+    expect(filtered.active, 3);
+    expect(filtered.activePosition, 2);
+    expect(filtered.anchorPosition, isNull);
+    expect(jsonEncode(filtered), isNot(contains('Confidential')));
+    expect(jsonEncode(filtered), isNot(contains('private-three')));
+    picker.dismiss();
+    expect(inspector.read(id)!.activePosition, isNull);
+  });
+
   test('grouped positions follow reorder without exposing local IDs', () async {
     final first = ChoiceGroup(id: 'private-a', label: 'Private', items: _items);
     final second = ChoiceGroup(
