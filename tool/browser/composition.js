@@ -36,7 +36,7 @@ export async function checkImeKeys(control) {
   const active = () => control.getAttribute('aria-activedescendant');
   const initial = await active();
   assert.ok(initial);
-  for (const key of ['ArrowDown', 'Enter', 'Escape']) {
+  for (const key of ['ArrowDown', 'PageDown', 'PageUp', 'Enter', 'Escape']) {
     const unhandled = await control.evaluate((node, key) => {
       const event = new KeyboardEvent('keydown', {
         key, bubbles: true, cancelable: true, isComposing: false,

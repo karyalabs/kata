@@ -4,6 +4,7 @@ import { fileURLToPath } from 'node:url';
 import { after, before, test } from 'node:test';
 import { launchKeyboardBrowser, pressPickerKey } from './keyboard-browser.js';
 import { checkComposition, checkImeKeys } from './composition.js';
+import { checkPickerPaging } from './picker-paging.js';
 
 const build = new URL('../../experiments/jaspr/build/', import.meta.url);
 const fixture = new URL(
@@ -538,4 +539,9 @@ test('the Jaspr editor leaves IME boundary keys to the browser', async (t) => {
   const page = await load(t);
   await page.locator('#source-trigger').click();
   await checkImeKeys(page.locator('#source-editor'));
+});
+
+test('page keys navigate results while the editor keeps focus', async (t) => {
+  const page = await load(t);
+  await checkPickerPaging(page, 'source', 'source-option-2');
 });

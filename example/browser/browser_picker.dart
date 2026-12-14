@@ -187,6 +187,17 @@ final class BrowserPicker {
           event.key == 'ArrowDown' ? 1 : -1,
           origin: Origin.keyboard,
         );
+      case 'PageDown':
+      case 'PageUp':
+        event.preventDefault();
+        final height =
+            _rows[controller.state.active]?.getBoundingClientRect().height ?? 0;
+        final viewport = options.clientHeight;
+        final count = height > 0 && viewport >= height ? viewport ~/ height : 1;
+        controller.moveByRows(
+          event.key == 'PageDown' ? count : -count,
+          origin: Origin.keyboard,
+        );
       case 'Enter':
       case 'Select':
         event.preventDefault();

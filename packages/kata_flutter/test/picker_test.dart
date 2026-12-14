@@ -244,6 +244,39 @@ void main() {
 
   for (final extent in [null, 48.0]) {
     final layout = extent == null ? 'eager' : 'lazy';
+    testWidgets(
+      '$layout pages measure the options and keep focus in the editor',
+      (tester) async {
+        final picker = projects();
+        await tester.pumpWidget(host(picker, itemExtent: extent, height: 110));
+        picker.open();
+        await tester.pumpAndSettle();
+
+        await tester.sendKeyDownEvent(LogicalKeyboardKey.shiftLeft);
+        await tester.sendKeyEvent(LogicalKeyboardKey.pageDown);
+        await tester.sendKeyUpEvent(LogicalKeyboardKey.shiftLeft);
+        expect(picker.state.active, 'atlas');
+
+        await tester.sendKeyEvent(LogicalKeyboardKey.pageDown);
+        await tester.pumpAndSettle();
+        expect(picker.state.active, 'orbit');
+        expect(find.text('Orbit').hitTestable(), findsOneWidget);
+        expect(
+          tester.widget<EditableText>(editor).focusNode.hasPrimaryFocus,
+          isTrue,
+        );
+        expect(picker.state.selected, isEmpty);
+
+        await tester.pumpWidget(host(picker, itemExtent: extent, height: 144));
+        await tester.pumpAndSettle();
+        await tester.sendKeyEvent(LogicalKeyboardKey.pageUp);
+        expect(picker.state.active, 'atlas');
+        await tester.sendKeyEvent(LogicalKeyboardKey.pageDown);
+        await tester.sendKeyEvent(LogicalKeyboardKey.enter);
+        expect(picker.state.selected, {'mesa'});
+      },
+    );
+
     testWidgets('a held press cannot run a replaced $layout command', (
       tester,
     ) async {
@@ -420,6 +453,7 @@ void main() {
       ),
     );
     await tester.pump();
+    await tester.sendKeyEvent(LogicalKeyboardKey.pageDown);
     await tester.sendKeyEvent(LogicalKeyboardKey.arrowDown);
     await tester.sendKeyEvent(LogicalKeyboardKey.enter);
     await tester.sendKeyEvent(LogicalKeyboardKey.select);

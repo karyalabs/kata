@@ -520,8 +520,43 @@ final class PickerController {
       }
     }
 
-    final target = rows[destination].id;
-    final next = destination == current
+    return _moveTo(destination, origin);
+  }
+
+  /// Move by [delta] displayed results, counting disabled rows in the distance.
+  ///
+  /// If the landing row is disabled, continue in the same direction to an
+  /// enabled result. Stop at the first or last enabled result without wrapping.
+  /// Like [move], this leaves the query and committed choices untouched.
+  Outcome moveByRows(int delta, {Origin origin = Origin.app}) {
+    final current = state.activeIndex;
+    if (current == null) {
+      return _publish(PickerAction.move, origin);
+    }
+
+    final rows = state.visible;
+    final step = delta.sign;
+    final landing = current + delta.clamp(-current, rows.length - 1 - current);
+    var index = landing;
+    while (index >= 0 && index < rows.length) {
+      if (rows[index].enabled) {
+        return _moveTo(index, origin);
+      }
+      index += step;
+    }
+
+    // The page ended in a disabled tail. Walk back toward the known
+    // enabled cursor to find the outermost eligible result.
+    index = landing;
+    do {
+      index -= step;
+    } while (!rows[index].enabled);
+    return _moveTo(index, origin);
+  }
+
+  Outcome _moveTo(int destination, Origin origin) {
+    final target = state.visible[destination].id;
+    final next = destination == state.activeIndex
         ? null
         : state._updateOpen(cursor: destination);
 

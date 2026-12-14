@@ -52,6 +52,10 @@ final class PickerParts {
 ///
 /// The host chooses the layout and draws the trigger and rows. Their contents
 /// must be presentational. Keep the trigger mounted to receive focus on Escape.
+///
+/// Page Up and Page Down move through results while editing. A page uses
+/// the options viewport and [itemExtent], or the active row's height when
+/// rows have variable heights.
 class KataPicker extends StatefulWidget {
   const KataPicker({
     super.key,
@@ -110,6 +114,7 @@ class _KataPickerState extends State<KataPicker> with _Inspected<KataPicker> {
   final _defaultTrigger = FocusNode(debugLabel: 'KataPicker trigger');
   final _input = FocusNode(debugLabel: 'KataPicker input');
   final _text = TextEditingController();
+  final _options = GlobalKey();
   final _rows = <String, GlobalKey>{};
   final _indices = <String, int>{};
   int _viewportRevision = 0;
@@ -284,6 +289,18 @@ class _KataPickerState extends State<KataPicker> with _Inspected<KataPicker> {
     }
   }
 
+  int _rowsPerPage() {
+    final viewport = _options.currentContext;
+    final extent =
+        widget.itemExtent ??
+        _rows[_picker.state.active]?.currentContext?.size?.height;
+    // A result can change between frames, before its row has a layout.
+    if (viewport == null || extent == null || extent <= 0) {
+      return 1;
+    }
+    return _pageSize(viewport, Axis.vertical, extent);
+  }
+
   KeyEventResult _onKey(FocusNode node, KeyEvent event) {
     if (event is KeyUpEvent || !_picker.state.isOpen) {
       return KeyEventResult.ignored;
@@ -307,14 +324,22 @@ class _KataPickerState extends State<KataPicker> with _Inspected<KataPicker> {
       return KeyEventResult.ignored;
     }
 
-    if (key == LogicalKeyboardKey.arrowDown ||
-        key == LogicalKeyboardKey.arrowUp) {
-      final result = _picker.move(
-        key == LogicalKeyboardKey.arrowDown ? 1 : -1,
+    final movement = switch (key) {
+      LogicalKeyboardKey.arrowDown => _picker.move(1, origin: Origin.keyboard),
+      LogicalKeyboardKey.arrowUp => _picker.move(-1, origin: Origin.keyboard),
+      LogicalKeyboardKey.pageDown => _picker.moveByRows(
+        _rowsPerPage(),
         origin: Origin.keyboard,
-      );
+      ),
+      LogicalKeyboardKey.pageUp => _picker.moveByRows(
+        -_rowsPerPage(),
+        origin: Origin.keyboard,
+      ),
+      _ => null,
+    };
+    if (movement != null) {
       // A pointer may have scrolled the active boundary row out of view.
-      if (result == Outcome.unchanged && _picker.state.active != null) {
+      if (movement == Outcome.unchanged && _picker.state.active != null) {
         if (widget.itemExtent == null) {
           _revealActive(focusInput: false);
           // An unchanged cursor does not otherwise schedule a frame.
@@ -500,7 +525,9 @@ class _KataPickerState extends State<KataPicker> with _Inspected<KataPicker> {
     final parts = PickerParts._(
       trigger: _buildTrigger(),
       input: open ? _buildInput() : null,
-      options: open ? _buildOptions() : null,
+      options: open
+          ? KeyedSubtree(key: _options, child: _buildOptions())
+          : null,
       tags: _buildTags(),
       state: _picker.state,
     );

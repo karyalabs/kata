@@ -44,7 +44,23 @@ void main() {
 }
 ```
 
+### Paging through results
+
+Pass a signed number of displayed results to `picker.moveByRows(delta)`.
+The distance includes disabled rows and excludes rows hidden by the query.
+For example, with A, disabled B, C and D visible, moving two rows from A
+lands on C. Calling `move(2)` counts enabled results and lands on D.
+
+If the requested row is disabled, the cursor continues in the direction of
+travel, stopping at the outermost enabled match. A page publishes a single
+`PickerAction.move`. Only a separate commit selects a result or runs a command.
+
 ## Flutter binding
+
+Page Up and Page Down keep focus in the editor. A lazy picker uses the
+number of whole rows that fit in the options viewport. A variable-height
+picker estimates that number from the active option. Both advance at least
+one row. Modified shortcuts and IME composition stay with the editor.
 
 The [searchable project picker](../example/lib/project_picker.dart) is the
 first working host. The app owns the controller, trigger visuals, row visuals
@@ -164,6 +180,12 @@ executes commands, decides traversal outside the component or stores a
 second copy of the selection.
 
 ## Keyboard parity across bindings
+
+The native HTML and Jaspr editors use the listbox height and the active
+option's rendered height to estimate the page size. Page Up and Page Down
+update `aria-activedescendant` and reveal the result while the editor keeps
+focus. The [shared paging test](../tool/browser/picker-paging.js) exercises
+both hosts with a partially visible row, a resize and filtered results.
 
 The [keyboard fixture](../example/test/fixtures/picker_traversal.json) starts
 each scenario on a closed trigger. After each key the host checks where
