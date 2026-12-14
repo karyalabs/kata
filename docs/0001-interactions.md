@@ -133,10 +133,16 @@ For a page of fixed-height rows, pass the signed number of whole rows to
 A disabled destination advances to the next enabled row in the direction
 of travel. Both operations stop at the edges and support `extend: true`.
 
+In Flutter, `KataList.lazy` measures its viewport when Page Up or Page Down
+is pressed. A 350-pixel rail with 100-pixel tiles moves three slots per page.
+A tile larger than the viewport still advances one slot. Page Down always
+moves forward in reading order, including on right-to-left rails.
+Shift extends a selection. Action-only lists leave Shift paging to the host.
+The eager constructor leaves paging to its scroll owner.
+
 The lazy binding builds a bounded viewport and reveals the active row.
-Flutter tests
-exercise semantic activation. Manual platform screen reader testing remains
-open. No accessibility certification is implied.
+Flutter tests exercise semantic activation. Manual platform screen reader
+testing remains open. No accessibility certification is implied.
 
 Two alternatives are still plausible. Separate controllers for navigation
 and selection improve reuse but can expose half-applied gestures. An immutable

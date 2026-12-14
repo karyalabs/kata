@@ -1,5 +1,13 @@
 part of '../kata_flutter.dart';
 
+// Read the laid-out size at key time so a resize changes the next page
+// even when the widget itself did not rebuild.
+int _pageSize(BuildContext context, Axis axis, double extent) {
+  final size = context.size!;
+  final available = axis == Axis.horizontal ? size.width : size.height;
+  return available < extent ? 1 : available ~/ extent;
+}
+
 /// Mounted views own scroll offsets. The logical index survives eviction.
 class _IndexedViewport extends StatefulWidget {
   const _IndexedViewport({
