@@ -1,0 +1,3 @@
+{
+  "install": "flutter pub get && (cd tool/devtools_panel && flutter pub get) && (cd experiments/jaspr && dart pub get --enforce-lockfile) && npm ci --ignore-scripts --prefix tool/browser"
+}
