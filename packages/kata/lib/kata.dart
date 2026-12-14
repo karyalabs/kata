@@ -29,17 +29,47 @@ Map<String, Choice> _indexChoices(Iterable<Choice> items) {
 
 typedef _IndexedChoices = ({List<Choice> rows, Map<String, int> positions});
 
-_IndexedChoices _indexChoicePositions(Iterable<Choice> items) {
+_IndexedChoices _indexChoicePositions(
+  Iterable<Choice> items, {
+  _IndexedChoices? previous,
+}) {
+  var reusable = previous;
   final rows = <Choice>[];
   final positions = <String, int>{};
   for (final item in items) {
+    final index = rows.length;
+    if (reusable != null) {
+      // Matching IDs have already been validated. On the first difference
+      // seed the new index with the matching prefix, then validate as usual.
+      if (index < reusable.rows.length && reusable.rows[index].id == item.id) {
+        rows.add(item);
+        continue;
+      }
+      _indexPrefix(rows, positions);
+      reusable = null;
+    }
     if (item.id.trim().isEmpty || positions.containsKey(item.id)) {
       throw ArgumentError.value(item.id, 'id', 'Expected a unique nonempty ID');
     }
-    positions[item.id] = rows.length;
+    positions[item.id] = index;
     rows.add(item);
   }
-  return (rows: List<Choice>.unmodifiable(rows), positions: positions);
+
+  final snapshot = List<Choice>.unmodifiable(rows);
+  if (reusable != null) {
+    if (rows.length == reusable.rows.length) {
+      return (rows: snapshot, positions: reusable.positions);
+    }
+    // A shorter prefix must drop the positions of removed choices.
+    _indexPrefix(rows, positions);
+  }
+  return (rows: snapshot, positions: positions);
+}
+
+void _indexPrefix(List<Choice> rows, Map<String, int> positions) {
+  for (var i = 0; i < rows.length; i++) {
+    positions[rows[i].id] = i;
+  }
 }
 
 bool _sameRows(List<Choice> before, List<Choice> after) {

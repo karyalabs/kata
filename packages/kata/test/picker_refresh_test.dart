@@ -16,6 +16,62 @@ void main() {
     return picker;
   }
 
+  test(
+    'same-order refresh reads new labels and enabled flags from the new rows',
+    () async {
+      final picker = create(PickerMode.multiple)
+        ..open()
+        ..commit(target: 'orbit')
+        ..search('project');
+      final previous = picker.state;
+      final replacements = [
+        const Choice('atlas', 'Other'),
+        const Choice('orbit', 'Project Orbit', enabled: false),
+        const Choice('mesa', 'Project Mesa revised'),
+      ];
+      expect(
+        await picker.refreshItems(Future.value(replacements)),
+        Outcome.changed,
+      );
+      replacements.clear();
+
+      expect(picker.state.selected, isEmpty);
+      expect(picker.state.visibleIndexOf('atlas'), isNull);
+      expect(picker.state.visibleIndexOf('orbit'), 0);
+      expect(picker.commit(target: 'orbit'), Outcome.disabled);
+      expect(picker.state.activeChoice?.label, 'Project Mesa revised');
+      expect(previous.visibleIndexOf('orbit'), 1);
+      expect(previous.selected, {'orbit'});
+      expect(previous.activeChoice, same(orbit));
+    },
+  );
+
+  test(
+    'a shared prefix never retains removed positions or hides duplicate IDs',
+    () {
+      final picker = create()..open();
+      final previous = picker.state;
+      expect(
+        () => picker.replaceItems([atlas, orbit, atlas]),
+        throwsArgumentError,
+      );
+      expect(picker.state, same(previous));
+
+      picker.replaceItems([atlas, orbit]);
+      expect(picker.state.visibleIndexOf('mesa'), isNull);
+      expect(picker.commit(target: 'mesa'), Outcome.unknown);
+      expect(picker.setSelection(['mesa']), Outcome.unknown);
+
+      picker.replaceItems([atlas, orbit, nova]);
+      expect(picker.state.visibleIndexOf('nova'), 2);
+      picker.replaceItems([atlas, nova, orbit]);
+      expect(picker.state.visibleIndexOf('nova'), 1);
+      expect(picker.state.visibleIndexOf('orbit'), 2);
+      expect(previous.visibleIndexOf('mesa'), 2);
+      expect(previous.visibleIndexOf('nova'), isNull);
+    },
+  );
+
   for (final mode in PickerMode.values) {
     test(
       '${mode.name} keeps the query and prefers old neighbors to new arrivals',

@@ -304,7 +304,10 @@ final class PickerController {
       if (!isCurrent()) {
         return Outcome.stale;
       }
-      final indexed = _indexChoicePositions(choices);
+      final indexed = _indexChoicePositions(
+        choices,
+        previous: state._collection,
+      );
       // Iterating a lazy collection can itself run host code.
       if (!isCurrent()) {
         return Outcome.stale;
@@ -324,7 +327,9 @@ final class PickerController {
   /// the previous one, then the first available result. Never invoke a command.
   Outcome replaceItems(Iterable<Choice> choices) {
     _checkWrite(Origin.app);
-    return _replaceItems(_indexChoicePositions(choices));
+    return _replaceItems(
+      _indexChoicePositions(choices, previous: state._collection),
+    );
   }
 
   Outcome _replaceItems(_IndexedChoices indexed) {

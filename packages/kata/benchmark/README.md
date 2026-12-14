@@ -92,6 +92,9 @@ Default ASCII queries match without allocating lowercased label strings and
 narrow from `PickerState.visible` when the new normalized needle contains the
 previous non-empty needle. Open collection refreshes reuse a surviving
 enabled cursor index without constructing focus-order maps.
+The replacement changes a label while retaining all IDs in order. This
+allows the next snapshot to reuse the source positions while reevaluating
+the filter and enabled state. Reordering or removing IDs requires a new index.
 
 ## Inspection during keyboard movement
 
