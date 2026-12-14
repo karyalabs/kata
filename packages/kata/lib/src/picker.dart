@@ -115,32 +115,65 @@ typedef PickerMatcher = bool Function(PickerQuery query, Choice item);
 /// An immutable snapshot. Choices and selection survive dismissal.
 final class PickerState {
   PickerState._closed({
-    required this.items,
+    required _IndexedChoices collection,
     required this.revision,
     required this.selected,
-  }) : isOpen = false,
+  }) : _collection = collection,
+       isOpen = false,
        query = PickerQuery(''),
        visible = const [],
        activeIndex = null;
 
   const PickerState._open({
-    required this.items,
+    required _IndexedChoices collection,
     required this.revision,
     required this.selected,
     required this.query,
     required this.visible,
     required this.activeIndex,
-  }) : isOpen = true;
+  }) : _collection = collection,
+       isOpen = true;
 
   final int revision;
   final bool isOpen;
   final PickerQuery query;
 
   /// All choices at this revision, including those hidden by the query.
-  final List<Choice> items;
+  List<Choice> get items => _collection.rows;
+  final _IndexedChoices _collection;
 
   /// Matching choices in display order, including disabled rows.
   final List<Choice> visible;
+
+  /// Zero-based display position, including disabled rows. Returns null
+  /// when closed or when [id] is absent from this snapshot's results.
+  int? visibleIndexOf(String id) {
+    final position = _collection.positions[id];
+    if (position == null || visible.isEmpty) {
+      return null;
+    }
+    if (identical(visible, items)) {
+      return position;
+    }
+
+    // Filtering preserves source order. Search by source position without
+    // allocating another ID map for each query.
+    var low = 0;
+    var high = visible.length;
+    while (low < high) {
+      final middle = low + ((high - low) >> 1);
+      final candidate = _collection.positions[visible[middle].id]!;
+      if (candidate == position) {
+        return middle;
+      }
+      if (candidate < position) {
+        low = middle + 1;
+      } else {
+        high = middle;
+      }
+    }
+    return null;
+  }
 
   /// The highlighted ID, or null if no visible choice is enabled.
   String? get active => activeChoice?.id;
@@ -158,7 +191,7 @@ final class PickerState {
 
   PickerState _close({Set<String>? selection}) {
     return PickerState._closed(
-      items: items,
+      collection: _collection,
       revision: revision + 1,
       selected: selection ?? selected,
     );
@@ -166,7 +199,7 @@ final class PickerState {
 
   PickerState _updateOpen({int? cursor, Set<String>? selection}) {
     return PickerState._open(
-      items: items,
+      collection: _collection,
       revision: revision + 1,
       selected: selection ?? selected,
       query: query,
@@ -211,16 +244,17 @@ final class PickerController {
     this.mode = PickerMode.single,
     this.matcher,
     Iterable<String> initialSelection = const [],
-  }) : _byId = _indexChoices(choices) {
+  }) {
+    final indexed = _indexChoicePositions(choices);
     final selected = _immutableSet(initialSelection);
-    final rejection = _validateSelection(selected);
+    final rejection = _validateSelection(selected, indexed);
     if (rejection != null) {
       throw ArgumentError('Invalid initialSelection: ${rejection.name}');
     }
 
     _state = PickerState._closed(
       revision: 0,
-      items: List.unmodifiable(_byId.values),
+      collection: indexed,
       selected: selected,
     );
   }
@@ -232,7 +266,6 @@ final class PickerController {
   /// propagates and no partial results or transitions are published.
   final PickerMatcher? matcher;
 
-  Map<String, Choice> _byId;
   List<Choice> get items => state.items;
 
   final _events = StreamController<PickerTransition>.broadcast(sync: true);
@@ -244,8 +277,9 @@ final class PickerController {
   PickerState get state => _state;
 
   /// Committed choices in selection order, independent of the current query.
-  List<Choice> get selectedItems =>
-      List.unmodifiable(state.selected.map((id) => _byId[id]!));
+  List<Choice> get selectedItems => List.unmodifiable(
+    state.selected.map((id) => items[state._collection.positions[id]!]),
+  );
 
   /// Synchronous observers can read the new state but cannot change it.
   Stream<PickerTransition> get events => _events.stream;
@@ -270,7 +304,7 @@ final class PickerController {
       if (!isCurrent()) {
         return Outcome.stale;
       }
-      final indexed = _indexChoices(choices);
+      final indexed = _indexChoicePositions(choices);
       // Iterating a lazy collection can itself run host code.
       if (!isCurrent()) {
         return Outcome.stale;
@@ -290,37 +324,35 @@ final class PickerController {
   /// the previous one, then the first available result. Never invoke a command.
   Outcome replaceItems(Iterable<Choice> choices) {
     _checkWrite(Origin.app);
-    return _replaceItems(_indexChoices(choices));
+    return _replaceItems(_indexChoicePositions(choices));
   }
 
-  Outcome _replaceItems(Map<String, Choice> indexed) {
-    final rows = List<Choice>.unmodifiable(indexed.values);
+  Outcome _replaceItems(_IndexedChoices indexed) {
+    final rows = indexed.rows;
     if (_sameRows(items, rows)) {
       return _publish(PickerAction.replace, Origin.app);
     }
 
     final selected = _immutableSet(
-      state.selected.where((id) => indexed[id]?.enabled == true),
+      state.selected.where((id) {
+        final index = indexed.positions[id];
+        return index != null && rows[index].enabled;
+      }),
     );
     final next = state.isOpen
-        ? _refreshOpen(rows, selected)
+        ? _refreshOpen(indexed, selected)
         : PickerState._closed(
             revision: state.revision + 1,
-            items: rows,
+            collection: indexed,
             selected: selected,
           );
-    return _publish(
-      PickerAction.replace,
-      Origin.app,
-      next: next,
-      replacement: indexed,
-    );
+    return _publish(PickerAction.replace, Origin.app, next: next);
   }
 
-  PickerState _refreshOpen(List<Choice> rows, Set<String> selected) {
+  PickerState _refreshOpen(_IndexedChoices indexed, Set<String> selected) {
     final query = state.query;
     final previousActive = state.active;
-    final filtered = _filterWithCursor(rows, query, previousActive);
+    final filtered = _filterWithCursor(indexed.rows, query, previousActive);
     final int? activeIndex;
     if (filtered.activeIndex >= 0) {
       activeIndex = filtered.activeIndex;
@@ -335,7 +367,7 @@ final class PickerController {
           : filtered.matches.indexWhere((row) => row.id == restored);
     }
     return PickerState._open(
-      items: rows,
+      collection: indexed,
       revision: state.revision + 1,
       selected: selected,
       query: query,
@@ -357,11 +389,13 @@ final class PickerController {
       return _publish(PickerAction.open, origin);
     }
 
-    final selected = state.selected.isEmpty
-        ? -1
-        : items.indexWhere((item) => state.selected.contains(item.id));
+    final selected = switch (state.selected.length) {
+      0 => -1,
+      1 => state._collection.positions[state.selected.first]!,
+      _ => items.indexWhere((item) => state.selected.contains(item.id)),
+    };
     final next = PickerState._open(
-      items: items,
+      collection: state._collection,
       revision: state.revision + 1,
       selected: state.selected,
       query: PickerQuery(''),
@@ -388,7 +422,7 @@ final class PickerController {
     final previousQuery = state.query;
     if (matcher == null && query._needle == previousQuery._needle) {
       final next = PickerState._open(
-        items: items,
+        collection: state._collection,
         revision: state.revision + 1,
         selected: state.selected,
         query: query,
@@ -409,7 +443,7 @@ final class PickerController {
 
     final filtered = _filterWithCursor(source, query, state.active);
     final next = PickerState._open(
-      items: items,
+      collection: state._collection,
       revision: state.revision + 1,
       selected: state.selected,
       query: query,
@@ -571,18 +605,13 @@ final class PickerController {
       return _publish(action, origin, target: id);
     }
 
-    final item = _byId[id];
-    if (item == null) {
-      return _publish(action, origin, target: id, rejection: Outcome.unknown);
-    }
-
     final index = id == state.active
-        ? state.activeIndex!
-        : state.visible.indexOf(item);
-    if (index < 0) {
+        ? state.activeIndex
+        : state.visibleIndexOf(id);
+    if (index == null) {
       return _publish(action, origin, target: id, rejection: Outcome.unknown);
     }
-    if (!item.enabled) {
+    if (!state.visible[index].enabled) {
       return _publish(action, origin, target: id, rejection: Outcome.disabled);
     }
 
@@ -621,7 +650,7 @@ final class PickerController {
     }
 
     final selected = _immutableSet(ids);
-    final rejection = _validateSelection(selected);
+    final rejection = _validateSelection(selected, state._collection);
     if (rejection != null) {
       return _publish(action, Origin.app, rejection: rejection);
     }
@@ -635,7 +664,7 @@ final class PickerController {
     return _publish(action, Origin.app, next: next);
   }
 
-  Outcome? _validateSelection(Set<String> ids) {
+  Outcome? _validateSelection(Set<String> ids, _IndexedChoices indexed) {
     if (ids.isNotEmpty && mode == PickerMode.command) {
       return Outcome.denied;
     }
@@ -643,11 +672,11 @@ final class PickerController {
       return Outcome.denied;
     }
     for (final id in ids) {
-      final row = _byId[id];
-      if (row == null) {
+      final position = indexed.positions[id];
+      if (position == null) {
         return Outcome.unknown;
       }
-      if (!row.enabled) {
+      if (!indexed.rows[position].enabled) {
         return Outcome.disabled;
       }
     }
@@ -673,7 +702,7 @@ final class PickerController {
     if (mode != PickerMode.multiple) {
       return _publish(action, origin, target: id, rejection: Outcome.denied);
     }
-    if (!_byId.containsKey(id)) {
+    if (!state._collection.positions.containsKey(id)) {
       return _publish(action, origin, target: id, rejection: Outcome.unknown);
     }
     if (!state.selected.contains(id)) {
@@ -711,7 +740,6 @@ final class PickerController {
     PickerState? next,
     String? command,
     Outcome? rejection,
-    Map<String, Choice>? replacement,
   }) {
     _checkWrite(origin);
     assert(next == null || rejection == null);
@@ -720,9 +748,6 @@ final class PickerController {
         ? rejection ?? Outcome.unchanged
         : Outcome.changed;
 
-    if (replacement != null) {
-      _byId = replacement;
-    }
     _state = next ?? before;
     // Closed selection edits create a fresh empty query but do not supersede
     // an in-flight collection request.
