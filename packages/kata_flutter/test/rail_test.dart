@@ -90,6 +90,36 @@ void main() {
     expect(opened, ['c']);
   });
 
+  testWidgets('a queued semantic tap cannot open a rebuilt replacement', (
+    tester,
+  ) async {
+    await mount(tester);
+    final old = tester.getSemantics(find.bySemanticsLabel('First'));
+    final owner = old.owner!;
+    controller.replaceItems(const [Choice('a', 'Replacement')]);
+    await tester.pumpAndSettle();
+
+    owner.performAction(old.id, SemanticsAction.tap);
+    expect(opened, isEmpty);
+
+    final current = tester.getSemantics(find.bySemanticsLabel('Replacement'));
+    owner.performAction(current.id, SemanticsAction.tap);
+    expect(opened, ['a']);
+  });
+
+  testWidgets('reordering the same choices preserves their semantic targets', (
+    tester,
+  ) async {
+    await mount(tester);
+    final target = tester.getSemantics(find.bySemanticsLabel('Last'));
+    final owner = target.owner!;
+    controller.replaceItems(controller.state.items.reversed);
+    await tester.pumpAndSettle();
+
+    owner.performAction(target.id, SemanticsAction.tap);
+    expect(opened, ['c']);
+  });
+
   testWidgets('a pointer tap on a removed card cannot open it', (tester) async {
     await mount(tester);
     controller.replaceItems([]);

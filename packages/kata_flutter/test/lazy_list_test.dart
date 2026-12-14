@@ -55,6 +55,22 @@ void main() {
     await tester.pumpAndSettle();
   }
 
+  testWidgets('releasing an old press cannot open a replacement tile', (
+    tester,
+  ) async {
+    await mount(tester, rail());
+    final press = await tester.startGesture(
+      tester.getCenter(find.text('*Title 0')),
+    );
+    controller.replaceItems(const [Choice('0', 'Replacement')]);
+    await tester.pumpAndSettle();
+    await press.up();
+    expect(opened, isEmpty);
+
+    await tester.tap(find.text('*Replacement'));
+    expect(opened, ['0']);
+  });
+
   testWidgets('Right and Select cross an unbuilt gap before the next frame', (
     tester,
   ) async {

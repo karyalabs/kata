@@ -1,6 +1,7 @@
 import 'dart:async';
 
-import 'package:flutter/foundation.dart' show kDebugMode;
+import 'package:flutter/foundation.dart'
+    show TargetPlatform, defaultTargetPlatform, kDebugMode;
 import 'package:flutter/rendering.dart' show RenderOffstage;
 import 'package:flutter/services.dart';
 import 'package:flutter/widgets.dart';
@@ -16,6 +17,10 @@ part 'src/indexed_viewport.dart';
 part 'src/picker.dart';
 
 /// The host draws the item. Kata owns gestures and accessibility for this slot.
+///
+/// Reusing a [Choice] instance across reorders preserves its mounted content.
+/// A replacement choice or controller gets a fresh tap target and subtree,
+/// even when the choice ID stays the same.
 typedef ChoiceBuilder =
     Widget Function(
       BuildContext context,
@@ -282,7 +287,9 @@ class _KataListState extends State<KataList> with _Inspected<KataList> {
     void activateRow(String id, Origin origin) {
       // A pointer or semantic tap can arrive after replacement but before
       // Flutter has rebuilt the old tile, even when the ID was reused.
-      if (!identical(state.items, controller.state.items)) {
+      if (!mounted ||
+          controller != widget.controller ||
+          !identical(state.items, controller.state.items)) {
         return;
       }
       _activate(
@@ -295,10 +302,10 @@ class _KataListState extends State<KataList> with _Inspected<KataList> {
     }
 
     Widget buildRow(BuildContext context, Choice item) {
-      return Semantics(
-        key: widget.itemExtent == null
-            ? _rows.putIfAbsent(item.id, GlobalKey.new)
-            : ValueKey(item.id),
+      // Keep viewport keys stable for reorders. A different choice or controller
+      // needs a new recognizer and semantic node, even when the ID matches.
+      final target = Semantics(
+        key: ValueKey((controller, item)),
         container: true,
         excludeSemantics: true,
         label: item.label,
@@ -327,6 +334,12 @@ class _KataListState extends State<KataList> with _Inspected<KataList> {
             ),
           ),
         ),
+      );
+      return KeyedSubtree(
+        key: widget.itemExtent == null
+            ? _rows.putIfAbsent(item.id, GlobalKey.new)
+            : ValueKey(item.id),
+        child: target,
       );
     }
 
