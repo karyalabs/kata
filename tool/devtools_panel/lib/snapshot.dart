@@ -51,6 +51,22 @@ String _activeChoice(Map<String, dynamic> data) {
       : '$label · unselected';
 }
 
+// Stable choice numbers survive filtering and reordering.
+// Only legacy full replies carry enough information to reconstruct it.
+int? _row(Map<String, dynamic> data, String field) {
+  final id = data[field] as int?;
+  if (id == null) {
+    return null;
+  }
+  final position = data['${field}Position'] as int?;
+  if (position != null) {
+    return position;
+  }
+  final visible = data['visible'] as List?;
+  final index = visible?.indexOf(id) ?? -1;
+  return index < 0 ? null : index + 1;
+}
+
 String _actionLabel(Map<String, dynamic> action) {
   final name = action['name'] as String;
   final targets = List<int>.from(action['targets'] as List);
@@ -79,6 +95,8 @@ class Snapshot {
       groupCount = data['grouped']?['groupCount'] as int?,
       group = data['grouped']?['group'] as int?,
       active = _activeChoice(data),
+      activePosition = _row(data, 'active'),
+      anchorPosition = _row(data, 'anchor'),
       anchor = data['kind'] == 'selection'
           ? _choice(data['anchor'] as int?)
           : null,
@@ -114,6 +132,8 @@ class Snapshot {
   final int? groupCount;
   final int? group;
   final String active;
+  final int? activePosition;
+  final int? anchorPosition;
   final String? anchor;
   final String selected;
   final int visible;
@@ -168,15 +188,15 @@ class SnapshotView extends StatelessWidget {
             spacing: 40,
             runSpacing: 12,
             children: [
-              for (final (label, value) in [
-                ('Keyboard focus', snapshot.focus),
+              for (final (label, value, position) in [
+                ('Keyboard focus', snapshot.focus, null),
                 if (snapshot.groupCount != null)
-                  ('Active group', snapshot.group?.toString() ?? 'None'),
-                ('Active choice', snapshot.active),
+                  ('Active group', snapshot.group?.toString() ?? 'None', null),
+                ('Active choice', snapshot.active, snapshot.activePosition),
                 if (snapshot.anchor case final anchor?)
-                  ('Range anchor', anchor),
+                  ('Range anchor', anchor, snapshot.anchorPosition),
                 if (snapshot.groupCount == null)
-                  ('Selected', snapshot.selected),
+                  ('Selected', snapshot.selected, null),
               ])
                 Column(
                   crossAxisAlignment: CrossAxisAlignment.start,
@@ -190,6 +210,11 @@ class SnapshotView extends StatelessWidget {
                         fontSize: 18,
                       ),
                     ),
+                    if (position != null)
+                      Text(
+                        'Row $position of ${snapshot.visible}',
+                        style: theme.textTheme.bodySmall,
+                      ),
                   ],
                 ),
             ],

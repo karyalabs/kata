@@ -90,6 +90,53 @@ void main() {
     expect(find.text('#1, #2'), findsOneWidget);
   });
 
+  testWidgets('reordering updates rows without renumbering choices', (
+    tester,
+  ) async {
+    inspector.watchSelection(list);
+    list.dispatch(SelectionAction.toggle, target: 'secret');
+    list.move(1);
+    list.replaceItems(_items.reversed);
+    await _show(tester, request);
+    final active = find
+        .ancestor(of: find.text('Active choice'), matching: find.byType(Column))
+        .first;
+    final anchor = find
+        .ancestor(of: find.text('Range anchor'), matching: find.byType(Column))
+        .first;
+    expect(
+      find.descendant(of: active, matching: find.text('Row 1 of 2')),
+      findsOneWidget,
+    );
+    expect(
+      find.descendant(of: anchor, matching: find.text('Row 2 of 2')),
+      findsOneWidget,
+    );
+    expect(find.text('#2 · unselected'), findsOneWidget);
+  });
+
+  testWidgets(
+    'an older full response can locate a filtered result in a narrow panel',
+    (tester) async {
+      await tester.binding.setSurfaceSize(const Size(260, 900));
+      addTearDown(() => tester.binding.setSurfaceSize(null));
+      inspector.watchPicker(picker);
+      picker.open();
+      picker.search('Other');
+      await _show(tester, (params) async {
+        final reply = await request(params);
+        (reply['snapshot'] as Map?)?.remove('activePosition');
+        return reply;
+      });
+      expect(find.text('#2 · unselected'), findsOneWidget);
+      expect(find.text('Row 1 of 1'), findsOneWidget);
+      picker.search('missing');
+      await tester.pump(const Duration(seconds: 2));
+      await tester.pumpAndSettle();
+      expect(find.textContaining('Row '), findsNothing);
+    },
+  );
+
   testWidgets('summary reads preserve totals and fall back on older services', (
     tester,
   ) async {
@@ -106,7 +153,9 @@ void main() {
       if (!supportsSummary) {
         return result;
       }
-      final snapshot = inspector.read(id)!.toJson()..remove('visible');
+      final snapshot = inspector.read(id)!.toJson()
+        ..remove('visible')
+        ..remove('activePosition');
       return {
         ..._header,
         'snapshot': {
@@ -114,6 +163,7 @@ void main() {
           'visibleCount': 10000,
           'active': 9000,
           if (reportsMembership) 'activeSelected': true,
+          if (reportsMembership) 'activePosition': 42,
           'selectedCount': 12,
           'selected': [2, 3, 4, 5, 6],
           'actions': [
@@ -135,12 +185,14 @@ void main() {
     expect(find.text('clear'), findsOneWidget);
 
     expect(find.text('#9000 · selected'), findsOneWidget);
+    expect(find.text('Row 42 of 10000'), findsOneWidget);
 
     // An older, truncated summary does not prove that a row is unselected.
     reportsMembership = false;
     await tester.pump(const Duration(seconds: 2));
     await tester.pumpAndSettle();
     expect(find.text('#9000'), findsOneWidget);
+    expect(find.textContaining('Row '), findsNothing);
 
     supportsSummary = false;
     await tester.pump(const Duration(seconds: 2));
