@@ -424,9 +424,7 @@ final class PickerController {
 
   static Set<String> _immutableSet(Iterable<String> ids) {
     final copy = ids.toSet();
-    return copy.isEmpty
-        ? const _EmptySelectionSet()
-        : UnmodifiableSetView(copy);
+    return copy.isEmpty ? const <String>{} : UnmodifiableSetView(copy);
   }
 
   /// Apply a complete form value without committing a row or moving the cursor.
