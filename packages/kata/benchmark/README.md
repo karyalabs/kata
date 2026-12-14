@@ -171,3 +171,12 @@ Collection creation and search run outside the timed sections.
 `PickerState.visibleIndexOf` uses the snapshot's ID index directly for
 unfiltered results. Filtered results preserve source order, so a binary
 search resolves visible positions without a second map per query.
+
+## Refreshing a fully selected list
+
+Compile `packages/kata/benchmark/list_refresh.dart` with `dart compile exe`.
+The benchmark alternates a single label across two snapshots, with every
+other row disabled and all enabled rows selected. It reports the median of
+seven refreshes in microseconds after warmup. IDs and enabled flags stay
+in order, allowing the controller to keep the selection and focus order.
+A changed label still advances the revision and revokes existing ports.
