@@ -47,6 +47,16 @@ widgets, geometry, operations on the selected entity or data fetching.
 columns and Up and Down move through tasks. With vertically stacked rows,
 Up and Down switch rows. Horizontal arrows respect the text direction.
 
+Page Down advances by the number of whole groups that fit along the group
+axis, with a minimum of one. Page Up goes back. On a right-to-left board,
+Page Down advances toward the left. The cursor restores the remembered
+choice in the destination group, even if its cards are offscreen.
+
+Use `moveByGroupSlots(delta)` for this layout distance. Empty and disabled
+groups occupy space. If a page lands on one, continue in the same direction
+to an available group, stopping at the outermost available group.
+Arrow navigation uses `moveGroup(delta)` to count only available groups.
+
 Home and End move to the first and last enabled choice in the current
 group, in reading order. Returning to the group restores that choice.
 An arrow followed by End uses the new group even when Flutter has yet to

@@ -23,6 +23,7 @@ void main() {
     Axis axis = Axis.horizontal,
     bool autofocus = true,
     double width = 300,
+    bool selection = false,
   }) {
     return SizedBox(
       width: width,
@@ -32,7 +33,7 @@ void main() {
         axis: axis,
         itemExtent: 100,
         autofocus: autofocus,
-        onActivate: opened.add,
+        onActivate: selection ? null : opened.add,
         itemBuilder: (_, item, {required active, required selected}) {
           built.add(item.id);
           return Text(active ? '*${item.label}' : item.label);
@@ -54,6 +55,56 @@ void main() {
     );
     await tester.pumpAndSettle();
   }
+
+  testWidgets('page keys use whole slots in the current RTL viewport', (
+    tester,
+  ) async {
+    controller.replaceItems([
+      for (var i = 0; i < 20; i++) Choice('$i', 'Title $i', enabled: i != 1),
+    ]);
+    await mount(tester, rail(width: 350), direction: TextDirection.rtl);
+    await tester.sendKeyEvent(LogicalKeyboardKey.pageDown);
+    expect(controller.state.active, '3');
+    await tester.sendKeyEvent(LogicalKeyboardKey.pageDown);
+    await tester.sendKeyEvent(LogicalKeyboardKey.enter);
+    expect(opened, ['6']);
+    expect(controller.state.selected, isEmpty);
+    await tester.pumpAndSettle();
+    expect(find.text('*Title 6').hitTestable(), findsOneWidget);
+
+    await mount(tester, rail(width: 90), direction: TextDirection.rtl);
+    await tester.sendKeyEvent(LogicalKeyboardKey.pageUp);
+    expect(controller.state.active, '5');
+  });
+
+  testWidgets('Shift pages extend a vertical range across disabled rows', (
+    tester,
+  ) async {
+    controller.replaceItems([
+      for (var i = 0; i < 10; i++) Choice('$i', 'Title $i', enabled: i != 2),
+    ]);
+    await mount(tester, rail(axis: Axis.vertical, selection: true));
+    await tester.sendKeyDownEvent(LogicalKeyboardKey.shiftLeft);
+    await tester.sendKeyEvent(LogicalKeyboardKey.pageDown);
+    expect(controller.state.active, '3');
+    expect(controller.state.selected, orderedEquals(['0', '1', '3']));
+    await tester.sendKeyEvent(LogicalKeyboardKey.pageUp);
+    await tester.sendKeyUpEvent(LogicalKeyboardKey.shiftLeft);
+    expect(controller.state.selected, orderedEquals(['0', '1']));
+    expect(controller.state.anchor, '0');
+  });
+
+  testWidgets('paging can activate an unmounted destination immediately', (
+    tester,
+  ) async {
+    await mount(tester, rail());
+    await tester.sendKeyEvent(LogicalKeyboardKey.pageDown);
+    expect(built, isNot(contains('9999')));
+    await tester.sendKeyEvent(LogicalKeyboardKey.enter);
+    expect(opened, ['9999']);
+    await tester.pumpAndSettle();
+    expect(find.text('*Title 9999').hitTestable(), findsOneWidget);
+  });
 
   testWidgets('releasing an old press cannot open a replacement tile', (
     tester,

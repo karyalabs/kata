@@ -54,6 +54,9 @@ class KataList extends StatefulWidget {
   /// Give the list finite width and height. Every item, including disabled
   /// choices and any spacing, occupies [itemExtent] logical pixels. The
   /// controller still holds the full collection.
+  ///
+  /// Page Up and Page Down move by whole visible slots in reading order,
+  /// with a minimum of one. In selection mode Shift extends the range.
   const KataList.lazy({
     super.key,
     required this.controller,
@@ -372,6 +375,17 @@ class _KataListState extends State<KataList> with _Inspected<KataList> {
               SelectionAction.selectAll,
               origin: Origin.keyboard,
             ),
+        if (widget.itemExtent case final extent?)
+          for (final (key, direction) in const [
+            (LogicalKeyboardKey.pageUp, -1),
+            (LogicalKeyboardKey.pageDown, 1),
+          ])
+            for (final shift in [false, if (!opensItem) true])
+              SingleActivator(key, shift: shift): () => controller.moveByRows(
+                direction * _pageSize(context, widget.axis, extent),
+                extend: shift,
+                origin: Origin.keyboard,
+              ),
         for (final (key, delta) in [
           if (horizontal) ...[
             (LogicalKeyboardKey.arrowRight, rtl ? -1 : 1),

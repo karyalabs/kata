@@ -260,6 +260,23 @@ final class SelectionController {
     );
   }
 
+  /// Move by [delta] displayed rows, counting disabled rows in the distance.
+  ///
+  /// If the destination is disabled, continue in the same direction to an
+  /// enabled row. Stop at the first or last enabled row without wrapping.
+  /// As with [move], [extend] selects only enabled rows from the anchor.
+  Outcome moveByRows(
+    int delta, {
+    bool extend = false,
+    Origin origin = Origin.app,
+  }) {
+    return dispatch(
+      extend ? SelectionAction.extend : SelectionAction.highlight,
+      target: _order._moveByPosition(state.active, delta, _positions),
+      origin: origin,
+    );
+  }
+
   /// Apply one local intent. Use [replaceItems] for host collection changes.
   Outcome dispatch(
     SelectionAction action, {

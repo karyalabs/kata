@@ -138,7 +138,19 @@ final class GroupedCursor {
   /// Positive steps advance in group order, skipping groups without eligible items.
   void moveGroup(int delta) {
     _checkWritable();
-    final id = _order.move(_active?.groupId, delta);
+    _enterGroup(_order.move(_active?.groupId, delta));
+  }
+
+  /// Move by [delta] displayed groups, counting empty and disabled groups.
+  ///
+  /// An unavailable destination advances in the direction of travel, stopping
+  /// at the first or last eligible group. Restore its remembered item.
+  void moveByGroupSlots(int delta) {
+    _checkWritable();
+    _enterGroup(_order._moveByPosition(_active?.groupId, delta, _positions));
+  }
+
+  void _enterGroup(String? id) {
     if (id != null && id != _active?.groupId) {
       _active = _entry(id);
       _notify();

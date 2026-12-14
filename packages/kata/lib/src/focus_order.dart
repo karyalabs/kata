@@ -30,6 +30,40 @@ final class KataFocusOrder<T extends Object> {
     return stops[wrap ? next % stops.length : next.clamp(0, stops.length - 1)];
   }
 
+  // Layout positions include unavailable slots. Search eligible stops by
+  // their layout position so even a long disabled run takes logarithmic time.
+  T? _moveByPosition(T? from, int delta, Map<T, int> positions) {
+    final start = positions[from];
+    if (start == null) {
+      return null;
+    }
+    // Clamp before adding to avoid overflowing a large signed delta.
+    if (delta >= positions[stops.last]! - start) {
+      return stops.last;
+    }
+    if (delta <= positions[stops.first]! - start) {
+      return stops.first;
+    }
+
+    final target = start + delta;
+    var low = 0;
+    var high = stops.length - 1;
+    while (low < high) {
+      final mid = (low + high) ~/ 2;
+      if (positions[stops[mid]]! < target) {
+        low = mid + 1;
+      } else {
+        high = mid;
+      }
+    }
+    // The lower bound is the next stop. Backward moves need its predecessor
+    // only when the exact destination is unavailable.
+    if (delta < 0 && positions[stops[low]]! != target) {
+      return stops[low - 1];
+    }
+    return stops[low];
+  }
+
   // Both endpoints are eligible. A reverse gesture still yields reading order.
   (int start, int end) _rangeBounds(T anchor, T target) {
     final from = _indices[anchor]!;
