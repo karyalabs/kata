@@ -33,6 +33,9 @@ class KataGroupedList extends StatefulWidget {
   final double itemExtent;
   final bool autofocus;
   final FocusNode? focusNode;
+
+  /// Called for the current choice. Replacing a [ChoiceGroup] or the [cursor]
+  /// cancels pending taps on its cards, even when the IDs are reused.
   final ValueChanged<GroupedLocation> onActivate;
 
   /// Place the supplied list once, with bounded dimensions.
@@ -206,20 +209,25 @@ class _KataGroupedListState extends State<KataGroupedList> {
       widget.onActivate(location);
     }
 
-    return Semantics(
+    // The viewport follows item IDs through reorders. A new group or cursor
+    // needs its own tap recognizer and semantic node, even if those IDs match.
+    return KeyedSubtree(
       key: ValueKey(item.id),
-      container: true,
-      excludeSemantics: true,
-      label: '${group.label}, ${item.label}',
-      button: true,
-      enabled: item.enabled,
-      focusable: item.enabled,
-      focused: focused,
-      onTap: item.enabled ? activate : null,
-      child: GestureDetector(
-        behavior: HitTestBehavior.opaque,
+      child: Semantics(
+        key: ValueKey((cursor, group)),
+        container: true,
+        excludeSemantics: true,
+        label: '${group.label}, ${item.label}',
+        button: true,
+        enabled: item.enabled,
+        focusable: item.enabled,
+        focused: focused,
         onTap: item.enabled ? activate : null,
-        child: widget.itemBuilder(context, group, item, active: focused),
+        child: GestureDetector(
+          behavior: HitTestBehavior.opaque,
+          onTap: item.enabled ? activate : null,
+          child: widget.itemBuilder(context, group, item, active: focused),
+        ),
       ),
     );
   }
