@@ -124,4 +124,44 @@ void main() {
       expect(picker.state.isOpen, isFalse);
     },
   );
+
+  test(
+    'delta selection preserves insertion order across compaction and snapshots',
+    () {
+      final items = [for (var i = 0; i < 120; i++) Choice('id-$i', 'Row $i')];
+      final picker = PickerController(items, mode: PickerMode.multiple);
+      addTearDown(picker.dispose);
+      picker.open();
+
+      final expected = <String>[];
+      final snapshots = <(PickerState, List<String>)>[];
+      for (var i = 0; i < 90; i++) {
+        final id = 'id-$i';
+        picker.commit(target: id);
+        expected.add(id);
+        if (i == 10 || i == 65) {
+          snapshots.add((picker.state, List.of(expected)));
+        }
+      }
+
+      // Remove and re-add items across the 64-edit compaction boundary.
+      for (final i in [0, 5, 30, 64, 89]) {
+        final id = 'id-$i';
+        picker.remove(id);
+        expected.remove(id);
+      }
+      for (final i in [30, 0, 95, 96]) {
+        final id = 'id-$i';
+        picker.commit(target: id);
+        expected.add(id);
+      }
+
+      expect(picker.state.selected, orderedEquals(expected));
+      expect(picker.selectedItems.map((e) => e.id), orderedEquals(expected));
+      expect(() => picker.state.selected.clear(), throwsUnsupportedError);
+      for (final (snapshot, order) in snapshots) {
+        expect(snapshot.selected, orderedEquals(order));
+      }
+    },
+  );
 }
