@@ -34,25 +34,6 @@ abstract final class _UnmodifiableSelectionSet extends SetBase<String> {
   Set<String> toSet() => Set<String>.of(this);
 }
 
-final class _EmptySelectionSet extends _UnmodifiableSelectionSet {
-  const _EmptySelectionSet();
-
-  @override
-  int get length => 0;
-
-  @override
-  bool contains(Object? element) => false;
-
-  @override
-  String? lookup(Object? element) => null;
-
-  @override
-  Iterator<String> get iterator => const Iterable<String>.empty().iterator;
-
-  @override
-  Set<String> toSet() => <String>{};
-}
-
 /// Contiguous selection range backed directly by [KataFocusOrder].
 final class _RangeSelectionSet extends _UnmodifiableSelectionSet {
   const _RangeSelectionSet(this._order, this._start, this._end)
@@ -81,61 +62,33 @@ final class _RangeSelectionSet extends _UnmodifiableSelectionSet {
   }
 
   @override
-  Iterator<String> get iterator => _RangeIterator(_order.stops, _start, _end);
-
-  @override
-  Set<String> toSet() => {for (var i = _start; i <= _end; i++) _order.stops[i]};
+  Iterator<String> get iterator =>
+      _order.stops.getRange(_start, _end + 1).iterator;
 
   _BitSetSelectionSet toBitSet() =>
       _BitSetSelectionSet.fromRange(_order, _start, _end);
 }
 
-final class _RangeIterator implements Iterator<String> {
-  _RangeIterator(this._stops, int start, this._end) : _next = start;
-
-  final List<String> _stops;
-  final int _end;
-  int _next;
-  String? _current;
-
-  @override
-  String get current => _current as String;
-
-  @override
-  bool moveNext() {
-    if (_next > _end) {
-      _current = null;
-      return false;
-    }
-    _current = _stops[_next++];
-    return true;
-  }
-}
-
-/// Persistent two-level bitset over [KataFocusOrder] indices.
+/// Persistent chunked bitset over [KataFocusOrder] indices.
 ///
-/// Leaves hold 512 bits (16 x 32-bit words); mid nodes hold 32 leaves
-/// (16,384 bits). Edits copy only the path to the modified leaf.
+/// Each chunk holds 2,048 bits (64 unsigned 32-bit words). Edits copy only
+/// the chunk pointer array and the single touched chunk.
 final class _BitSetSelectionSet extends _UnmodifiableSelectionSet {
-  _BitSetSelectionSet._(this._order, this._top, this.length);
+  _BitSetSelectionSet._(this._order, this._chunks, this.length);
 
-  static final List<int> _fullLeaf = List<int>.filled(16, 0xFFFFFFFF);
-  static final List<List<int>?> _fullMid = List<List<int>?>.filled(
-    32,
-    _fullLeaf,
-  );
+  static final List<int> _fullChunk = List<int>.filled(64, 0xFFFFFFFF);
 
   final KataFocusOrder<String> _order;
-  final List<List<List<int>?>?> _top;
+  final List<List<int>?> _chunks;
 
   @override
   final int length;
 
   factory _BitSetSelectionSet.empty(KataFocusOrder<String> order) {
-    final topLength = (order.stops.length + 16383) >> 14;
+    final chunkCount = (order.stops.length + 2047) >> 11;
     return _BitSetSelectionSet._(
       order,
-      List<List<List<int>?>?>.filled(topLength, null),
+      List<List<int>?>.filled(chunkCount, null),
       0,
     );
   }
@@ -144,27 +97,25 @@ final class _BitSetSelectionSet extends _UnmodifiableSelectionSet {
     KataFocusOrder<String> order,
     Iterable<String> ids,
   ) {
-    final topLength = (order.stops.length + 16383) >> 14;
-    final top = List<List<List<int>?>?>.filled(topLength, null);
+    final chunkCount = (order.stops.length + 2047) >> 11;
+    final chunks = List<List<int>?>.filled(chunkCount, null);
     var count = 0;
     for (final id in ids) {
       final index = order._indices[id];
       if (index == null) {
         continue;
       }
-      final topIndex = index >> 14;
-      final midIndex = (index >> 9) & 31;
-      final wordIndex = (index >> 5) & 15;
+      final chunkIndex = index >> 11;
+      final wordIndex = (index >> 5) & 63;
       final bit = 1 << (index & 31);
-      final mid = top[topIndex] ??= List<List<int>?>.filled(32, null);
-      final leaf = mid[midIndex] ??= List<int>.filled(16, 0);
-      final word = leaf[wordIndex];
+      final chunk = chunks[chunkIndex] ??= List<int>.filled(64, 0);
+      final word = chunk[wordIndex];
       if ((word & bit) == 0) {
-        leaf[wordIndex] = (word | bit) >>> 0;
+        chunk[wordIndex] = (word | bit) >>> 0;
         count++;
       }
     }
-    return _BitSetSelectionSet._(order, top, count);
+    return _BitSetSelectionSet._(order, chunks, count);
   }
 
   factory _BitSetSelectionSet.fromRange(
@@ -172,126 +123,69 @@ final class _BitSetSelectionSet extends _UnmodifiableSelectionSet {
     int start,
     int end,
   ) {
-    final topLength = (order.stops.length + 16383) >> 14;
-    final top = List<List<List<int>?>?>.filled(topLength, null);
-    final firstTop = start >> 14;
-    final lastTop = end >> 14;
-    for (var t = firstTop; t <= lastTop; t++) {
-      final topStart = t << 14;
-      final topEnd = topStart + 16383;
-      if (topStart >= start && topEnd <= end) {
-        top[t] = _fullMid;
+    final chunkCount = (order.stops.length + 2047) >> 11;
+    final chunks = List<List<int>?>.filled(chunkCount, null);
+    final first = start >> 11;
+    final last = end >> 11;
+    for (var c = first; c <= last; c++) {
+      final chunkStart = c << 11;
+      final chunkEnd = chunkStart + 2047;
+      if (chunkStart >= start && chunkEnd <= end) {
+        chunks[c] = _fullChunk;
         continue;
       }
-      final mid = List<List<int>?>.filled(32, null);
-      top[t] = mid;
-      final mStart = start > topStart ? (start - topStart) >> 9 : 0;
-      final mEnd = end < topEnd ? (end - topStart) >> 9 : 31;
-      for (var m = mStart; m <= mEnd; m++) {
-        final leafStart = topStart + (m << 9);
-        final leafEnd = leafStart + 511;
-        if (leafStart >= start && leafEnd <= end) {
-          mid[m] = _fullLeaf;
+      final chunk = List<int>.filled(64, 0);
+      chunks[c] = chunk;
+      final lo = start > chunkStart ? start - chunkStart : 0;
+      final hi = end < chunkEnd ? end - chunkStart : 2047;
+      final wLo = lo >> 5;
+      final wHi = hi >> 5;
+      for (var w = wLo; w <= wHi; w++) {
+        if (w > wLo && w < wHi) {
+          chunk[w] = 0xFFFFFFFF;
           continue;
         }
-        final leaf = List<int>.filled(16, 0);
-        mid[m] = leaf;
-        final lo = start > leafStart ? start - leafStart : 0;
-        final hi = end < leafEnd ? end - leafStart : 511;
-        final wLo = lo >> 5;
-        final wHi = hi >> 5;
-        for (var w = wLo; w <= wHi; w++) {
-          if (w > wLo && w < wHi) {
-            leaf[w] = 0xFFFFFFFF;
-            continue;
-          }
-          final bitStart = w == wLo ? (lo & 31) : 0;
-          final bitEnd = w == wHi ? (hi & 31) : 31;
-          final bits = bitEnd - bitStart + 1;
-          leaf[w] = bits == 32
-              ? 0xFFFFFFFF
-              : ((((1 << bits) - 1) << bitStart) >>> 0);
-        }
+        final bitStart = w == wLo ? (lo & 31) : 0;
+        final bitEnd = w == wHi ? (hi & 31) : 31;
+        final bits = bitEnd - bitStart + 1;
+        chunk[w] = bits == 32
+            ? 0xFFFFFFFF
+            : ((((1 << bits) - 1) << bitStart) >>> 0);
       }
     }
-    return _BitSetSelectionSet._(order, top, end - start + 1);
+    return _BitSetSelectionSet._(order, chunks, end - start + 1);
   }
 
   bool containsIndex(int index) {
-    final mid = _top[index >> 14];
-    if (mid == null) {
-      return false;
-    }
-    final leaf = mid[(index >> 9) & 31];
-    if (leaf == null) {
-      return false;
-    }
-    return (leaf[(index >> 5) & 15] & (1 << (index & 31))) != 0;
+    final chunk = _chunks[index >> 11];
+    return chunk != null &&
+        (chunk[(index >> 5) & 63] & (1 << (index & 31))) != 0;
   }
 
-  _UnmodifiableSelectionSet withAdded(int index) {
-    final topIndex = index >> 14;
-    final midIndex = (index >> 9) & 31;
-    final wordIndex = (index >> 5) & 15;
-    final bit = 1 << (index & 31);
-
-    final nextTop = List<List<List<int>?>?>.of(_top);
-    final oldMid = _top[topIndex];
-    final nextMid = oldMid == null
-        ? List<List<int>?>.filled(32, null)
-        : List<List<int>?>.of(oldMid);
-    final oldLeaf = nextMid[midIndex];
-    final nextLeaf = oldLeaf == null
-        ? List<int>.filled(16, 0)
-        : List<int>.of(oldLeaf, growable: false);
-
-    nextLeaf[wordIndex] = (nextLeaf[wordIndex] | bit) >>> 0;
-    nextMid[midIndex] = nextLeaf;
-    nextTop[topIndex] = nextMid;
-    return _BitSetSelectionSet._(_order, nextTop, length + 1);
+  Set<String> withAdded(int index) {
+    final chunkIndex = index >> 11;
+    final wordIndex = (index >> 5) & 63;
+    final nextChunks = List<List<int>?>.of(_chunks);
+    final oldChunk = _chunks[chunkIndex];
+    final nextChunk = oldChunk == null
+        ? List<int>.filled(64, 0)
+        : List<int>.of(oldChunk, growable: false);
+    nextChunk[wordIndex] = (nextChunk[wordIndex] | (1 << (index & 31))) >>> 0;
+    nextChunks[chunkIndex] = nextChunk;
+    return _BitSetSelectionSet._(_order, nextChunks, length + 1);
   }
 
-  _UnmodifiableSelectionSet withRemoved(int index) {
+  Set<String> withRemoved(int index) {
     if (length == 1) {
-      return const _EmptySelectionSet();
+      return const <String>{};
     }
-    final topIndex = index >> 14;
-    final midIndex = (index >> 9) & 31;
-    final wordIndex = (index >> 5) & 15;
-    final bit = 1 << (index & 31);
-
-    final nextTop = List<List<List<int>?>?>.of(_top);
-    final nextMid = List<List<int>?>.of(_top[topIndex]!);
-    final nextLeaf = List<int>.of(nextMid[midIndex]!, growable: false);
-
-    final nextWord = (nextLeaf[wordIndex] ^ bit) >>> 0;
-    if (nextWord == 0 && _isZeroLeaf(nextLeaf, except: wordIndex)) {
-      nextMid[midIndex] = null;
-      nextTop[topIndex] = _isEmptyMid(nextMid) ? null : nextMid;
-    } else {
-      nextLeaf[wordIndex] = nextWord;
-      nextMid[midIndex] = nextLeaf;
-      nextTop[topIndex] = nextMid;
-    }
-    return _BitSetSelectionSet._(_order, nextTop, length - 1);
-  }
-
-  static bool _isZeroLeaf(List<int> leaf, {required int except}) {
-    for (var i = 0; i < 16; i++) {
-      if (i != except && leaf[i] != 0) {
-        return false;
-      }
-    }
-    return true;
-  }
-
-  static bool _isEmptyMid(List<List<int>?> mid) {
-    for (var i = 0; i < 32; i++) {
-      if (mid[i] != null) {
-        return false;
-      }
-    }
-    return true;
+    final chunkIndex = index >> 11;
+    final wordIndex = (index >> 5) & 63;
+    final nextChunks = List<List<int>?>.of(_chunks);
+    final nextChunk = List<int>.of(_chunks[chunkIndex]!, growable: false);
+    nextChunk[wordIndex] = (nextChunk[wordIndex] ^ (1 << (index & 31))) >>> 0;
+    nextChunks[chunkIndex] = nextChunk;
+    return _BitSetSelectionSet._(_order, nextChunks, length - 1);
   }
 
   @override
@@ -310,19 +204,18 @@ final class _BitSetSelectionSet extends _UnmodifiableSelectionSet {
   }
 
   @override
-  Iterator<String> get iterator => _BitSetIterator(_order.stops, _top);
+  Iterator<String> get iterator => _BitSetIterator(_order.stops, _chunks);
 }
 
 final class _BitSetIterator implements Iterator<String> {
-  _BitSetIterator(this._stops, this._top);
+  _BitSetIterator(this._stops, this._chunks);
 
   final List<String> _stops;
-  final List<List<List<int>?>?> _top;
-  int _topIndex = 0;
-  int _midIndex = 0;
+  final List<List<int>?> _chunks;
+  int _chunkIndex = 0;
   int _wordIndex = 0;
   int _word = 0;
-  int _base = 0;
+  int _bit = 0;
   String? _current;
 
   @override
@@ -336,74 +229,37 @@ final class _BitSetIterator implements Iterator<String> {
         return false;
       }
     }
-    final bit = _trailingZeroCount(_word);
-    _word = (_word ^ (1 << bit)) >>> 0;
-    _current = _stops[_base + bit];
+    while ((_word & 1) == 0) {
+      _word >>>= 1;
+      _bit++;
+    }
+    _current = _stops[_bit++];
+    _word >>>= 1;
     return true;
   }
 
   bool _advanceWord() {
-    while (_topIndex < _top.length) {
-      final mid = _top[_topIndex];
-      if (mid == null) {
-        _topIndex++;
-        _midIndex = 0;
-        _wordIndex = 0;
-        continue;
-      }
-      while (_midIndex < 32) {
-        final leaf = mid[_midIndex];
-        if (leaf == null) {
-          _midIndex++;
-          _wordIndex = 0;
-          continue;
-        }
-        while (_wordIndex < 16) {
-          final w = leaf[_wordIndex];
+    while (_chunkIndex < _chunks.length) {
+      final chunk = _chunks[_chunkIndex];
+      if (chunk != null) {
+        while (_wordIndex < 64) {
+          final w = chunk[_wordIndex];
           final wordIndex = _wordIndex++;
           if (w != 0) {
             _word = w;
-            _base = (_topIndex << 14) + (_midIndex << 9) + (wordIndex << 5);
+            _bit = (_chunkIndex << 11) + (wordIndex << 5);
             return true;
           }
         }
-        _midIndex++;
-        _wordIndex = 0;
       }
-      _topIndex++;
-      _midIndex = 0;
+      _chunkIndex++;
       _wordIndex = 0;
     }
     return false;
   }
-
-  static int _trailingZeroCount(int word) {
-    var count = 0;
-    var x = word;
-    if ((x & 0xFFFF) == 0) {
-      count += 16;
-      x >>>= 16;
-    }
-    if ((x & 0xFF) == 0) {
-      count += 8;
-      x >>>= 8;
-    }
-    if ((x & 0xF) == 0) {
-      count += 4;
-      x >>>= 4;
-    }
-    if ((x & 0x3) == 0) {
-      count += 2;
-      x >>>= 2;
-    }
-    if ((x & 0x1) == 0) {
-      count += 1;
-    }
-    return count;
-  }
 }
 
-bool _sameSelection(_UnmodifiableSelectionSet a, _UnmodifiableSelectionSet b) {
+bool _sameSelection(Set<String> a, Set<String> b) {
   if (identical(a, b)) {
     return true;
   }
@@ -481,7 +337,7 @@ final class _OrderedDeltaSet extends _UnmodifiableSelectionSet {
 
   Set<String> _withRemoved(String id) {
     if (length == 1) {
-      return const _EmptySelectionSet();
+      return const <String>{};
     }
     if (_removed.length + _added.length >= _compactionLimit) {
       return UnmodifiableSetView({...this}..remove(id));
