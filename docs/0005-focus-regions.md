@@ -73,7 +73,10 @@ Both ordered and spatial regions skip fields under Flutter's `Offstage`
 when choosing an entry. If a region rebuild removes, disables or hides the
 focused field, the region prefers an eligible sibling in the same group.
 If no field in the group remains eligible, it restores a neighboring group.
-A field clipped by scrolling can still receive focus and scroll into view.
+A newer host focus request takes precedence when a field goes offstage.
+If every field is hidden, the region releases focus to the enclosing scope
+so the hidden control no longer receives keys. A field clipped by scrolling
+can still receive focus and scroll into view.
 
 This applies to region entry and arrows. Flutter still handles Tab and
 explicit focus requests. Use `ExcludeFocus` when a mounted subtree must
@@ -96,8 +99,8 @@ also stay out of Flutter's own traversal.
 When a focused group disappears during a region rebuild, the region waits
 for Flutter to attach the new children. `KataFocusOrder.restore` tries the
 next survivor in the previous order, then a previous survivor, then the first
-new stop. With no eligible destination it makes no request. The app still
-decides what happens if the entire region leaves the screen.
+new stop. With no eligible destination it does not choose an outside control.
+The app decides where focus goes if the entire region leaves the screen.
 
 ## Verify it in Kata TV
 

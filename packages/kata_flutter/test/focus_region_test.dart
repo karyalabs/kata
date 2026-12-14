@@ -125,6 +125,30 @@ void main() {
   for (final spatial in [false, true]) {
     final mode = spatial ? 'spatial' : 'ordered';
 
+    testWidgets('$mode releases focus when the last visible field is hidden', (
+      tester,
+    ) async {
+      await mountFields(tester, spatial: spatial, hidden: {'b', 'c', 'd'});
+      expectFocus('a');
+
+      await mountFields(tester, spatial: spatial, hidden: {'a', 'b', 'c', 'd'});
+      expect(nodes['a']!.hasFocus, isFalse);
+      expect(nodes['outside']!.hasFocus, isFalse);
+    });
+
+    testWidgets('$mode respects a host focus request while hiding a group', (
+      tester,
+    ) async {
+      await mountFields(tester, spatial: spatial);
+      expectFocus('a');
+
+      WidgetsBinding.instance.addPostFrameCallback((_) {
+        nodes['outside']!.requestFocus();
+      });
+      await mountFields(tester, spatial: spatial, hidden: {'a'});
+      expectFocus('outside');
+    });
+
     testWidgets('$mode entry skips hidden fields and entire hidden groups', (
       tester,
     ) async {
@@ -215,6 +239,45 @@ void main() {
       expectFocus('outside');
     });
   }
+
+  testWidgets('Enter cannot activate a button after the region goes offstage', (
+    tester,
+  ) async {
+    var calls = 0;
+    Future<void> showButton({required bool hidden}) async {
+      await tester.pumpWidget(
+        WidgetsApp(
+          color: const Color(0xffffffff),
+          builder: (_, _) => Offstage(
+            offstage: hidden,
+            child: KataFocusRegion(
+              autofocus: true,
+              groups: [
+                KataFocusGroup(
+                  id: 'save',
+                  child: KataFocusTarget(
+                    label: 'Save',
+                    onActivate: () => calls++,
+                    builder: (_, {required focused}) => const Text('Save'),
+                  ),
+                ),
+              ],
+              builder: (_, groups) => groups.single,
+            ),
+          ),
+        ),
+      );
+      await tester.pumpAndSettle();
+    }
+
+    await showButton(hidden: false);
+    await press(tester, LogicalKeyboardKey.enter);
+    expect(calls, 1);
+
+    await showButton(hidden: true);
+    await press(tester, LogicalKeyboardKey.enter);
+    expect(calls, 1);
+  });
 
   testWidgets('skips disabled groups and stops at edges without trapping Tab', (
     tester,
