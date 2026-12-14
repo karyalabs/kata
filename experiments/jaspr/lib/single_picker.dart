@@ -77,6 +77,8 @@ class _SinglePickerState extends State<SinglePicker> {
     _subscription = _picker.events.listen(_onTransition);
     if (_picker.state.isOpen) {
       _syncEditor();
+      // Swapping open controllers can reuse the already focused editor.
+      context.binding.addPostFrameCallback(_revealActive);
     }
   }
 
@@ -99,6 +101,12 @@ class _SinglePickerState extends State<SinglePicker> {
       _syncEditor();
     }
     if (event.before.isOpen == event.after.isOpen) {
+      // A filter or refresh can move the same active ID to a different row.
+      if (event.after.isOpen &&
+          (event.before.active != event.after.active ||
+              !identical(event.before.visible, event.after.visible))) {
+        context.binding.addPostFrameCallback(_revealActive);
+      }
       return;
     }
 
@@ -179,9 +187,7 @@ class _SinglePickerState extends State<SinglePicker> {
             origin: Origin.keyboard,
           ),
         };
-        if (outcome == Outcome.changed) {
-          context.binding.addPostFrameCallback(_revealActive);
-        } else {
+        if (outcome != Outcome.changed) {
           // A clamped move has no render to wait for.
           _revealActive();
         }
@@ -290,6 +296,7 @@ class _SinglePickerState extends State<SinglePicker> {
         'autocomplete': 'off',
       },
       events: {
+        'focus': (_) => _revealActive(),
         'input': _onInput,
         'compositionend': (_) => _syncQuery(),
         'keydown': _onKey,

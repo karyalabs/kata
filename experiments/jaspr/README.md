@@ -86,8 +86,11 @@ request. If the parent moves focus to another control before the render
 finishes, the picker respects that destination on both open and commit.
 For example, a form can focus the next field immediately after a choice.
 Mounting an already open controller displays its query without
-taking focus from another control. A caller can keep the controller while
-the view is absent and dispose it when finished.
+taking focus from another control. Once the editor gains focus, the view
+scrolls the active option into view. Filtering, refreshing and switching
+controllers can change the option's position, so the view checks visibility
+after rendering while the editor still owns focus. A caller can keep the
+controller while the view is absent and dispose it when finished.
 
 The check script also builds a [second host](lib/controlled.dart) under
 `build/controlled`. Serve that directory as its own web root. It exercises
@@ -126,7 +129,7 @@ Shift+Tab from Source must leave the document. From Destination it must land
 on Source. The runner probes link behavior on an unrelated page.
 
 On Dart 3.14.3 with Jaspr 0.23.5, the initial HTML took 1,460 bytes and the
-standalone optimized JavaScript took 147,656 bytes (46,784 bytes gzip).
+standalone optimized JavaScript took 152,380 bytes (48,271 bytes gzip).
 The script includes the framework, host and controller. The stylesheet is
 separate. The command prints fresh sizes for each build.
 
