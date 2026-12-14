@@ -59,6 +59,13 @@ server and client. The parent owns every visible and accessible phrase through a
 `PickerLabels` record. See the [project labels](lib/project_labels.dart)
 and the [French and English city labels](lib/controlled.dart).
 
+Each field renders a blank `role="status"` region on the server. While the
+picker is open, filtering and async collection refreshes update that region.
+The host supplies `available(count)` for the number of enabled matches,
+`unavailable` when all matches are disabled and `empty` when no rows match.
+Only the empty message is visible. Moving the cursor leaves the announcement
+unchanged, and closing the picker clears it.
+
 ```dart
 final source = PickerController(const [
   Choice('atlas', 'Atlas'),
@@ -118,8 +125,8 @@ These runs skip the Chromium-only composition case. When WebKit skips links,
 Shift+Tab from Source must leave the document. From Destination it must land
 on Source. The runner probes link behavior on an unrelated page.
 
-On Dart 3.14.3 with Jaspr 0.23.5, the initial HTML took 1,279 bytes and the
-standalone optimized JavaScript took 147,046 bytes (46,593 bytes gzip).
+On Dart 3.14.3 with Jaspr 0.23.5, the initial HTML took 1,460 bytes and the
+standalone optimized JavaScript took 147,656 bytes (46,784 bytes gzip).
 The script includes the framework, host and controller. The stylesheet is
 separate. The command prints fresh sizes for each build.
 

@@ -7,6 +7,7 @@ import 'package:universal_web/web.dart' as web;
 
 /// The host supplies complete phrases so each language controls word order.
 /// The trigger receives the selected label or the prompt when empty.
+/// Available counts include only enabled matches. The host owns plural rules.
 typedef PickerLabels = ({
   String field,
   String prompt,
@@ -16,6 +17,8 @@ typedef PickerLabels = ({
   String listbox,
   String Function(String label) disabled,
   String empty,
+  String unavailable,
+  String Function(int count) available,
 });
 
 /// A single-choice view. Its parent owns the controller and its lifetime.
@@ -279,6 +282,17 @@ class _SinglePickerState extends State<SinglePicker> {
     );
   }
 
+  String _resultStatus(PickerState state) {
+    if (!state.isOpen) {
+      return '';
+    }
+    if (state.visible.isEmpty) {
+      return _labels.empty;
+    }
+    final count = state.visible.where((item) => item.enabled).length;
+    return count == 0 ? _labels.unavailable : _labels.available(count);
+  }
+
   @override
   Component build(BuildContext context) {
     final state = _picker.state;
@@ -306,9 +320,16 @@ class _SinglePickerState extends State<SinglePicker> {
           attributes: {'role': 'listbox', 'aria-label': _labels.listbox},
           state.visible.map(_option).toList(),
         ),
-        if (state.visible.isEmpty)
-          p(attributes: const {'role': 'status'}, [.text(_labels.empty)]),
       ],
+      // Mount the live region before its first message. Only the empty
+      // result needs a visible paragraph alongside the listbox.
+      p(
+        key: const Key('status'),
+        id: _id('status'),
+        classes: state.isOpen && state.visible.isEmpty ? null : 'sr-only',
+        attributes: const {'role': 'status', 'aria-atomic': 'true'},
+        [.text(_resultStatus(state))],
+      ),
     ]);
   }
 }
