@@ -58,6 +58,11 @@ void main() {
   focus leaves. A focused search field can have zero active results.
   A list also reports its range anchor. Toggling a row off can leave it
   as the anchor, and moving the cursor alone preserves that anchor.
+- `activePosition` and `anchorPosition` give the current one-based rows in
+  `visible`, counting disabled rows. For example, filtering a picker down to
+  its third choice keeps `active` at 3 and changes `activePosition` to 1.
+  Both full and summary responses omit positions that do not apply. Older
+  services omit both fields. Grouped cursors use `grouped` instead.
 - Actions describe supported operations. An empty target list means a
   component-level operation such as search. A permitted operation can
   still be a no-op. The inspector has no action dispatch API.
