@@ -128,7 +128,7 @@ final class BrowserPicker {
   }
 
   void _onKey(KeyboardEvent event) {
-    if (event.isComposing || event.ctrlKey || event.altKey || event.metaKey) {
+    if (_isImeKey(event) || event.ctrlKey || event.altKey || event.metaKey) {
       return;
     }
 

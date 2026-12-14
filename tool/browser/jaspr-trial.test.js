@@ -3,7 +3,7 @@ import { readFile } from 'node:fs/promises';
 import { fileURLToPath } from 'node:url';
 import { after, before, test } from 'node:test';
 import { launchKeyboardBrowser, pressPickerKey } from './keyboard-browser.js';
-import { checkComposition } from './composition.js';
+import { checkComposition, checkImeKeys } from './composition.js';
 
 const build = new URL('../../experiments/jaspr/build/', import.meta.url);
 const fixture = new URL(
@@ -476,4 +476,10 @@ test('a localized city picker keeps its editor and choice when copy changes', as
   await toggleLanguage();
   assert.equal(await trigger.getAttribute('aria-label'), 'Ville de livraison, Lille');
   assert.equal(await trigger.textContent(), 'Lille');
+});
+
+test('the Jaspr editor leaves IME boundary keys to the browser', async (t) => {
+  const page = await load(t);
+  await page.locator('#source-trigger').click();
+  await checkImeKeys(page.locator('#source-editor'));
 });

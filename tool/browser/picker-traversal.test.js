@@ -2,6 +2,7 @@ import assert from 'node:assert/strict';
 import { readFile } from 'node:fs/promises';
 import { after, before, test } from 'node:test';
 import { launchKeyboardBrowser, pressPickerKey } from './keyboard-browser.js';
+import { checkImeKeys } from './composition.js';
 
 const lab = new URL('../../build/site/kata/app/index.html', import.meta.url);
 const fixture = new URL(
@@ -140,4 +141,13 @@ test('example navigation follows fragment aliases and browser history', async (t
   assert.equal(await current.getAttribute('href'), '#list');
   await page.evaluate(() => { location.hash = '#unknown'; });
   await current.waitFor({ state: 'detached' });
+});
+
+test('the list and editor leave IME boundary keys to the browser', async (t) => {
+  const page = await browser.newPage();
+  t.after(() => page.close());
+  await page.goto(lab.href);
+  await checkImeKeys(page.locator('#projects'));
+  await page.locator('#picker-trigger').click();
+  await checkImeKeys(page.locator('#picker-search'));
 });

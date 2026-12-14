@@ -10,6 +10,11 @@ part 'browser_picker.dart';
 
 HTMLElement element(String id) => document.getElementById(id)! as HTMLElement;
 
+// The first and last IME keystrokes can fall outside composition events.
+// In that case the legacy Process key code is the only signal.
+bool _isImeKey(KeyboardEvent event) =>
+    event.isComposing || event.keyCode == 229;
+
 void main() {
   final view = BrowserLab();
   view.mount();
@@ -192,7 +197,7 @@ final class BrowserLab {
   }
 
   void _onKey(KeyboardEvent event) {
-    if (event.altKey || event.isComposing) {
+    if (event.altKey || _isImeKey(event)) {
       return;
     }
 
