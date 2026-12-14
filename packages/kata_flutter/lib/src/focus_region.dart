@@ -6,6 +6,8 @@ part of '../kata_flutter.dart';
 /// Entry uses its last focused descendant, falling back to the first eligible
 /// descendant. If a region rebuild removes the focused field, disables it
 /// or hides it with [Offstage], the region prefers an eligible sibling.
+/// A newer host request takes precedence over offstage recovery. If no
+/// destination remains, the hidden field releases focus to its scope.
 /// Disabled groups stay visible but cannot receive focus.
 class KataFocusGroup {
   const KataFocusGroup({
@@ -192,23 +194,34 @@ class _KataFocusRegionState extends State<KataFocusRegion> {
       if (!mounted || ModalRoute.isCurrentOf(context) == false) {
         return;
       }
-      if (_eligible(source)) {
-        // Detaching a field clears primary focus immediately. Disabling it
-        // or putting it offstage can leave the node attached until this check.
-        final anchor = _anchors[source]!;
-        final current = FocusManager.instance.primaryFocus;
-        if (current != null && !anchor.hasFocus) {
+      final anchor = _anchors[source];
+      final current = primaryFocus;
+      if (current != null && anchor?.hasFocus != true) {
+        return;
+      }
+
+      // A detached field clears primary focus immediately. An offstage field
+      // stays attached, even while a host focus request is still pending.
+      final hidden = current != null && !_isOnstage(current);
+      if (hidden) {
+        FocusManager.instance.applyFocusChangesIfNeeded();
+        if (primaryFocus != current) {
           return;
         }
-        if (current == null ||
-            !current.canRequestFocus ||
-            !_isOnstage(current)) {
-          _requestEntry(anchor.entry);
+      }
+
+      if (_eligible(source)) {
+        if (current == null || !current.canRequestFocus || hidden) {
+          _requestEntry(anchor?.entry);
         }
         return;
       }
       final destination = _available().restore(source, previous: previous);
-      _requestEntry(_anchors[destination]?.entry);
+      if (destination != null) {
+        _requestEntry(_anchors[destination]?.entry);
+      } else if (hidden) {
+        current.unfocus();
+      }
     });
   }
 
