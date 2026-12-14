@@ -41,7 +41,7 @@ final class ListTypeahead {
   int? _revision;
   int? _matchIndex;
   List<Choice>? _indexedRows;
-  Map<int, List<int>>? _buckets;
+  final _buckets = <int, _InitialBucket>{};
 
   /// Discard any pending prefix without changing the cursor.
   void reset() {
@@ -122,17 +122,37 @@ final class ListTypeahead {
       return _matchCustom(rows, prefix, origin);
     }
 
-    // State items are immutable; invalidate only when replaced.
     if (!identical(rows, _indexedRows)) {
-      _indexedRows = null;
-      _buckets = null;
+      _indexedRows = rows;
+      _buckets.clear();
     }
-    final asciiPrefix = _isAscii(prefix);
-    final cached = _buckets;
-    if (cached != null) {
-      return _matchIndexed(cached, rows, prefix, origin, asciiPrefix);
+
+    final initial = prefix.codeUnitAt(0);
+    final ascii = _isAscii(prefix);
+    final bucket = _buckets[initial];
+    if (bucket != null && bucket.covers(origin, rows.length)) {
+      return bucket.match(rows, prefix, origin, ascii);
     }
-    return _matchLinearOrIndex(rows, prefix, origin, asciiPrefix);
+
+    // Avoid allocating an index for nearby matches. If navigation jumped
+    // past the indexed portion, start a new scan at the actual cursor.
+    final limit = rows.length < _indexThreshold ? rows.length : _indexThreshold;
+    for (var offset = 0; offset < limit; offset++) {
+      final index = (origin + offset) % rows.length;
+      final item = rows[index];
+      if (item.enabled && _startsWithIgnoreCase(item.label, prefix, ascii)) {
+        return index;
+      }
+    }
+    if (rows.length < _indexThreshold) {
+      return null;
+    }
+    // For a single ASCII initial the first scan ruled out every candidate.
+    // Refinements can have skipped rows that share the initial.
+    final scanned = ascii && prefix.length == 1 ? limit : 0;
+    final next = _InitialBucket(origin, scanned);
+    _buckets[initial] = next;
+    return next.match(rows, prefix, origin, ascii);
   }
 
   int? _matchCustom(List<Choice> rows, String prefix, int origin) {
@@ -141,86 +161,6 @@ final class ListTypeahead {
       final item = rows[index];
       if (item.enabled &&
           _normalize(item.label.trimLeft()).startsWith(prefix)) {
-        return index;
-      }
-    }
-    return null;
-  }
-
-  int? _matchLinearOrIndex(
-    List<Choice> rows,
-    String prefix,
-    int origin,
-    bool asciiPrefix,
-  ) {
-    var visited = 0;
-    for (var pass = 0; pass < 2; pass++) {
-      final from = pass == 0 ? origin : 0;
-      final to = pass == 0 ? rows.length : origin;
-      for (var i = from; i < to; i++) {
-        final item = rows[i];
-        if (item.enabled &&
-            _startsWithIgnoreCase(item.label, prefix, asciiPrefix)) {
-          return i;
-        }
-        visited++;
-        if (visited >= _indexThreshold) {
-          _buildBuckets(rows);
-          return _matchIndexed(_buckets!, rows, prefix, origin, asciiPrefix);
-        }
-      }
-    }
-    return null;
-  }
-
-  void _buildBuckets(List<Choice> rows) {
-    final buckets = <int, List<int>>{};
-    for (var i = 0; i < rows.length; i++) {
-      final item = rows[i];
-      if (!item.enabled) {
-        continue;
-      }
-      final unit = _firstCharUnit(item.label);
-      if (unit != null) {
-        (buckets[unit] ??= []).add(i);
-      }
-    }
-    _indexedRows = rows;
-    _buckets = buckets;
-  }
-
-  int? _matchIndexed(
-    Map<int, List<int>> buckets,
-    List<Choice> rows,
-    String prefix,
-    int origin,
-    bool asciiPrefix,
-  ) {
-    final bucket = buckets[prefix.codeUnitAt(0)];
-    if (bucket == null || bucket.isEmpty) {
-      return null;
-    }
-
-    var lo = 0;
-    var hi = bucket.length;
-    while (lo < hi) {
-      final mid = (lo + hi) >> 1;
-      if (bucket[mid] < origin) {
-        lo = mid + 1;
-      } else {
-        hi = mid;
-      }
-    }
-    final pos = lo == bucket.length ? 0 : lo;
-
-    // Buckets only hold enabled rows keyed by their first trimmed lower code unit.
-    if (prefix.length == 1 && asciiPrefix) {
-      return bucket[pos];
-    }
-
-    for (var offset = 0; offset < bucket.length; offset++) {
-      final index = bucket[(pos + offset) % bucket.length];
-      if (_startsWithIgnoreCase(rows[index].label, prefix, asciiPrefix)) {
         return index;
       }
     }
@@ -291,5 +231,73 @@ final class ListTypeahead {
       }
     }
     return label.trimLeft().toLowerCase().startsWith(prefix);
+  }
+}
+
+/// Rows with one initial, discovered in traversal order from [_origin].
+/// Offsets keep the cached matches sorted even when the scan wraps.
+final class _InitialBucket {
+  _InitialBucket(this._origin, this._scanned);
+
+  final int _origin;
+  final _offsets = <int>[];
+  int _scanned;
+
+  bool covers(int start, int length) => (start - _origin) % length <= _scanned;
+
+  int? match(List<Choice> rows, String prefix, int start, bool ascii) {
+    final length = rows.length;
+    final offset = (start - _origin) % length;
+    final initial = prefix.codeUnitAt(0);
+    final single = ascii && prefix.length == 1;
+    final split = _lowerBound(offset);
+
+    bool matches(String label) =>
+        single || ListTypeahead._startsWithIgnoreCase(label, prefix, ascii);
+
+    int? cachedMatch(int from, int to) {
+      for (var i = from; i < to; i++) {
+        final index = (_origin + _offsets[i]) % length;
+        if (matches(rows[index].label)) {
+          return index;
+        }
+      }
+      return null;
+    }
+
+    // Search the known suffix before extending the index. Don't wrap to
+    // an earlier match until every unseen row has had a chance to match.
+    final known = cachedMatch(split, _offsets.length);
+    if (known != null) {
+      return known;
+    }
+    while (_scanned < length) {
+      final position = _scanned++;
+      final index = (_origin + position) % length;
+      final item = rows[index];
+      if (!item.enabled ||
+          ListTypeahead._firstCharUnit(item.label) != initial) {
+        continue;
+      }
+      _offsets.add(position);
+      if (matches(item.label)) {
+        return index;
+      }
+    }
+    return cachedMatch(0, split);
+  }
+
+  int _lowerBound(int offset) {
+    var lo = 0;
+    var hi = _offsets.length;
+    while (lo < hi) {
+      final mid = (lo + hi) >> 1;
+      if (_offsets[mid] < offset) {
+        lo = mid + 1;
+      } else {
+        hi = mid;
+      }
+    }
+    return lo;
   }
 }

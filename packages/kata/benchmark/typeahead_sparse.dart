@@ -4,6 +4,9 @@ import 'package:kata/typeahead.dart';
 /// Measure sparse and unmatched typeahead lookups across list sizes.
 void main() {
   for (final size in [1000, 10000, 100000]) {
+    _measureCold(size, 257);
+    _measureCold(size, size - 1);
+    _measureCold(size, null);
     final controller = SelectionController([
       for (var i = 0; i < size; i++)
         Choice('$i', i == 1 || i == size - 2 ? 'Zebra $i' : 'Alpha $i'),
@@ -14,6 +17,36 @@ void main() {
     } finally {
       controller.dispose();
     }
+  }
+}
+
+void _measureCold(int size, int? match) {
+  final controller = SelectionController([
+    for (var i = 0; i < size; i++)
+      Choice('$i', i == match ? 'Zebra' : 'Alpha $i'),
+  ]);
+  try {
+    int run() {
+      controller.dispatch(SelectionAction.highlight, target: '0');
+      // reset() intentionally keeps the index. A new instance starts cold.
+      final search = ListTypeahead(controller);
+      final timer = Stopwatch()..start();
+      final found = search.handle('z', timestamp: Duration.zero);
+      timer.stop();
+      if (found != (match != null) ||
+          controller.state.active != '${match ?? 0}') {
+        throw StateError('Unexpected first match');
+      }
+      return timer.elapsedMicroseconds;
+    }
+
+    run();
+    final samples = List.generate(15, (_) => run())..sort();
+    print(
+      '$size rows, ${samples[7]} µs cold, index ${match ?? "none"} (median)',
+    );
+  } finally {
+    controller.dispose();
   }
 }
 

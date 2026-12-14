@@ -24,18 +24,18 @@ dart compile exe packages/kata/benchmark/typeahead_sparse.dart -o build/typeahea
 ./build/typeahead-sparse-bench
 ```
 
-For each list size (`1000`, `10000`, `100000`), measures the median of five
-trials after warmup for:
+For each size (1,000, 10,000 and 100,000 rows), the cold measurements
+create a fresh typeahead for each of 15 trials. They time the first key
+with a match at index 257, a match at the last row or no match. Warm
+measurements reuse the index across five trials of 50 sparse matches
+or 50 misses. All report medians and exclude list setup and rendering.
 
-- 50 alternating sparse matches between two `'Zebra'` rows at opposite ends of
-  the list (`1` and `size - 2`)
-- 50 unmatched single-letter presses (`'q'`)
-
-When default case-folding is used (`normalize == null`), scanning 256 rows
-without a match lazily builds a first-character bucket index cached by the
-immutable item list identity so subsequent sparse and unmatched keys run in
-logarithmic or constant time. The benchmark excludes constructing the list and
-rendering the result.
+Default matching tries 256 nearby rows directly. Longer searches collect
+positions for the requested initial in traversal order, stopping at the
+first match. Cycling can resume the scan or reuse cached positions. A new
+initial can still scan the whole list. Jumping beyond a partial index can
+restart that initial's scan. Replacing the rows invalidates the cache.
+Custom normalizers continue to use linear matching.
 
 ## Picker movement
 
