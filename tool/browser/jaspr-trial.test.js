@@ -327,9 +327,88 @@ test('controller replacement detaches old events and preserves both owners', asy
   await trigger.click();
   await page.locator('#previous').evaluate((button) => button.click());
   assert.equal(await page.locator(':focus').getAttribute('id'), 'source-editor');
-  assert.equal(await editor.getAttribute('aria-activedescendant'), 'source-option-0');
+  const first = page.getByRole('option', { name: 'Mesa' }).first();
+  assert.equal(await editor.getAttribute('aria-activedescendant'), await first.getAttribute('id'));
   await page.keyboard.press('Escape');
   assert.equal(await trigger.textContent(), 'Mesa');
+});
+
+test('a filtered-out row cannot commit the option that moved into its slot', async (t) => {
+  const page = await load(t);
+  await page.locator('#source-trigger').click();
+  const atlas = await page.getByRole('option', { name: 'Atlas' }).elementHandle();
+  const editor = page.locator('#source-editor');
+  await editor.fill('orb');
+  await atlas.evaluate((row) => row.click());
+
+  assert.equal(await page.locator(':focus').getAttribute('id'), 'source-editor');
+  assert.equal(await editor.inputValue(), 'orb');
+
+  // Clearing the filter makes Atlas eligible again, but its old row is retired.
+  await editor.fill('');
+  await atlas.evaluate((row) => row.click());
+  assert.equal(await page.locator(':focus').getAttribute('id'), 'source-editor');
+  await page.getByRole('option', { name: 'Orbit' }).click();
+  assert.equal(await page.locator('#source-trigger').textContent(), 'Orbit');
+});
+
+test('reordering filtered choices keeps the active reference on Orbit', async (t) => {
+  const page = await load(t, { controlled: true });
+  await page.locator('#search').click();
+  const editor = page.locator('#source-editor');
+  const original = await editor.getAttribute('aria-activedescendant');
+  await page.locator('#refresh').evaluate((button) => button.click());
+
+  assert.equal(await editor.inputValue(), 'or');
+  assert.equal(await page.locator(':focus').getAttribute('id'), 'source-editor');
+  assert.equal(await editor.getAttribute('aria-activedescendant'), original);
+  const east = page.getByRole('option', { name: 'Orbit East' });
+  assert.equal(await east.getAttribute('id'), original);
+  assert.equal(await east.getAttribute('aria-selected'), 'true');
+  await editor.press('ArrowDown');
+  const west = page.getByRole('option', { name: 'Orbit West' });
+  assert.equal(await editor.getAttribute('aria-activedescendant'), await west.getAttribute('id'));
+  await editor.press('Enter');
+  assert.equal(await page.locator('#source-trigger').textContent(), 'Orbit West');
+});
+
+test('a batched removal and return rejects clicks before and after render', async (t) => {
+  const page = await load(t, { controlled: true });
+  await page.locator('#search').click();
+  const original = await page.getByRole('option', { name: 'Orbit' }).elementHandle();
+  const oldId = await original.getAttribute('id');
+  await original.evaluate((row) => {
+    document.querySelector('#recycle').click();
+    row.click();
+  });
+
+  assert.equal(await page.locator(':focus').getAttribute('id'), 'source-editor');
+  await original.evaluate((row) => row.click());
+  assert.equal(await page.locator(':focus').getAttribute('id'), 'source-editor');
+  const replacement = page.getByRole('option', { name: 'New Orbit' });
+  assert.notEqual(await replacement.getAttribute('id'), oldId);
+  assert.equal(await replacement.getAttribute('aria-selected'), 'false');
+  await replacement.click();
+  assert.equal(await page.locator('#source-trigger').textContent(), 'New Orbit');
+});
+
+test('switching open controllers retires the previous rows', async (t) => {
+  const page = await load(t, { controlled: true });
+  const trigger = page.locator('#source-trigger');
+  const swap = () => page.locator('#swap').evaluate((button) => button.click());
+  await trigger.click();
+  await swap();
+  await trigger.click();
+  const mesa = await page.getByRole('option', { name: 'Mesa' }).first().elementHandle();
+  const reference = await mesa.getAttribute('id');
+  await swap();
+  await mesa.evaluate((row) => row.click());
+
+  assert.equal(await page.locator(':focus').getAttribute('id'), 'source-editor');
+  const atlas = page.getByRole('option', { name: 'Atlas' });
+  assert.notEqual(await atlas.getAttribute('id'), reference);
+  await atlas.click();
+  assert.equal(await trigger.textContent(), 'Atlas');
 });
 
 test('opaque IDs keep duplicate labels distinct through filtering and commitment', async (t) => {
@@ -341,19 +420,18 @@ test('opaque IDs keep duplicate labels distinct through filtering and commitment
 
   await page.locator('#swap').click();
   await trigger.click();
-  assert.deepEqual(await rows.evaluateAll((nodes) => nodes.map((node) => node.id)), [
-    'source-option-0',
-    'source-option-1',
-    'source-option-2',
-  ]);
+  const ids = await rows.evaluateAll((nodes) => nodes.map((node) => node.id));
+  assert.equal(ids.length, 3);
+  assert.equal(new Set(ids).size, 3);
+  for (const id of ids) assert.match(id, /^source-option-\d+$/);
   await rows.nth(1).click({ force: true });
-  assert.equal(await editor.getAttribute('aria-activedescendant'), 'source-option-0');
+  assert.equal(await editor.getAttribute('aria-activedescendant'), ids[0]);
 
   await editor.fill('Mesa');
   assert.equal(await rows.count(), 2);
   await editor.press('ArrowDown');
   const active = await editor.getAttribute('aria-activedescendant');
-  assert.equal(active, 'source-option-2');
+  assert.equal(active, ids[2]);
   assert.equal(await rows.last().getAttribute('id'), active);
   await editor.press('Enter');
 

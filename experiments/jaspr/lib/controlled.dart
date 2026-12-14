@@ -78,6 +78,23 @@ class _ControlledTrialState extends State<ControlledTrial> {
           [.text('Find Orbit')],
         ),
         button(
+          id: 'refresh',
+          onClick: () => current.replaceItems(const [
+            Choice('orbit', 'Orbit East'),
+            Choice('orbit west', 'Orbit West'),
+            Choice('atlas', 'Atlas'),
+          ]),
+          [.text('Refresh projects')],
+        ),
+        button(
+          id: 'recycle',
+          onClick: () {
+            current.replaceItems(const []);
+            current.replaceItems(const [Choice('orbit', 'New Orbit')]);
+          },
+          [.text('Replace Orbit')],
+        ),
+        button(
           id: 'swap',
           onClick: () => setState(() => _useFirst = !_useFirst),
           [.text('Swap controller')],

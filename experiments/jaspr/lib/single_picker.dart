@@ -43,7 +43,7 @@ class _SinglePickerState extends State<SinglePicker> {
   PickerLabels get _labels => component.labels;
   PickerController get _picker => component.controller;
 
-  List<Choice>? _indexedItems;
+  int _nextOption = 0;
   late Map<String, String> _optionIds;
   final _trigger = GlobalNodeKey<web.HTMLButtonElement>();
   final _editor = GlobalNodeKey<web.HTMLInputElement>();
@@ -67,6 +67,7 @@ class _SinglePickerState extends State<SinglePicker> {
   }
 
   void _attach() {
+    _indexOptions();
     if (!kIsWeb) {
       return;
     }
@@ -85,6 +86,10 @@ class _SinglePickerState extends State<SinglePicker> {
   void _onTransition(PickerTransition event) {
     if (event.outcome != Outcome.changed) {
       return;
+    }
+    // Reconcile each refresh, even when Jaspr batches several into one render.
+    if (!identical(event.before.items, event.after.items)) {
+      _indexOptions(previous: _optionIds);
     }
     setState(() {});
     if (event.after.isOpen && event.before.query != event.after.query) {
@@ -202,21 +207,22 @@ class _SinglePickerState extends State<SinglePicker> {
     }
   }
 
-  // Choice IDs may contain whitespace. Use the position in the full
-  // collection so filtering never renumbers a surviving option.
-  void _indexOptions(List<Choice> items) {
-    if (identical(_indexedItems, items)) {
-      return;
+  // Keep arbitrary choice IDs out of ARIA references. Only choices that
+  // survive a refresh on the same controller retain their references.
+  void _indexOptions({Map<String, String> previous = const {}}) {
+    final ids = <String, String>{};
+    for (final item in _picker.items) {
+      ids[item.id] = previous[item.id] ?? _id('option-${_nextOption++}');
     }
-    _indexedItems = items;
-    _optionIds = {
-      for (final (index, item) in items.indexed) item.id: _id('option-$index'),
-    };
+    _optionIds = ids;
   }
 
   Component _option(Choice item) {
     final state = _picker.state;
+    final snapshot = state.items;
     return div(
+      // A DOM row must never acquire a different choice's click handler.
+      key: ValueKey((snapshot, item.id)),
       id: _optionIds[item.id]!,
       classes: state.active == item.id ? 'active' : null,
       attributes: {
@@ -227,8 +233,16 @@ class _SinglePickerState extends State<SinglePicker> {
       events: {
         'mousedown': (event) => event.preventDefault(),
         if (item.enabled)
-          'click': (_) =>
-              _picker.commit(target: item.id, origin: Origin.pointer),
+          'click': (event) {
+            // A refresh can replace the choices before Jaspr removes this row.
+            final row = event.currentTarget as web.Element;
+            if (!mounted ||
+                !row.isConnected ||
+                !identical(snapshot, _picker.items)) {
+              return;
+            }
+            _picker.commit(target: item.id, origin: Origin.pointer);
+          },
       },
       [.text(item.enabled ? item.label : _labels.disabled(item.label))],
     );
@@ -266,7 +280,6 @@ class _SinglePickerState extends State<SinglePicker> {
   @override
   Component build(BuildContext context) {
     final state = _picker.state;
-    _indexOptions(_picker.items);
     final selection =
         _picker.selectedItems.firstOrNull?.label ?? _labels.prompt;
     return div(classes: 'picker', [
