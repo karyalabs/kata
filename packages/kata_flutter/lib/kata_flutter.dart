@@ -46,6 +46,7 @@ class KataList extends StatefulWidget {
     this.focusNode,
     this.autofocus = false,
     this.typeahead = false,
+    this.typeaheadNormalizer,
   }) : itemExtent = null;
 
   /// Build only the viewport and cache of a bounded, scrollable list.
@@ -63,6 +64,7 @@ class KataList extends StatefulWidget {
     this.focusNode,
     this.autofocus = false,
     this.typeahead = false,
+    this.typeaheadNormalizer,
   }) : assert(itemExtent > 0 && itemExtent < double.infinity),
        itemExtent = itemExtent;
 
@@ -75,6 +77,10 @@ class KataList extends StatefulWidget {
   /// Type a label prefix to move the active row. Space still activates it.
   /// Leave disabled when the host owns printable-key shortcuts.
   final bool typeahead;
+
+  /// Optional text normalization for [typeahead]. See [ListTypeahead.normalize].
+  /// Changing the callback discards the pending prefix.
+  final String Function(String text)? typeaheadNormalizer;
 
   /// Layout and arrow-key axis. Horizontal lists follow ambient text direction.
   /// The host handles movement on the other axis.
@@ -202,7 +208,8 @@ class _KataListState extends State<KataList> with _Inspected<KataList> {
   void didUpdateWidget(KataList oldWidget) {
     super.didUpdateWidget(oldWidget);
     if (oldWidget.controller != widget.controller ||
-        oldWidget.typeahead != widget.typeahead) {
+        oldWidget.typeahead != widget.typeahead ||
+        oldWidget.typeaheadNormalizer != widget.typeaheadNormalizer) {
       _typeahead = null;
     }
     if (oldWidget.controller != widget.controller) {
@@ -241,7 +248,10 @@ class _KataListState extends State<KataList> with _Inspected<KataList> {
     if (character == null || event.logicalKey == LogicalKeyboardKey.space) {
       return KeyEventResult.ignored;
     }
-    final search = _typeahead ??= ListTypeahead(widget.controller);
+    final search = _typeahead ??= ListTypeahead(
+      widget.controller,
+      normalize: widget.typeaheadNormalizer,
+    );
     return search.handle(character, timestamp: event.timeStamp)
         ? KeyEventResult.handled
         : KeyEventResult.ignored;
