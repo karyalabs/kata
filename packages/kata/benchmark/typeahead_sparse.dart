@@ -13,7 +13,8 @@ void main() {
     ]);
     try {
       _measureSparse(controller, size);
-      _measureUnmatched(controller, size);
+      _measureUnmatched(controller, size, start: 0);
+      _measureUnmatched(controller, size, start: size - 1);
     } finally {
       controller.dispose();
     }
@@ -75,12 +76,16 @@ void _measureSparse(SelectionController controller, int size) {
   print('$size rows, ${samples[2]} µs per $count sparse matches (median)');
 }
 
-void _measureUnmatched(SelectionController controller, int size) {
+void _measureUnmatched(
+  SelectionController controller,
+  int size, {
+  required int start,
+}) {
   const count = 50;
   final search = ListTypeahead(controller);
 
   int run() {
-    controller.dispatch(SelectionAction.highlight, target: '0');
+    controller.dispatch(SelectionAction.highlight, target: '$start');
     search.reset();
     final timer = Stopwatch()..start();
     for (var i = 0; i < count; i++) {
@@ -89,7 +94,7 @@ void _measureUnmatched(SelectionController controller, int size) {
       }
     }
     timer.stop();
-    if (controller.state.active != '0') {
+    if (controller.state.active != '$start') {
       throw StateError('Unmatched typeahead moved the cursor');
     }
     return timer.elapsedMicroseconds;
@@ -97,5 +102,7 @@ void _measureUnmatched(SelectionController controller, int size) {
 
   run();
   final samples = List.generate(5, (_) => run())..sort();
-  print('$size rows, ${samples[2]} µs per $count unmatched presses (median)');
+  print(
+    '$size rows, ${samples[2]} µs per $count unmatched presses from index $start (median)',
+  );
 }

@@ -39,7 +39,6 @@ final class ListTypeahead {
   String _prefix = '';
   Duration? _lastInput;
   int? _revision;
-  int? _matchIndex;
   List<Choice>? _indexedRows;
   final _buckets = <int, _InitialBucket>{};
 
@@ -48,7 +47,6 @@ final class ListTypeahead {
     _prefix = '';
     _lastInput = null;
     _revision = null;
-    _matchIndex = null;
   }
 
   /// Returns true if a matching choice handled the key, even at the same ID.
@@ -85,10 +83,7 @@ final class ListTypeahead {
     var prefix = refine ? '$_prefix$character' : character;
     final needle = refine ? _normalize(prefix) : letter;
 
-    // A successful key already located the cursor. Any intervening move
-    // or collection replacement invalidates that position via the revision.
-    final current =
-        _matchIndex ?? state.items.indexWhere((row) => row.id == state.active);
+    final current = state.indexOf(state.active) ?? -1;
     var index = needle.isEmpty
         ? null
         : _match(state.items, needle, refine ? current : current + 1);
@@ -109,7 +104,6 @@ final class ListTypeahead {
     _prefix = prefix;
     _lastInput = timestamp;
     _revision = controller.state.revision;
-    _matchIndex = index;
     return true;
   }
 

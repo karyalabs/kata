@@ -15,6 +15,27 @@ void main() {
     list.dispatch(SelectionAction.toggle, target: 'b');
   });
 
+  test(
+    'row positions stay with each snapshot across edits and replacement',
+    () {
+      final original = list.state;
+      expect(original.indexOf(original.active), 1);
+      expect(original.indexOf(null), isNull);
+      expect(original.indexOf('absent'), isNull);
+
+      list.move(1);
+      final moved = list.state;
+      expect(moved.indexOf(moved.active), 2);
+      list.replaceItems([locked, c]);
+      expect(list.state.indexOf('b'), 0);
+      expect(list.state.indexOf('a'), isNull);
+      expect(list.state.indexOf(list.state.active), 1);
+      expect(original.indexOf('a'), 0);
+      expect(moved.indexOf('b'), 1);
+      expect(moved.indexOf('c'), 2);
+    },
+  );
+
   test('reordering keeps the active ID, anchor and enabled selections', () {
     final before = list.state;
     final events = <Transition>[];

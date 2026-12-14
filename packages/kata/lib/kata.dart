@@ -27,9 +27,9 @@ Map<String, Choice> _indexChoices(Iterable<Choice> items) {
   return byId;
 }
 
-({List<Choice> rows, Map<String, int> positions}) _indexChoicePositions(
-  Iterable<Choice> items,
-) {
+typedef _IndexedChoices = ({List<Choice> rows, Map<String, int> positions});
+
+_IndexedChoices _indexChoicePositions(Iterable<Choice> items) {
   final rows = <Choice>[];
   final positions = <String, int>{};
   for (final item in items) {
@@ -81,7 +81,7 @@ enum SelectionAction {
 /// A read-only view of one revision of an ordered collection.
 final class SelectionState {
   SelectionState._(
-    this.items,
+    this._collection,
     this.revision,
     this.active,
     this.anchor,
@@ -89,13 +89,23 @@ final class SelectionState {
   );
 
   SelectionState._highlight(SelectionState previous, String id)
-    : items = previous.items,
+    : _collection = previous._collection,
       revision = previous.revision + 1,
       active = id,
       anchor = previous.anchor,
       selected = previous.selected;
 
-  final List<Choice> items;
+  final _IndexedChoices _collection;
+
+  /// Choices in display order, including disabled rows.
+  List<Choice> get items => _collection.rows;
+
+  /// The zero-based position of [id] in this snapshot's [items].
+  ///
+  /// Includes disabled rows. A null or unknown ID has no position.
+  /// Replacing the controller's items leaves earlier positions intact.
+  int? indexOf(String? id) => _collection.positions[id];
+
   final int revision;
   final String? active;
   final String? anchor;
@@ -139,17 +149,16 @@ final class SelectionController {
     Iterable<String> initialSelection = const [],
   }) {
     final indexed = _indexChoicePositions(items);
-    _positions = indexed.positions;
     _order = KataFocusOrder([
       for (final item in indexed.rows)
         if (item.enabled) item.id,
     ]);
     final selected = initialSelection.toSet();
-    if (_invalidSelection(selected, indexed.rows) != null) {
+    if (_invalidSelection(selected, indexed) != null) {
       throw ArgumentError('Initial selection must contain only enabled IDs');
     }
     _state = SelectionState._(
-      indexed.rows,
+      indexed,
       0,
       _order.stops.firstOrNull,
       null,
@@ -159,7 +168,6 @@ final class SelectionController {
     );
   }
 
-  late Map<String, int> _positions;
   int _generation = 0;
   late KataFocusOrder<String> _order;
   late SelectionState _state;
@@ -170,7 +178,7 @@ final class SelectionController {
   Stream<Transition> get events => _events.stream;
 
   Choice? _choiceById(String? id) {
-    final index = _positions[id];
+    final index = state.indexOf(id);
     return index == null ? null : _state.items[index];
   }
 
@@ -188,13 +196,13 @@ final class SelectionController {
     );
   }
 
-  Outcome? _invalidSelection(Set<String> ids, List<Choice> rows) {
+  Outcome? _invalidSelection(Set<String> ids, _IndexedChoices collection) {
     for (final id in ids) {
-      final index = _positions[id];
+      final index = collection.positions[id];
       if (index == null) {
         return Outcome.unknown;
       }
-      if (!rows[index].enabled) {
+      if (!collection.rows[index].enabled) {
         return Outcome.disabled;
       }
     }
@@ -217,7 +225,7 @@ final class SelectionController {
     );
   }
 
-  Outcome _replace(({List<Choice> rows, Map<String, int> positions}) indexed) {
+  Outcome _replace(_IndexedChoices indexed) {
     final rows = indexed.rows;
     if (_sameRows(state.items, rows)) {
       return Outcome.unchanged;
@@ -238,13 +246,12 @@ final class SelectionController {
           );
 
     _state = SelectionState._(
-      rows,
+      indexed,
       state.revision + 1,
       active,
       anchor,
       selected.isEmpty ? const <String>{} : selected,
     );
-    _positions = indexed.positions;
     _order = order;
     _generation++;
     return Outcome.changed;
@@ -272,7 +279,11 @@ final class SelectionController {
   }) {
     return dispatch(
       extend ? SelectionAction.extend : SelectionAction.highlight,
-      target: _order._moveByPosition(state.active, delta, _positions),
+      target: _order._moveByPosition(
+        state.active,
+        delta,
+        state._collection.positions,
+      ),
       origin: origin,
     );
   }
@@ -294,7 +305,7 @@ final class SelectionController {
     String? target,
     Origin origin, {
     Outcome? rejection,
-    ({List<Choice> rows, Map<String, int> positions})? replacement,
+    _IndexedChoices? replacement,
     Set<String>? selection,
   }) {
     if (_events.isClosed) throw StateError('SelectionController disposed');
@@ -327,7 +338,7 @@ final class SelectionController {
       if (selection == null) {
         return finish(Outcome.denied);
       }
-      final invalid = _invalidSelection(selection, before.items);
+      final invalid = _invalidSelection(selection, before._collection);
       if (invalid != null) {
         return finish(invalid);
       }
@@ -336,7 +347,7 @@ final class SelectionController {
         return finish(Outcome.unchanged);
       }
       _state = SelectionState._(
-        before.items,
+        before._collection,
         before.revision + 1,
         active,
         null,
@@ -388,7 +399,7 @@ final class SelectionController {
           final index = _order._indices[id]!;
           final base = _asBitSet(before.selected);
           _state = SelectionState._(
-            before.items,
+            before._collection,
             before.revision + 1,
             id,
             id,
@@ -401,7 +412,7 @@ final class SelectionController {
           }
           final index = _order._indices[id]!;
           _state = SelectionState._(
-            before.items,
+            before._collection,
             before.revision + 1,
             active,
             anchor,
@@ -414,7 +425,7 @@ final class SelectionController {
           }
           final index = _order._indices[id]!;
           _state = SelectionState._(
-            before.items,
+            before._collection,
             before.revision + 1,
             active,
             anchor,
@@ -434,7 +445,7 @@ final class SelectionController {
       return finish(Outcome.unchanged);
     }
     _state = SelectionState._(
-      before.items,
+      before._collection,
       before.revision + 1,
       active,
       anchor,
@@ -477,7 +488,7 @@ final class SelectionPort {
   }) : _generation = _controller._generation,
        _writable = Set.unmodifiable(writable) {
     final granted = Set<String>.of(visible);
-    final positions = _controller._positions;
+    final positions = _controller.state._collection.positions;
     if (!granted.containsAll(_writable) ||
         !granted.every(positions.containsKey)) {
       throw ArgumentError('Expected writable ⊆ visible ⊆ known IDs');
