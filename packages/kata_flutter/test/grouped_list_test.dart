@@ -41,6 +41,7 @@ void main() {
   Future<void> mount(
     WidgetTester tester, {
     Axis axis = Axis.horizontal,
+    FocusNode? focusNode,
     TextDirection direction = TextDirection.ltr,
   }) async {
     await tester.pumpWidget(
@@ -53,7 +54,8 @@ void main() {
             child: KataGroupedList(
               cursor: cursor,
               groupAxis: axis,
-              autofocus: true,
+              focusNode: focusNode,
+              autofocus: focusNode == null,
               groupExtent: 180,
               itemExtent: 100,
               onActivate: opened.add,
@@ -285,6 +287,88 @@ void main() {
     await tester.sendKeyEvent(up);
     expect(cursor.active, (groupId: '99', itemId: '99'));
   });
+
+  testWidgets('semantic focus enters a card without activating it', (
+    tester,
+  ) async {
+    cursor.replaceGroups([column(0), column(99)]);
+    await mount(tester);
+    primaryFocus!.unfocus();
+    await tester.pumpAndSettle();
+    expect(find.text('*0/0'), findsNothing);
+
+    final destination = find.bySemanticsLabel('Column 99, Task 0');
+    final target = tester.getSemantics(destination);
+    expect(target, isSemantics(isFocusable: true, hasFocusAction: true));
+
+    target.owner!.performAction(target.id, SemanticsAction.focus);
+    await tester.pumpAndSettle();
+
+    expect(opened, isEmpty);
+    expect(cursor.active, (groupId: '99', itemId: '0'));
+    expect(tester.getSemantics(destination), isSemantics(isFocused: true));
+    await tester.sendKeyEvent(LogicalKeyboardKey.enter);
+    expect(opened, [(groupId: '99', itemId: '0')]);
+  });
+
+  testWidgets('a host can withhold input focus without disabling taps', (
+    tester,
+  ) async {
+    final node = FocusNode(canRequestFocus: false);
+    addTearDown(node.dispose);
+    await mount(tester, focusNode: node);
+    final card = tester.getSemantics(find.bySemanticsLabel('Column 0, Task 0'));
+
+    expect(
+      card,
+      isSemantics(
+        isFocusable: false,
+        hasFocusAction: false,
+        hasTapAction: true,
+      ),
+    );
+    card.owner!.performAction(card.id, SemanticsAction.tap);
+    expect(opened, [(groupId: '0', itemId: '0')]);
+    expect(node.hasFocus, isFalse);
+  });
+
+  testWidgets('disabled cards offer neither input focus nor activation', (
+    tester,
+  ) async {
+    await mount(tester);
+    final disabled = tester.getSemantics(
+      find.bySemanticsLabel('Column 0, Task 1'),
+    );
+    expect(
+      disabled,
+      isSemantics(
+        isFocusable: false,
+        hasFocusAction: false,
+        hasTapAction: false,
+      ),
+    );
+  });
+
+  testWidgets(
+    'semantic focus ignores a replaced card before and after layout',
+    (tester) async {
+      cursor.replaceGroups([column(0), column(99)]);
+      await mount(tester);
+      final old = tester.getSemantics(
+        find.bySemanticsLabel('Column 99, Task 0'),
+      );
+      final owner = old.owner!;
+      final before = cursor.active;
+      cursor.replaceGroups([column(0), column(99)]);
+
+      owner.performAction(old.id, SemanticsAction.focus);
+      expect(cursor.active, before);
+      await tester.pumpAndSettle();
+      owner.performAction(old.id, SemanticsAction.focus);
+      expect(cursor.active, before);
+      expect(opened, isEmpty);
+    },
+  );
 
   testWidgets('pointer activation uses both IDs and skips disabled items', (
     tester,

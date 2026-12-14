@@ -1,6 +1,9 @@
+import 'dart:ui' show SemanticsAction;
+
 import 'package:flutter/services.dart';
 import 'package:flutter/widgets.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:kata_flutter/kata_flutter.dart';
 import 'package:kata_lab/main.dart';
 import 'package:kata_lab/task_board.dart';
 
@@ -16,8 +19,18 @@ void main() {
     await tester.sendKeyEvent(LogicalKeyboardKey.enter);
     await tester.pumpAndSettle();
     expect(
-      find.text('Add keyboard shortcuts moved to In progress.'),
-      findsOneWidget,
+      tester.getSemantics(find.bySemanticsLabel('Task board')),
+      isSemantics(isHeader: true),
+    );
+    expect(
+      tester.getSemantics(find.bySemanticsLabel('Back to lab')),
+      isSemantics(isButton: true, isLiveRegion: false),
+    );
+    expect(
+      tester.getSemantics(
+        find.bySemanticsLabel('Add keyboard shortcuts moved to In progress.'),
+      ),
+      isSemantics(isLiveRegion: true, isButton: false),
     );
     expect(
       tester.getSemantics(
@@ -28,6 +41,55 @@ void main() {
     await tester.sendKeyEvent(LogicalKeyboardKey.escape);
     await tester.pumpAndSettle();
     expect(find.byType(TaskBoard), findsNothing);
+  });
+
+  testWidgets('task hints follow a move and describe the return from Done', (
+    tester,
+  ) async {
+    await tester.binding.setSurfaceSize(const Size(1200, 800));
+    addTearDown(() => tester.binding.setSurfaceSize(null));
+    await tester.pumpWidget(
+      WidgetsApp(
+        color: const Color(0xffffffff),
+        builder: (_, _) => const TaskBoard(),
+      ),
+    );
+    await tester.pumpAndSettle();
+    final cursor = tester
+        .widget<KataGroupedList>(find.byType(KataGroupedList))
+        .cursor;
+    final review = tester.getSemantics(
+      find.bySemanticsLabel('Review, Update examples'),
+    );
+    expect(review, isSemantics(hint: 'Move to Done.'));
+
+    review.owner!.performAction(review.id, SemanticsAction.focus);
+    await tester.pumpAndSettle();
+    expect(cursor.active, (groupId: '2', itemId: 'K-120'));
+    final revision = cursor.revision;
+    review.owner!.performAction(review.id, SemanticsAction.tap);
+    await tester.pumpAndSettle();
+
+    expect(cursor.revision, revision + 1);
+    expect(
+      tester.getSemantics(find.bySemanticsLabel('Done, Update examples')),
+      isSemantics(isFocused: true, hint: 'Move to Backlog.'),
+    );
+    expect(
+      tester.getSemantics(find.bySemanticsLabel('Review, 1 task')),
+      isSemantics(isHeader: true),
+    );
+    expect(
+      tester.getSemantics(find.bySemanticsLabel('Done, 3 tasks')),
+      isSemantics(isHeader: true),
+    );
+
+    await tester.sendKeyEvent(LogicalKeyboardKey.enter);
+    await tester.pumpAndSettle();
+    expect(
+      tester.getSemantics(find.bySemanticsLabel('Backlog, Update examples')),
+      isSemantics(isFocused: true, hint: 'Move to In progress.'),
+    );
   });
 
   testWidgets('End and keypad Enter advance the last backlog task', (

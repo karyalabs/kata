@@ -81,6 +81,16 @@ the list retains focus. Modified shortcuts remain available to the host.
 
 ## Pointer and accessibility actions in Flutter
 
+An accessibility request for input focus moves the cursor and reveals the
+card without invoking `onActivate`. The entire list still has one Tab stop.
+Following Flutter’s `Focus` behavior, the focus action is omitted on iOS.
+Disabled cards offer neither focus nor activation.
+
+Use `itemHint` to describe the result of activating an enabled card in the
+host’s language. The binding already labels the card with its group and
+choice. In the [task board](../example/lib/task_board.dart), the hint
+names the destination column. The column heading includes its task count.
+
 A press on one task must never open another task that reused its IDs.
 Replacing a `ChoiceGroup` or swapping the cursor cancels pending taps and
 retires the old accessibility nodes for those cards. Flutter remounts the
