@@ -14,11 +14,15 @@ const _choices = [
   Choice('駅 / #2', 'Depot'),
 ];
 
-PickerController _mount(String id) {
+PickerController _mount(
+  String id, {
+  PickerMode mode = PickerMode.single,
+  List<Choice> choices = _choices,
+}) {
   final root = HTMLDivElement()..id = id;
   document.body!.append(root);
   root.append(HTMLButtonElement()..id = '$id-trigger');
-  for (final part in ['event', 'active', 'selected']) {
+  for (final part in ['chips', 'event', 'active', 'selected']) {
     root.append(HTMLDivElement()..id = '$id-$part');
   }
   final popup = HTMLDivElement()
@@ -29,13 +33,42 @@ PickerController _mount(String id) {
   popup.append(HTMLDivElement()..id = '$id-status');
   root.append(popup);
 
-  final picker = PickerController(_choices);
+  final picker = PickerController(choices, mode: mode);
   addTearDown(() {
     picker.dispose();
     root.remove();
   });
   BrowserPicker(id, picker).mount();
   return picker;
+}
+
+void _expectDomMatchesState(String id, PickerController picker) {
+  final state = picker.state;
+  final input = element('$id-search');
+  final rows = element('$id-options').children;
+  expect(rows.length, state.items.length);
+
+  final visibleIds = {for (final item in state.visible) item.id};
+  String? expectedActiveRef;
+  for (var i = 0; i < state.items.length; i++) {
+    final choice = state.items[i];
+    final row = rows.item(i)! as HTMLElement;
+    expect(
+      row.classList.contains('active'),
+      state.isOpen && state.active == choice.id,
+    );
+    if (state.isOpen) {
+      expect(row.hasAttribute('hidden'), !visibleIds.contains(choice.id));
+      expect(
+        row.getAttribute('aria-selected'),
+        '${state.selected.contains(choice.id)}',
+      );
+    }
+    if (state.isOpen && state.active == choice.id) {
+      expectedActiveRef = row.id;
+    }
+  }
+  expect(input.getAttribute('aria-activedescendant'), expectedActiveRef);
 }
 
 HTMLElement _activeOption(String id) {
@@ -205,6 +238,66 @@ void main() {
       (disabled as HTMLElement).click();
       expect(destination.state.selected, isEmpty);
       expect(destination.state.isOpen, isTrue);
+    },
+  );
+
+  test(
+    'DOM visibility, selection and active attributes stay exact across diff updates',
+    () {
+      final picker = _mount(
+        'diff',
+        mode: PickerMode.multiple,
+        choices: const [
+          Choice('atlas', 'Atlas'),
+          Choice('orbit', 'Orbit'),
+          Choice('lumen', 'Lumen', enabled: false),
+          Choice('mesa', 'Mesa'),
+        ],
+      );
+
+      picker.open();
+      _expectDomMatchesState('diff', picker);
+
+      picker.move(1);
+      _expectDomMatchesState('diff', picker);
+
+      picker.commit();
+      _expectDomMatchesState('diff', picker);
+
+      picker.search('e');
+      _expectDomMatchesState('diff', picker);
+
+      picker.search('mes');
+      _expectDomMatchesState('diff', picker);
+
+      picker.search('lumen');
+      _expectDomMatchesState('diff', picker);
+
+      picker.search('xyz');
+      _expectDomMatchesState('diff', picker);
+
+      // Remove a hidden selection while filtered, then widen again.
+      picker.remove('orbit');
+      picker.search('');
+      _expectDomMatchesState('diff', picker);
+
+      picker.commit(target: 'atlas');
+      picker.dismiss();
+      _expectDomMatchesState('diff', picker);
+
+      // Selection edits while closed still sync attributes on reopen.
+      picker.setSelection(['mesa']);
+      picker.open();
+      _expectDomMatchesState('diff', picker);
+
+      picker.replaceItems(const [Choice('lumen', 'Lumen', enabled: false)]);
+      _expectDomMatchesState('diff', picker);
+
+      picker.replaceItems(const [
+        Choice('mesa', 'Mesa Updated'),
+        Choice('nova', 'Nova'),
+      ]);
+      _expectDomMatchesState('diff', picker);
     },
   );
 }
