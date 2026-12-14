@@ -13,8 +13,29 @@ dart compile exe packages/kata/benchmark/typeahead.dart -o build/typeahead-bench
 Repeat the first letter of 100 adjacent matching labels, ending on the last
 row. The median of five trials includes finding the cursor on the first key.
 Following keys resume at the previous match until the prefix resets or the
-controller revision changes. An unmatched prefix can still scan every row.
-The benchmark excludes constructing the list and rendering the result.
+controller revision changes. The benchmark excludes constructing the list and
+rendering the result.
+
+## Sparse and unmatched typeahead
+
+```sh
+mkdir -p build
+dart compile exe packages/kata/benchmark/typeahead_sparse.dart -o build/typeahead-sparse-bench
+./build/typeahead-sparse-bench
+```
+
+For each list size (`1000`, `10000`, `100000`), measures the median of five
+trials after warmup for:
+
+- 50 alternating sparse matches between two `'Zebra'` rows at opposite ends of
+  the list (`1` and `size - 2`)
+- 50 unmatched single-letter presses (`'q'`)
+
+When default case-folding is used (`normalize == null`), scanning 256 rows
+without a match lazily builds a first-character bucket index cached by the
+immutable item list identity so subsequent sparse and unmatched keys run in
+logarithmic or constant time. The benchmark excludes constructing the list and
+rendering the result.
 
 ## Picker movement
 
