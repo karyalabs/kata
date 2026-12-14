@@ -36,6 +36,26 @@ jumping to the end can still visit the entire filtered list. Filtering
 still checks every label. The benchmark makes no claim about frame time
 or the number of widgets a host builds.
 
+## Picker search and open refresh
+
+```sh
+mkdir -p build
+dart compile exe packages/kata/benchmark/picker_search.dart -o build/picker-search-bench
+./build/picker-search-bench
+```
+
+The CSV reports medians over five trials in microseconds across 1,000,
+10,000, and 100,000 choices (`Project i`, with every fifth row disabled),
+excluding setup and a warmup pass. Each size measures a seven-step narrowing
+sequence (`p` through `project 99`), two non-narrowing query switches
+(`project 88` then `project 77`), and an open `replaceItems` call while
+`project` is active and the highlighted choice survives.
+
+Default ASCII queries match without allocating lowercased label strings and
+narrow from `PickerState.visible` when the new normalized needle contains the
+previous non-empty needle. Open collection refreshes reuse a surviving
+enabled cursor index without constructing focus-order maps.
+
 ## Inspection during keyboard movement
 
 ```sh
