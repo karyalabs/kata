@@ -307,6 +307,7 @@ final class SelectionController {
     Outcome? rejection,
     _IndexedChoices? replacement,
     Set<String>? selection,
+    Map<String, bool>? membership,
   }) {
     if (_events.isClosed) throw StateError('SelectionController disposed');
     if (_dispatching) {
@@ -334,6 +335,9 @@ final class SelectionController {
     var active = before.active;
     var anchor = before.anchor;
     final Set<String> next;
+    if (membership != null) {
+      return finish(_updateMembership(membership));
+    }
     if (action == SelectionAction.setSelection) {
       if (selection == null) {
         return finish(Outcome.denied);
@@ -452,6 +456,34 @@ final class SelectionController {
       next,
     );
     return finish(Outcome.changed);
+  }
+
+  // The port already checked the entire grant and revision. Resolve every
+  // enabled position before writing, even when some values already match.
+  Outcome _updateMembership(Map<String, bool> membership) {
+    final before = state;
+    final edits = <int, bool>{};
+    for (final entry in membership.entries) {
+      final index = _order._indices[entry.key];
+      if (index == null) {
+        return Outcome.disabled;
+      }
+      if (before.selected.contains(entry.key) != entry.value) {
+        edits[index] = entry.value;
+      }
+    }
+    if (edits.isEmpty) {
+      return Outcome.unchanged;
+    }
+
+    _state = SelectionState._(
+      before._collection,
+      before.revision + 1,
+      before.active,
+      before.anchor,
+      _asBitSet(before.selected).withChanges(edits),
+    );
+    return Outcome.changed;
   }
 
   _BitSetSelectionSet _asBitSet(Set<String> current) {
@@ -583,6 +615,35 @@ final class SelectionPort {
           },
       ],
     };
+  }
+
+  /// Apply absolute membership values together at [revision].
+  ///
+  /// Every ID must be writable and enabled. A rejection leaves the entire
+  /// selection intact. Omitted rows, highlight and range anchor are preserved.
+  /// An empty map at the current revision is unchanged. A live port emits
+  /// one [SelectionAction.setSelection] transition without a target ID.
+  Outcome setSelectedBatch(Map<String, bool> values, {required int revision}) {
+    if (isClosed) {
+      return Outcome.revoked;
+    }
+    // Finish reading caller-owned data before checking live permissions.
+    final membership = Map<String, bool>.of(values);
+    if (isClosed) {
+      return Outcome.revoked;
+    }
+    final rejection = !_writable.containsAll(membership.keys)
+        ? Outcome.denied
+        : revision != _controller.state.revision
+        ? Outcome.stale
+        : null;
+    return _controller._apply(
+      SelectionAction.setSelection,
+      null,
+      Origin.agent,
+      membership: membership,
+      rejection: rejection,
+    );
   }
 
   /// Set membership without moving the user's highlight or range anchor.
