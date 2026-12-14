@@ -42,7 +42,7 @@ jobs:
       - name: Check native and Jaspr keyboard interactions in WebKit
         working-directory: tool/browser
         run: KATA_BROWSER=webkit npm run test:keyboard
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         if: github.event_name == 'push'
         with:
           name: selection-lab
@@ -57,12 +57,13 @@ jobs:
     timeout-minutes: 10
     concurrency:
       group: selection-lab-production
-      cancel-in-progress: false
+      # A slower old verification must not evict a newer pending deploy.
+      queue: max
     steps:
       - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803
         with:
           persist-credentials: false
-      - uses: actions/download-artifact@v4
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         with:
           name: selection-lab
           path: build/site
@@ -70,7 +71,19 @@ jobs:
         with:
           node-version: 24
           package-manager-cache: false
+      - name: Check the verified commit is still on top of main
+        id: latest
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          main=$(gh api "repos/$GITHUB_REPOSITORY/git/ref/heads/main" --jq '.object.sha')
+          if [[ "$main" == "$GITHUB_SHA" ]]; then
+            echo "current=true" >> "$GITHUB_OUTPUT"
+          else
+            echo "Skipping $GITHUB_SHA because main has moved to $main"
+          fi
       - name: Deploy the selection lab
+        if: steps.latest.outputs.current == 'true'
         env:
           CLOUDFLARE_ACCOUNT_ID: ${{ vars.CLOUDFLARE_ACCOUNT_ID }}
           CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
