@@ -156,11 +156,14 @@ class _TaskBoardState extends State<TaskBoard> {
                 ),
               ),
             ),
-            LabButton(
-              colors: colors,
-              label: 'Back to lab',
-              onTap: () => Navigator.maybePop(context),
-              child: const Text('Back'),
+            Semantics(
+              container: true,
+              child: LabButton(
+                colors: colors,
+                label: 'Back to lab',
+                onTap: () => Navigator.maybePop(context),
+                child: const Text('Back'),
+              ),
             ),
           ],
         ),

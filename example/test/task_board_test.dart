@@ -22,10 +22,9 @@ void main() {
       tester.getSemantics(find.bySemanticsLabel('Task board')),
       isSemantics(isHeader: true),
     );
-    expect(
-      tester.getSemantics(find.bySemanticsLabel('Back to lab')),
-      isSemantics(isButton: true, isLiveRegion: false),
-    );
+    final back = tester.getSemantics(find.bySemanticsLabel('Back to lab'));
+    expect(back, isSemantics(isButton: true, isLiveRegion: false));
+    expect(back.childrenCount, 0);
     expect(
       tester.getSemantics(
         find.bySemanticsLabel('Add keyboard shortcuts moved to In progress.'),
