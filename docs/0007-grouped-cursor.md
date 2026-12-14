@@ -28,7 +28,20 @@ cursor.dispose();
 An empty or fully disabled group stays in the layout and is skipped on
 entry. If none are eligible, `active` is null. Group IDs must be unique.
 Choice IDs are scoped to each group. Moving a task between groups changes
-its location. Use `highlight` after `replaceGroups` to follow a moved task.
+its location. To follow a task into another group, name its new location
+when replacing the groups.
+
+~~~dart
+cursor.replaceGroups(
+  updatedColumns,
+  active: (groupId: 'review', itemId: 'tests'),
+);
+~~~
+
+Observers see the new groups and active task in one revision. The cursor
+also remembers that task for the next visit to Review. An unknown group,
+missing item or disabled task throws `ArgumentError` before the change
+takes effect. Omit `active` for the usual restoration behavior.
 
 Replacing a group retains the remembered ID when eligible. Otherwise
 Kata tries the next survivor in the old order, then a previous survivor,
