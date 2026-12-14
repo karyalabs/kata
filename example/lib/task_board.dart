@@ -58,10 +58,12 @@ class _TaskBoardState extends State<TaskBoard> {
     super.dispose();
   }
 
+  int _nextStage(int index) => (index + 1) % _stages.length;
+
   void _advance(GroupedLocation location) {
     final groups = _cursor.groups;
     final from = _cursor.indexOf(location.groupId)!;
-    final to = (from + 1) % groups.length;
+    final to = _nextStage(from);
     final task = groups[from].items[groups[from].indexOf(location.itemId)!];
     final updated = [...groups];
     for (final index in [from, to]) {
@@ -76,25 +78,34 @@ class _TaskBoardState extends State<TaskBoard> {
         ],
       );
     }
-    _cursor.replaceGroups(updated);
-    _cursor.highlight((groupId: groups[to].id, itemId: task.id));
+    _cursor.replaceGroups(
+      updated,
+      active: (groupId: groups[to].id, itemId: task.id),
+    );
     setState(() => _status = '${task.label} moved to ${groups[to].label}.');
   }
 
   Widget _buildColumn(BuildContext context, ChoiceGroup group, Widget items) {
+    final count = group.items.length;
     return Padding(
       padding: const EdgeInsets.symmetric(horizontal: 6),
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
-          Container(
-            padding: const EdgeInsets.all(12),
-            color: _tints[int.parse(group.id)],
-            child: Text(
-              '${group.label}   ${group.items.length}',
-              style: const TextStyle(color: Color(0xff171717)),
-              maxLines: 1,
-              overflow: TextOverflow.ellipsis,
+          Semantics(
+            container: true,
+            header: true,
+            excludeSemantics: true,
+            label: "${group.label}, $count ${count == 1 ? 'task' : 'tasks'}",
+            child: Container(
+              padding: const EdgeInsets.all(12),
+              color: _tints[int.parse(group.id)],
+              child: Text(
+                '${group.label}   $count',
+                style: const TextStyle(color: Color(0xff171717)),
+                maxLines: 1,
+                overflow: TextOverflow.ellipsis,
+              ),
             ),
           ),
           Expanded(child: items),
@@ -118,6 +129,8 @@ class _TaskBoardState extends State<TaskBoard> {
           itemExtent: 110 * scale,
           onActivate: _advance,
           groupBuilder: _buildColumn,
+          itemHint: (_, group, _) =>
+              'Move to ${_stages[_nextStage(int.parse(group.id))]}.',
           itemBuilder: (_, group, item, {required active}) =>
               _TaskCard(colors: colors, task: item, active: active),
         );
@@ -132,23 +145,31 @@ class _TaskBoardState extends State<TaskBoard> {
         Row(
           children: [
             Expanded(
-              child: Text(
-                'Task board',
-                style: heading(32),
-                maxLines: 1,
-                overflow: TextOverflow.ellipsis,
+              child: Semantics(
+                container: true,
+                header: true,
+                child: Text(
+                  'Task board',
+                  style: heading(32),
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
+                ),
               ),
             ),
-            LabButton(
-              colors: colors,
-              label: 'Back to lab',
-              onTap: () => Navigator.maybePop(context),
-              child: const Text('Back'),
+            Semantics(
+              container: true,
+              child: LabButton(
+                colors: colors,
+                label: 'Back to lab',
+                onTap: () => Navigator.maybePop(context),
+                child: const Text('Back'),
+              ),
             ),
           ],
         ),
         const SizedBox(height: 12),
         Semantics(
+          container: true,
           liveRegion: true,
           child: Text(_status, maxLines: 2, overflow: TextOverflow.ellipsis),
         ),

@@ -19,6 +19,7 @@ class KataGroupedList extends StatefulWidget {
     required this.itemBuilder,
     required this.onActivate,
     this.groupBuilder,
+    this.itemHint,
     this.groupAxis = Axis.vertical,
     this.autofocus = false,
     this.focusNode,
@@ -38,6 +39,10 @@ class KataGroupedList extends StatefulWidget {
   /// Called for the current choice. Replacing a [ChoiceGroup] or the [cursor]
   /// cancels pending taps on its cards, even when the IDs are reused.
   final ValueChanged<GroupedLocation> onActivate;
+
+  /// A localized description of what activating an enabled card will do.
+  /// The card label already names the group and choice.
+  final String? Function(BuildContext, ChoiceGroup, Choice)? itemHint;
 
   /// Place the supplied list once, with bounded dimensions.
   final Widget Function(BuildContext, ChoiceGroup, Widget items)? groupBuilder;
@@ -218,17 +223,29 @@ class _KataGroupedListState extends State<KataGroupedList>
     final cursor = widget.cursor;
     final snapshot = cursor.groups;
 
-    void activate() {
+    void focusCard({bool activate = false}) {
       // Old semantic actions may arrive after a replacement reused both IDs.
       if (!mounted ||
           widget.cursor != cursor ||
           !identical(snapshot, cursor.groups)) {
         return;
       }
+      if (!activate && !_focus.canRequestFocus) {
+        return;
+      }
       _focus.requestFocus();
-      cursor.highlight(location);
-      widget.onActivate(location);
+      final outcome = cursor.highlight(location);
+      if (outcome == Outcome.unchanged) {
+        _refresh();
+      }
+      if (activate) {
+        widget.onActivate(location);
+      }
     }
+
+    void activate() => focusCard(activate: true);
+
+    final canFocus = item.enabled && _focus.canRequestFocus;
 
     // The viewport follows item IDs through reorders. A new group or cursor
     // needs its own tap recognizer and semantic node, even if those IDs match.
@@ -239,10 +256,15 @@ class _KataGroupedListState extends State<KataGroupedList>
         container: true,
         excludeSemantics: true,
         label: '${group.label}, ${item.label}',
+        hint: item.enabled ? widget.itemHint?.call(context, group, item) : null,
         button: true,
         enabled: item.enabled,
-        focusable: item.enabled,
-        focused: focused,
+        focusable: canFocus,
+        focused: canFocus ? focused : null,
+        // Match Flutter Focus. Browsing a card must never activate it.
+        onFocus: canFocus && defaultTargetPlatform != TargetPlatform.iOS
+            ? focusCard
+            : null,
         onTap: item.enabled ? activate : null,
         child: GestureDetector(
           behavior: HitTestBehavior.opaque,

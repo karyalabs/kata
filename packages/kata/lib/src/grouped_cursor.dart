@@ -31,6 +31,14 @@ final class ChoiceGroup {
 
   /// List index, including disabled choices.
   int? indexOf(String itemId) => _positions[itemId];
+
+  Outcome? _rejectionFor(String itemId) {
+    final index = indexOf(itemId);
+    if (index == null) {
+      return Outcome.unknown;
+    }
+    return items[index].enabled ? null : Outcome.disabled;
+  }
 }
 
 /// A destination independent of scroll offsets and mounted widgets.
@@ -86,15 +94,21 @@ final class GroupedCursor {
     }
   }
 
-  /// Keep stable IDs, then prefer the next survivor in the previous order.
-  /// Removing a group clears its remembered choice.
-  void replaceGroups(Iterable<ChoiceGroup> groups) {
+  /// Replace the collection and its active location in one revision.
+  ///
+  /// Pass [active] to follow a choice into another group. It must identify
+  /// an enabled choice in the new collection, or this throws [ArgumentError]
+  /// without changing the cursor.
+  ///
+  /// By default, keep stable IDs, then prefer the next survivor in the
+  /// previous order. Removing a group clears its remembered choice.
+  void replaceGroups(Iterable<ChoiceGroup> groups, {GroupedLocation? active}) {
     _checkWritable();
-    _replace(groups);
+    _replace(groups, active: active);
     _notify();
   }
 
-  void _replace(Iterable<ChoiceGroup> groups) {
+  void _replace(Iterable<ChoiceGroup> groups, {GroupedLocation? active}) {
     final next = List<ChoiceGroup>.unmodifiable(groups);
     final positions = <String, int>{};
     for (final (index, group) in next.indexed) {
@@ -104,11 +118,24 @@ final class GroupedCursor {
       positions[group.id] = index;
     }
 
+    // Validate against the incoming groups before changing any remembered IDs.
+    if (active != null) {
+      final index = positions[active.groupId];
+      if (index == null || next[index]._rejectionFor(active.itemId) != null) {
+        throw ArgumentError.value(
+          active,
+          'active',
+          'Expected an enabled choice',
+        );
+      }
+    }
+
     final order = KataFocusOrder([
       for (final group in next)
         if (group._available) group.id,
     ]);
-    final destination = order.restore(_active?.groupId, previous: _order);
+    final destination =
+        active?.groupId ?? order.restore(_active?.groupId, previous: _order);
     for (final id in _remembered.keys.toList()) {
       final index = positions[id];
       if (index == null || !next[index]._available) {
@@ -124,6 +151,9 @@ final class GroupedCursor {
       }
     }
 
+    if (active != null) {
+      _remembered[active.groupId] = active.itemId;
+    }
     _groups = next;
     _positions = positions;
     _order = order;
@@ -175,13 +205,9 @@ final class GroupedCursor {
     if (!_positions.containsKey(location.groupId)) {
       return Outcome.unknown;
     }
-    final group = _group(location.groupId);
-    final index = group.indexOf(location.itemId);
-    if (index == null) {
-      return Outcome.unknown;
-    }
-    if (!group.items[index].enabled) {
-      return Outcome.disabled;
+    final rejection = _group(location.groupId)._rejectionFor(location.itemId);
+    if (rejection != null) {
+      return rejection;
     }
     return _commit(location);
   }

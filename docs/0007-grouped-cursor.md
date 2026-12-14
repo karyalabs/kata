@@ -28,7 +28,20 @@ cursor.dispose();
 An empty or fully disabled group stays in the layout and is skipped on
 entry. If none are eligible, `active` is null. Group IDs must be unique.
 Choice IDs are scoped to each group. Moving a task between groups changes
-its location. Use `highlight` after `replaceGroups` to follow a moved task.
+its location. To follow a task into another group, name its new location
+when replacing the groups.
+
+~~~dart
+cursor.replaceGroups(
+  updatedColumns,
+  active: (groupId: 'review', itemId: 'tests'),
+);
+~~~
+
+Observers see the new groups and active task in one revision. The cursor
+also remembers that task for the next visit to Review. An unknown group,
+missing item or disabled task throws `ArgumentError` before the change
+takes effect. Omit `active` for the usual restoration behavior.
 
 Replacing a group retains the remembered ID when eligible. Otherwise
 Kata tries the next survivor in the old order, then a previous survivor,
@@ -67,6 +80,16 @@ scrolling has hidden the active choice, activation reveals it again while
 the list retains focus. Modified shortcuts remain available to the host.
 
 ## Pointer and accessibility actions in Flutter
+
+An accessibility request for input focus moves the cursor and reveals the
+card without invoking `onActivate`. The entire list still has one Tab stop.
+Following Flutter’s `Focus` behavior, the focus action is omitted on iOS.
+Disabled cards offer neither focus nor activation.
+
+Use `itemHint` to describe the result of activating an enabled card in the
+host’s language. The binding already labels the card with its group and
+choice. In the [task board](../example/lib/task_board.dart), the hint
+names the destination column. The column heading includes its task count.
 
 A press on one task must never open another task that reused its IDs.
 Replacing a `ChoiceGroup` or swapping the cursor cancels pending taps and
