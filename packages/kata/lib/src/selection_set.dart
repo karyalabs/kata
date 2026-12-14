@@ -119,15 +119,14 @@ final class _RangeIterator implements Iterator<String> {
 final class _BitSetSelectionSet extends _UnmodifiableSelectionSet {
   _BitSetSelectionSet._(this._order, this._top, this.length);
 
-  static final Uint32List _fullLeaf = Uint32List(16)
-    ..fillRange(0, 16, 0xFFFFFFFF);
-  static final List<Uint32List?> _fullMid = List<Uint32List?>.filled(
+  static final List<int> _fullLeaf = List<int>.filled(16, 0xFFFFFFFF);
+  static final List<List<int>?> _fullMid = List<List<int>?>.filled(
     32,
     _fullLeaf,
   );
 
   final KataFocusOrder<String> _order;
-  final List<List<Uint32List?>?> _top;
+  final List<List<List<int>?>?> _top;
 
   @override
   final int length;
@@ -136,7 +135,7 @@ final class _BitSetSelectionSet extends _UnmodifiableSelectionSet {
     final topLength = (order.stops.length + 16383) >> 14;
     return _BitSetSelectionSet._(
       order,
-      List<List<Uint32List?>?>.filled(topLength, null),
+      List<List<List<int>?>?>.filled(topLength, null),
       0,
     );
   }
@@ -146,7 +145,7 @@ final class _BitSetSelectionSet extends _UnmodifiableSelectionSet {
     Iterable<String> ids,
   ) {
     final topLength = (order.stops.length + 16383) >> 14;
-    final top = List<List<Uint32List?>?>.filled(topLength, null);
+    final top = List<List<List<int>?>?>.filled(topLength, null);
     var count = 0;
     for (final id in ids) {
       final index = order._indices[id];
@@ -157,11 +156,11 @@ final class _BitSetSelectionSet extends _UnmodifiableSelectionSet {
       final midIndex = (index >> 9) & 31;
       final wordIndex = (index >> 5) & 15;
       final bit = 1 << (index & 31);
-      final mid = top[topIndex] ??= List<Uint32List?>.filled(32, null);
-      final leaf = mid[midIndex] ??= Uint32List(16);
+      final mid = top[topIndex] ??= List<List<int>?>.filled(32, null);
+      final leaf = mid[midIndex] ??= List<int>.filled(16, 0);
       final word = leaf[wordIndex];
       if ((word & bit) == 0) {
-        leaf[wordIndex] = word | bit;
+        leaf[wordIndex] = (word | bit) >>> 0;
         count++;
       }
     }
@@ -174,7 +173,7 @@ final class _BitSetSelectionSet extends _UnmodifiableSelectionSet {
     int end,
   ) {
     final topLength = (order.stops.length + 16383) >> 14;
-    final top = List<List<Uint32List?>?>.filled(topLength, null);
+    final top = List<List<List<int>?>?>.filled(topLength, null);
     final firstTop = start >> 14;
     final lastTop = end >> 14;
     for (var t = firstTop; t <= lastTop; t++) {
@@ -184,7 +183,7 @@ final class _BitSetSelectionSet extends _UnmodifiableSelectionSet {
         top[t] = _fullMid;
         continue;
       }
-      final mid = List<Uint32List?>.filled(32, null);
+      final mid = List<List<int>?>.filled(32, null);
       top[t] = mid;
       final mStart = start > topStart ? (start - topStart) >> 9 : 0;
       final mEnd = end < topEnd ? (end - topStart) >> 9 : 31;
@@ -195,7 +194,7 @@ final class _BitSetSelectionSet extends _UnmodifiableSelectionSet {
           mid[m] = _fullLeaf;
           continue;
         }
-        final leaf = Uint32List(16);
+        final leaf = List<int>.filled(16, 0);
         mid[m] = leaf;
         final lo = start > leafStart ? start - leafStart : 0;
         final hi = end < leafEnd ? end - leafStart : 511;
@@ -209,7 +208,9 @@ final class _BitSetSelectionSet extends _UnmodifiableSelectionSet {
           final bitStart = w == wLo ? (lo & 31) : 0;
           final bitEnd = w == wHi ? (hi & 31) : 31;
           final bits = bitEnd - bitStart + 1;
-          leaf[w] = bits == 32 ? 0xFFFFFFFF : (((1 << bits) - 1) << bitStart);
+          leaf[w] = bits == 32
+              ? 0xFFFFFFFF
+              : ((((1 << bits) - 1) << bitStart) >>> 0);
         }
       }
     }
@@ -234,17 +235,17 @@ final class _BitSetSelectionSet extends _UnmodifiableSelectionSet {
     final wordIndex = (index >> 5) & 15;
     final bit = 1 << (index & 31);
 
-    final nextTop = List<List<Uint32List?>?>.of(_top);
+    final nextTop = List<List<List<int>?>?>.of(_top);
     final oldMid = _top[topIndex];
     final nextMid = oldMid == null
-        ? List<Uint32List?>.filled(32, null)
-        : List<Uint32List?>.of(oldMid);
+        ? List<List<int>?>.filled(32, null)
+        : List<List<int>?>.of(oldMid);
     final oldLeaf = nextMid[midIndex];
     final nextLeaf = oldLeaf == null
-        ? Uint32List(16)
-        : Uint32List.fromList(oldLeaf);
+        ? List<int>.filled(16, 0)
+        : List<int>.of(oldLeaf, growable: false);
 
-    nextLeaf[wordIndex] |= bit;
+    nextLeaf[wordIndex] = (nextLeaf[wordIndex] | bit) >>> 0;
     nextMid[midIndex] = nextLeaf;
     nextTop[topIndex] = nextMid;
     return _BitSetSelectionSet._(_order, nextTop, length + 1);
@@ -259,11 +260,11 @@ final class _BitSetSelectionSet extends _UnmodifiableSelectionSet {
     final wordIndex = (index >> 5) & 15;
     final bit = 1 << (index & 31);
 
-    final nextTop = List<List<Uint32List?>?>.of(_top);
-    final nextMid = List<Uint32List?>.of(_top[topIndex]!);
-    final nextLeaf = Uint32List.fromList(nextMid[midIndex]!);
+    final nextTop = List<List<List<int>?>?>.of(_top);
+    final nextMid = List<List<int>?>.of(_top[topIndex]!);
+    final nextLeaf = List<int>.of(nextMid[midIndex]!, growable: false);
 
-    final nextWord = nextLeaf[wordIndex] ^ bit;
+    final nextWord = (nextLeaf[wordIndex] ^ bit) >>> 0;
     if (nextWord == 0 && _isZeroLeaf(nextLeaf, except: wordIndex)) {
       nextMid[midIndex] = null;
       nextTop[topIndex] = _isEmptyMid(nextMid) ? null : nextMid;
@@ -275,7 +276,7 @@ final class _BitSetSelectionSet extends _UnmodifiableSelectionSet {
     return _BitSetSelectionSet._(_order, nextTop, length - 1);
   }
 
-  static bool _isZeroLeaf(Uint32List leaf, {required int except}) {
+  static bool _isZeroLeaf(List<int> leaf, {required int except}) {
     for (var i = 0; i < 16; i++) {
       if (i != except && leaf[i] != 0) {
         return false;
@@ -284,7 +285,7 @@ final class _BitSetSelectionSet extends _UnmodifiableSelectionSet {
     return true;
   }
 
-  static bool _isEmptyMid(List<Uint32List?> mid) {
+  static bool _isEmptyMid(List<List<int>?> mid) {
     for (var i = 0; i < 32; i++) {
       if (mid[i] != null) {
         return false;
@@ -316,7 +317,7 @@ final class _BitSetIterator implements Iterator<String> {
   _BitSetIterator(this._stops, this._top);
 
   final List<String> _stops;
-  final List<List<Uint32List?>?> _top;
+  final List<List<List<int>?>?> _top;
   int _topIndex = 0;
   int _midIndex = 0;
   int _wordIndex = 0;
@@ -336,7 +337,7 @@ final class _BitSetIterator implements Iterator<String> {
       }
     }
     final bit = _trailingZeroCount(_word);
-    _word ^= 1 << bit;
+    _word = (_word ^ (1 << bit)) >>> 0;
     _current = _stops[_base + bit];
     return true;
   }
