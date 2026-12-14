@@ -188,3 +188,19 @@ error details. A session identifies a registration and grants no authority.
 Run `dart test test/inspection_service_test.dart` from `packages/kata` to
 exercise the real service on loopback. To browse targets and history, build the
 [local DevTools extension](../tool/devtools_panel/README.md).
+
+## Local previews
+
+For a compact view use `inspector.readSummary(id)`. Like `read`, it returns
+null after detach. The snapshot has `isSummary` set, an empty `visible` list,
+and at most five entries each in `selected` and every action's `targets`.
+Use `visibleCount`, `selectedCount` and `targetCount` for exact totals in
+either mode. Check `activeSelected` directly when the cursor is beyond the
+preview. Summary JSON omits `visible` and includes the totals. Full JSON
+keeps its existing shape.
+
+A new result list requires a pass to count enabled rows. The inspector
+caches one projection per target, so switching between full and summary
+reads also rebuilds it. Repeated summary reads across range edits reuse the
+row counts and project only the first five selected IDs. Both modes sample
+focus and retain the configured number of recent events.
