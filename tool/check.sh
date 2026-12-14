@@ -22,6 +22,7 @@ dart analyze --fatal-infos
   flutter build web \
     --no-pub \
     --no-web-resources-cdn \
+    --no-wasm-dry-run \
     --base-href /kata/app/flutter/ \
     --output ../build/site/kata/app/flutter
 )

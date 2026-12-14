@@ -6,9 +6,9 @@ on:
 permissions:
   contents: read
 jobs:
-  verify:
+  packages:
     runs-on: ubuntu-latest
-    timeout-minutes: 15
+    timeout-minutes: 10
     steps:
       - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803
         with:
@@ -18,32 +18,58 @@ jobs:
           flutter-version: '3.50.3'
           channel: stable
           cache: true
-      - run: bash tool/check.sh
+      - run: flutter pub get
+      - run: (cd tool/devtools_panel && flutter pub get)
+      - run: dart format --output=none --set-exit-if-changed packages example/lib example/test example/browser example/tool
+      - run: dart analyze --fatal-infos
+      - run: (cd packages/kata && dart test)
+      - run: (cd packages/kata_flutter && flutter test --no-pub)
       - name: Verify package examples, licenses and publication archives
         run: bash tool/check_packages.sh
-      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+
+  inspector:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803
         with:
-          node-version: 24
-          package-manager-cache: false
-      - name: Check picker traversal in Chrome
-        working-directory: tool/browser
-        run: |
-          npm ci --ignore-scripts
-          npm test
-      - name: Verify browser option references with arbitrary choice IDs
-        working-directory: example
-        run: dart test -p chrome browser/option_ids_test.dart
-      - name: Verify the Jaspr trial outside the workspace
-        run: bash experiments/jaspr/check.sh
-      - name: Install matching Playwright engines
-        working-directory: tool/browser
-        run: node node_modules/playwright-core/cli.js install --with-deps firefox webkit
-      - name: Check native and Jaspr keyboard interactions in Firefox
-        working-directory: tool/browser
-        run: KATA_BROWSER=firefox npm run test:keyboard
-      - name: Check native and Jaspr keyboard interactions in WebKit
-        working-directory: tool/browser
-        run: KATA_BROWSER=webkit npm run test:keyboard
+          persist-credentials: false
+      - uses: subosito/flutter-action@1a449444c387b1966244ae4d4f8c696479add0b2
+        with:
+          flutter-version: '3.50.3'
+          channel: stable
+          cache: true
+      - run: bash tool/build_inspector.sh --check
+
+  example:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803
+        with:
+          persist-credentials: false
+      - uses: subosito/flutter-action@1a449444c387b1966244ae4d4f8c696479add0b2
+        with:
+          flutter-version: '3.50.3'
+          channel: stable
+          cache: true
+      - run: flutter pub get
+      - run: |
+          cd example
+          flutter test --no-pub --enable-vmservice --dart-define=KATA_INSPECT=true tool/inspect_lab_test.dart
+          flutter test --no-pub
+          flutter build web \
+            --no-pub \
+            --no-web-resources-cdn \
+            --no-wasm-dry-run \
+            --base-href /kata/app/flutter/ \
+            --output ../build/site/kata/app/flutter
+      - run: |
+          flutter_app=build/site/kata/app/flutter
+          grep -q '<base href="/kata/app/flutter/">' "$flutter_app/index.html"
+          test -s "$flutter_app/canvaskit/canvaskit.wasm"
+          dart compile js -O2 --no-source-maps example/browser/main.dart -o build/lab.js
+          python3 tool/package_lab.py
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         if: github.event_name == 'push'
         with:
@@ -52,8 +78,112 @@ jobs:
           if-no-files-found: error
           retention-days: 3
 
+  browser-lab:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803
+        with:
+          persist-credentials: false
+      - uses: subosito/flutter-action@1a449444c387b1966244ae4d4f8c696479add0b2
+        with:
+          flutter-version: '3.50.3'
+          channel: stable
+          cache: true
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: 24
+          package-manager-cache: false
+      - run: flutter pub get
+      - run: (cd tool/browser && npm ci --ignore-scripts)
+      - name: Build HTML lab
+        run: |
+          mkdir -p build
+          dart compile js -O2 --no-source-maps example/browser/main.dart -o build/lab.js
+          python3 tool/package_lab.py
+      - name: Verify browser form values and option references in Chrome and Firefox
+        working-directory: example
+        run: |
+          dart test -p chrome browser/form_values_test.dart browser/option_ids_test.dart
+          MOZ_HEADLESS=1 dart test -p firefox -j 1 browser/form_values_test.dart browser/option_ids_test.dart
+      - name: Check picker traversal in Chrome
+        working-directory: tool/browser
+        run: npm test
+      - name: Verify the Jaspr trial outside the workspace
+        run: bash experiments/jaspr/check.sh
+
+  browser-firefox:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803
+        with:
+          persist-credentials: false
+      - uses: subosito/flutter-action@1a449444c387b1966244ae4d4f8c696479add0b2
+        with:
+          flutter-version: '3.50.3'
+          channel: stable
+          cache: true
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: 24
+          package-manager-cache: false
+      - run: flutter pub get
+      - run: (cd tool/browser && npm ci --ignore-scripts)
+      - name: Install Firefox and build browser targets in parallel
+        run: |
+          (cd tool/browser && node node_modules/playwright-core/cli.js install --with-deps firefox) &
+          pid_browser=$!
+          (
+            mkdir -p build
+            dart compile js -O2 --no-source-maps example/browser/main.dart -o build/lab.js
+            python3 tool/package_lab.py
+            bash experiments/jaspr/check.sh --build-only
+          ) &
+          pid_build=$!
+          wait "$pid_browser"
+          wait "$pid_build"
+      - name: Check native and Jaspr keyboard interactions in Firefox
+        working-directory: tool/browser
+        run: KATA_BROWSER=firefox npm run test:keyboard
+
+  browser-webkit:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803
+        with:
+          persist-credentials: false
+      - uses: subosito/flutter-action@1a449444c387b1966244ae4d4f8c696479add0b2
+        with:
+          flutter-version: '3.50.3'
+          channel: stable
+          cache: true
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: 24
+          package-manager-cache: false
+      - run: flutter pub get
+      - run: (cd tool/browser && npm ci --ignore-scripts)
+      - name: Install WebKit and build browser targets in parallel
+        run: |
+          (cd tool/browser && node node_modules/playwright-core/cli.js install --with-deps webkit) &
+          pid_browser=$!
+          (
+            mkdir -p build
+            dart compile js -O2 --no-source-maps example/browser/main.dart -o build/lab.js
+            python3 tool/package_lab.py
+            bash experiments/jaspr/check.sh --build-only
+          ) &
+          pid_build=$!
+          wait "$pid_browser"
+          wait "$pid_build"
+      - name: Check native and Jaspr keyboard interactions in WebKit
+        working-directory: tool/browser
+        run: KATA_BROWSER=webkit npm run test:keyboard
+
   deploy:
-    needs: verify
+    needs: [packages, inspector, example, browser-lab, browser-firefox, browser-webkit]
     if: github.event_name == 'push' && github.ref == 'refs/heads/main' && github.repository == 'karyalabs/kata'
     runs-on: ubuntu-latest
     timeout-minutes: 10
