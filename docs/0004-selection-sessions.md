@@ -150,3 +150,16 @@ return `invalid_request`. Every request must match the session and version.
 Validation errors produce no controller event. A well-formed array uses
 the atomic port operation above and returns one result. Replaying a changed
 batch returns `stale`. Read a fresh snapshot before making further edits.
+
+## Reading a slice of a grant
+
+A trusted host can call `port.readPage(limit: 20)` to materialize only the
+first twenty granted rows. The returned total and zero-based offsets count
+visible choices in display order, including disabled rows. Hidden choices
+take no slots. An offset at or beyond the total yields an empty list.
+
+For a consistent view, pass the first page's revision on subsequent calls.
+If a user or another session advances the revision, the port returns null.
+Start again at offset zero. Collection changes revoke the port as usual.
+Each page reads directly from the grant's ordered indices, so reaching a
+late page does not require projecting earlier rows.
