@@ -1,6 +1,9 @@
+import 'dart:ui' show SemanticsAction;
+
 import 'package:flutter/foundation.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:kata_flutter/kata_flutter.dart';
 import 'package:kata_lab/main.dart';
 
 void main() {
@@ -31,9 +34,52 @@ void main() {
         hasEnabledState: true,
         isEnabled: true,
         hasTapAction: true,
+        hasFocusAction: true,
       ),
     );
   }
+
+  testWidgets(
+    'saving changes what a card announces without replacing its source row',
+    (tester) async {
+      await openCatalog(tester);
+      final source = tester
+          .widgetList<KataList>(find.byType(KataList))
+          .firstWhere((list) => list.controller.state.active == 'Sunward')
+          .controller;
+      final title = tester.getSemantics(find.bySemanticsLabel('Night Swim'));
+      title.owner!.performAction(title.id, SemanticsAction.focus);
+      await tester.pumpAndSettle();
+      expectCursor(tester, 'Night Swim');
+      final before = source.state;
+
+      await press(tester, LogicalKeyboardKey.enter);
+      await press(tester, LogicalKeyboardKey.enter);
+      expectCursor(tester, 'Night Swim, saved');
+      expect(source.state, same(before));
+      await press(tester, LogicalKeyboardKey.arrowDown);
+      expectCursor(tester, 'Night Swim, saved in My list');
+      await press(tester, LogicalKeyboardKey.delete);
+      await press(tester, LogicalKeyboardKey.arrowUp);
+      expectCursor(tester, 'Night Swim');
+      expect(source.state, same(before));
+    },
+  );
+
+  testWidgets('the exit button is separate from the catalog shelves', (
+    tester,
+  ) async {
+    await openCatalog(tester);
+    final exit = tester.getSemantics(find.bySemanticsLabel('Exit TV lab'));
+    expect(
+      exit,
+      isSemantics(label: 'Exit TV lab', isButton: true, hasTapAction: true),
+    );
+    expect(exit.childrenCount, 0);
+    exit.owner!.performAction(exit.id, SemanticsAction.tap);
+    await tester.pumpAndSettle();
+    expect(find.text('TV lab'), findsOneWidget);
+  });
 
   testWidgets('each shelf remembers its cursor and reveals clipped titles', (
     tester,

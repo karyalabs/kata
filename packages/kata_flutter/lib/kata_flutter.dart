@@ -35,12 +35,16 @@ typedef ChoiceBuilder =
 /// including rows outside the viewport. Action-only lists leave these
 /// shortcuts to their ancestors.
 ///
+/// An accessibility focus action highlights an enabled row without changing
+/// selection or invoking [onActivate]. A semantic tap still activates it.
+///
 /// The caller owns the controller. Row content must be presentational.
 class KataList extends StatefulWidget {
   const KataList({
     super.key,
     required this.controller,
     required this.itemBuilder,
+    this.itemSemanticLabel,
     this.axis = Axis.vertical,
     this.onActivate,
     this.focusNode,
@@ -61,6 +65,7 @@ class KataList extends StatefulWidget {
     super.key,
     required this.controller,
     required this.itemBuilder,
+    this.itemSemanticLabel,
     required double itemExtent,
     this.axis = Axis.vertical,
     this.onActivate,
@@ -75,6 +80,11 @@ class KataList extends StatefulWidget {
   final double? itemExtent;
   final SelectionController controller;
   final ChoiceBuilder itemBuilder;
+
+  /// Spoken label for a row. Defaults to [Choice.label]. Use the context
+  /// to localize changing details without replacing choices or affecting
+  /// typeahead. The binding supplies enabled, focused and selected flags.
+  final String Function(BuildContext, Choice)? itemSemanticLabel;
   final bool autofocus;
 
   /// Type a label prefix to move the active row. Space still activates it.
@@ -127,10 +137,13 @@ class _KataListState extends State<KataList> with _Inspected<KataList> {
 
   void _listen() {
     _subscription = widget.controller.events.listen((event) {
-      final keyboard = event.origin == Origin.keyboard && _focus.hasFocus;
+      final reveal =
+          _focus.hasFocus &&
+          (event.origin == Origin.keyboard ||
+              event.origin == Origin.accessibility);
       // Touch scrolling can evict the active row. Refresh the lazy viewport
-      // even when a handled key leaves the controller revision unchanged.
-      if (keyboard && event.outcome == Outcome.unchanged) {
+      // even when a focus action leaves the controller revision unchanged.
+      if (reveal && event.outcome == Outcome.unchanged) {
         if (widget.itemExtent != null) {
           setState(() => _revision++);
         }
@@ -149,7 +162,7 @@ class _KataListState extends State<KataList> with _Inspected<KataList> {
       setState(() => _revision++);
       // Reordering can push an unchanged cursor outside the viewport.
       final moved = event.before.active != event.after.active;
-      if (keyboard || (_focus.hasFocus && (replaced || moved))) {
+      if (reveal || (_focus.hasFocus && (replaced || moved))) {
         _revealActive();
       }
     });
@@ -287,12 +300,27 @@ class _KataListState extends State<KataList> with _Inspected<KataList> {
       }
     }
 
+    // A queued action may outlive the row even when its ID is reused.
+    bool isCurrent() =>
+        mounted &&
+        controller == widget.controller &&
+        identical(state.items, controller.state.items);
+
+    void focusRow(String id) {
+      if (!isCurrent() || !_focus.canRequestFocus) {
+        return;
+      }
+      _focus.requestFocus();
+      _typeahead?.reset();
+      controller.dispatch(
+        SelectionAction.highlight,
+        target: id,
+        origin: Origin.accessibility,
+      );
+    }
+
     void activateRow(String id, Origin origin) {
-      // A pointer or semantic tap can arrive after replacement but before
-      // Flutter has rebuilt the old tile, even when the ID was reused.
-      if (!mounted ||
-          controller != widget.controller ||
-          !identical(state.items, controller.state.items)) {
+      if (!isCurrent()) {
         return;
       }
       _activate(
@@ -307,14 +335,16 @@ class _KataListState extends State<KataList> with _Inspected<KataList> {
     Widget buildRow(BuildContext context, Choice item) {
       // Keep viewport keys stable for reorders. A different choice or controller
       // needs a new recognizer and semantic node, even when the ID matches.
+      final canFocus = item.enabled && _focus.canRequestFocus;
       final target = Semantics(
         key: ValueKey((controller, item)),
         container: true,
         excludeSemantics: true,
-        label: item.label,
+        label: widget.itemSemanticLabel?.call(context, item) ?? item.label,
         enabled: item.enabled,
-        focusable: item.enabled,
-        focused: _focus.hasFocus && active == item.id,
+        focusable: canFocus,
+        onFocus: canFocus ? () => focusRow(item.id) : null,
+        focused: canFocus ? _focus.hasFocus && active == item.id : null,
         button: opensItem,
         selected: opensItem ? null : state.selected.contains(item.id),
         onTap: item.enabled

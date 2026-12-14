@@ -32,3 +32,18 @@ From the repository root run `flutter pub get`, then change to
 The [widget test](example/example.dart) taps a row and verifies both the
 selected ID and the updated label. Keep the row builder presentational so
 the binding handles each gesture once.
+
+Both `KataList` and `KataList.lazy` expose a focus action for enabled rows
+when the list can receive focus. Focusing highlights a row. Tapping selects
+it or runs the host's activation callback.
+
+By default assistive technology receives `Choice.label`. Use
+`itemSemanticLabel` to supply a localized label with details from the host,
+such as a saved badge. Rebuild the widget when the details change. The
+controller keeps its original choices, revision and typeahead labels.
+
+```dart
+itemSemanticLabel: (context, item) => saved.contains(item.id)
+    ? strings.savedTitle(item.label)
+    : item.label,
+```

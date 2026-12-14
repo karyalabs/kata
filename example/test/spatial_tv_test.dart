@@ -1,3 +1,5 @@
+import 'dart:ui' show SemanticsAction;
+
 import 'package:flutter/services.dart';
 import 'package:flutter/widgets.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -27,6 +29,22 @@ void main() {
       isTrue,
     );
   }
+
+  testWidgets('the flip button is separate from the spatial tiles', (
+    tester,
+  ) async {
+    await openBoard(tester);
+    final flip = tester.getSemantics(find.bySemanticsLabel('Select to flip'));
+    expect(
+      flip,
+      isSemantics(label: 'Select to flip', isButton: true, hasTapAction: true),
+    );
+    expect(flip.childrenCount, 0);
+    final original = tester.getCenter(find.text('Sunward'));
+    flip.owner!.performAction(flip.id, SemanticsAction.tap);
+    await tester.pumpAndSettle();
+    expect(tester.getCenter(find.text('Sunward')).dx, greaterThan(original.dx));
+  });
 
   testWidgets('a tall tile returns to the lower card on reversal', (
     tester,

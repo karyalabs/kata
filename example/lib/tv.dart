@@ -76,28 +76,11 @@ class _TvCatalogState extends State<TvCatalog> {
     final updated = [
       for (final item in watchlist.controller.state.items)
         if (item.id != title) item,
-      if (!saved) Choice(title, '$title, saved in My list'),
+      if (!saved) Choice(title, title),
     ];
 
     setState(() {
       watchlist.controller.replaceItems(updated);
-      // KataList exposes the choice label to accessibility services. Keep
-      // the badge on the original card and its spoken label in sync.
-      for (final shelf in shelves) {
-        if (shelf == watchlist) {
-          continue;
-        }
-        final items = shelf.controller.state.items;
-        if (items.any((item) => item.id == title)) {
-          shelf.controller.replaceItems([
-            for (final item in items)
-              if (item.id == title)
-                Choice(title, saved ? title : '$title, saved')
-              else
-                item,
-          ]);
-        }
-      }
     });
   }
 
@@ -176,6 +159,12 @@ class _TvCatalogState extends State<TvCatalog> {
               axis: Axis.horizontal,
               controller: shelf.controller,
               onActivate: _open,
+              itemSemanticLabel: (_, item) {
+                if (shelf == watchlist) {
+                  return '${item.label}, saved in My list';
+                }
+                return _saved(item.id) ? '${item.label}, saved' : item.label;
+              },
               itemBuilder: (_, item, {required active, required selected}) =>
                   SizedBox.fromSize(
                     size: slot,
@@ -417,6 +406,7 @@ class _Screen extends StatelessWidget {
                         const Spacer(),
                       if (catalog)
                         Semantics(
+                          container: true,
                           button: true,
                           child: GestureDetector(
                             onTap: back,
