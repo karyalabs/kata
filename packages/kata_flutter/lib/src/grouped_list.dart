@@ -4,7 +4,8 @@ part of '../kata_flutter.dart';
 ///
 /// Home and End move to the first and last enabled choice in the current
 /// group. Enter, keypad Enter, Space and Select activate the current choice
-/// once per press, even before it mounts.
+/// once per press, even before it mounts. Page Up and Page Down move by
+/// whole groups along [groupAxis] in reading order.
 ///
 /// Give the collection bounded dimensions. [groupExtent] includes the heading
 /// and spacing supplied by [groupBuilder]. [itemExtent] includes card spacing.
@@ -109,6 +110,16 @@ class _KataGroupedListState extends State<KataGroupedList>
     }
   }
 
+  void _page(int direction) {
+    final cursor = widget.cursor;
+    final before = cursor.active;
+    final count = _pageSize(context, widget.groupAxis, widget.groupExtent);
+    cursor.moveByGroupSlots(direction * count);
+    if (cursor.active == before) {
+      _refresh();
+    }
+  }
+
   void _moveToEdge(int direction) {
     final cursor = widget.cursor;
     final current = cursor.active;
@@ -144,6 +155,8 @@ class _KataGroupedListState extends State<KataGroupedList>
             _move(Axis.horizontal, -forward),
         const SingleActivator(LogicalKeyboardKey.arrowRight): () =>
             _move(Axis.horizontal, forward),
+        const SingleActivator(LogicalKeyboardKey.pageUp): () => _page(-1),
+        const SingleActivator(LogicalKeyboardKey.pageDown): () => _page(1),
         const SingleActivator(LogicalKeyboardKey.home): () => _moveToEdge(-1),
         const SingleActivator(LogicalKeyboardKey.end): () => _moveToEdge(1),
         for (final key in _activationKeys)

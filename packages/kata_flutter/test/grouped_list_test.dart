@@ -87,6 +87,41 @@ void main() {
   }
 
   testWidgets(
+    'RTL board pages by two columns and restores the remembered card',
+    (tester) async {
+      cursor.replaceGroups([
+        for (var i = 0; i < 6; i++)
+          ChoiceGroup(
+            id: '$i',
+            label: 'Column $i',
+            items: const [Choice('0', 'First'), Choice('1', 'Second')],
+          ),
+      ]);
+      await mount(tester, direction: TextDirection.rtl);
+      await tester.sendKeyEvent(down);
+      await tester.sendKeyEvent(LogicalKeyboardKey.pageDown);
+      expect(cursor.active, (groupId: '2', itemId: '0'));
+      await tester.sendKeyEvent(LogicalKeyboardKey.pageUp);
+      await tester.sendKeyEvent(LogicalKeyboardKey.enter);
+      expect(opened.single, (groupId: '0', itemId: '1'));
+      await tester.pumpAndSettle();
+      expect(find.text('*0/1').hitTestable(), findsOneWidget);
+    },
+  );
+
+  testWidgets('paging a shelf skips unavailable groups before layout', (
+    tester,
+  ) async {
+    await mount(tester, axis: Axis.vertical);
+    await tester.sendKeyEvent(LogicalKeyboardKey.pageDown);
+    await tester.sendKeyEvent(LogicalKeyboardKey.select);
+    expect(opened.single, (groupId: '99', itemId: '0'));
+    expect(built, isNot(contains('99/0')));
+    await tester.pumpAndSettle();
+    expect(find.text('*99/0').hitTestable(), findsOneWidget);
+  });
+
+  testWidgets(
     'a task board can activate an unmounted destination before layout',
     (tester) async {
       await mount(tester);

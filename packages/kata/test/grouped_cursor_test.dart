@@ -21,6 +21,27 @@ void main() {
     addTearDown(cursor.dispose);
   });
 
+  test('group pages count unavailable slots and restore remembered items', () {
+    cursor.replaceGroups([...cursor.groups, group('c')]);
+    final visits = <GroupedLocation?>[];
+    cursor.changes.listen((_) => visits.add(cursor.active));
+    cursor
+      ..moveItem(1)
+      ..moveByGroupSlots(2)
+      ..moveByGroupSlots(20)
+      ..moveByGroupSlots(2)
+      ..moveByGroupSlots(-2);
+    expect(visits, [
+      (groupId: 'a', itemId: '3'),
+      (groupId: 'b', itemId: '1'),
+      (groupId: 'c', itemId: '1'),
+      (groupId: 'a', itemId: '3'),
+    ]);
+    cursor.replaceGroups([group('empty', '')]);
+    cursor.moveByGroupSlots(-1);
+    expect(cursor.active, isNull);
+  });
+
   test(
     'synchronous movement skips unavailable rows and remembers the last item in each group',
     () {
