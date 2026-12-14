@@ -114,7 +114,6 @@ class _KataListState extends State<KataList> with _Inspected<KataList> {
 
   final _defaultFocus = FocusNode(debugLabel: 'KataList');
   final _rows = <String, GlobalKey>{};
-  final _indices = <String, int>{};
   int _revision = 0;
   bool _revealPending = false;
   late StreamSubscription<Transition> _subscription;
@@ -126,18 +125,7 @@ class _KataListState extends State<KataList> with _Inspected<KataList> {
     _listen();
   }
 
-  void _indexRows() {
-    _indices.clear();
-    _rows.clear();
-    if (widget.itemExtent != null) {
-      for (final (index, item) in widget.controller.state.items.indexed) {
-        _indices[item.id] = index;
-      }
-    }
-  }
-
   void _listen() {
-    _indexRows();
     _subscription = widget.controller.events.listen((event) {
       final keyboard = event.origin == Origin.keyboard && _focus.hasFocus;
       // Touch scrolling can evict the active row. Refresh the lazy viewport
@@ -154,11 +142,8 @@ class _KataListState extends State<KataList> with _Inspected<KataList> {
       }
 
       final replaced = !identical(event.before.items, event.after.items);
-      if (replaced && widget.itemExtent != null) {
-        _indexRows();
-      } else if (replaced) {
-        final current = event.after.items.map((item) => item.id).toSet();
-        _rows.removeWhere((id, _) => !current.contains(id));
+      if (replaced && widget.itemExtent == null) {
+        _rows.removeWhere((id, _) => event.after.indexOf(id) == null);
       }
 
       setState(() => _revision++);
@@ -217,9 +202,14 @@ class _KataListState extends State<KataList> with _Inspected<KataList> {
     }
     if (oldWidget.controller != widget.controller) {
       _subscription.cancel();
+      // A new controller can start at the same index after a touch scroll
+      // has moved that row out of view.
+      _revision++;
       _listen();
-    } else if (oldWidget.itemExtent != widget.itemExtent) {
-      _indexRows();
+    }
+    if (oldWidget.controller != widget.controller ||
+        oldWidget.itemExtent != widget.itemExtent) {
+      _rows.clear();
     }
     final layoutChanged =
         oldWidget.itemExtent != widget.itemExtent ||
@@ -468,10 +458,10 @@ class _KataListState extends State<KataList> with _Inspected<KataList> {
     return _IndexedViewport(
       axis: widget.axis,
       extent: extent,
-      index: _focus.hasFocus ? _indices[state.active] : null,
+      index: _focus.hasFocus ? state.indexOf(state.active) : null,
       revision: _revision,
       count: state.items.length,
-      indexOf: (id) => _indices[id],
+      indexOf: state.indexOf,
       builder: (context, index) => buildRow(context, state.items[index]),
     );
   }

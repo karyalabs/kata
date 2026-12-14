@@ -178,6 +178,44 @@ void main() {
     );
   });
 
+  testWidgets(
+    'swapping controllers reveals a new active row at the same index',
+    (tester) async {
+      await mount(tester, rail());
+      await tester.drag(find.byType(ListView), const Offset(-600, 0));
+      await tester.pumpAndSettle();
+      expect(find.text('*Title 0').hitTestable(), findsNothing);
+
+      controller = SelectionController([
+        for (var i = 0; i < 100; i++) Choice('new-$i', 'New $i'),
+      ]);
+      addTearDown(controller.dispose);
+      await mount(tester, rail());
+      expect(find.text('*New 0').hitTestable(), findsOneWidget);
+      await tester.sendKeyEvent(LogicalKeyboardKey.enter);
+      expect(opened, ['new-0']);
+    },
+  );
+
+  testWidgets('a retained disabled tile follows its ID through reordering', (
+    tester,
+  ) async {
+    const first = Choice('a', 'First');
+    const locked = Choice('b', 'Locked', enabled: false);
+    const last = Choice('c', 'Last');
+    controller.replaceItems([first, locked, last]);
+    await mount(tester, rail());
+    final tile = tester.element(find.text('Locked'));
+    controller.replaceItems([locked, last, first]);
+    await tester.pumpAndSettle();
+    expect(tester.element(find.text('Locked')), same(tile));
+    expect(
+      tester.getTopLeft(find.text('Locked')).dx,
+      tester.getTopLeft(find.byType(KataList)).dx,
+    );
+    expect(controller.state.active, 'a');
+  });
+
   testWidgets('reordering reveals the same ID at its new vertical offset', (
     tester,
   ) async {

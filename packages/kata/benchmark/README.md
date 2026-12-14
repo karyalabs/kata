@@ -12,9 +12,8 @@ dart compile exe packages/kata/benchmark/typeahead.dart -o build/typeahead-bench
 
 Repeat the first letter of 100 adjacent matching labels, ending on the last
 row. The median of five trials includes finding the cursor on the first key.
-Following keys resume at the previous match until the prefix resets or the
-controller revision changes. The benchmark excludes constructing the list and
-rendering the result.
+Each key looks up the active ID in the current selection snapshot. The
+benchmark excludes constructing the list and rendering the result.
 
 ## Sparse and unmatched typeahead
 
@@ -30,12 +29,29 @@ with a match at index 257, a match at the last row or no match. Warm
 measurements reuse the index across five trials of 50 sparse matches
 or 50 misses. All report medians and exclude list setup and rendering.
 
+The repeated miss benchmark starts at both the first and last row. Each
+miss resets the prefix, so this also checks the cost of locating the cursor
+when the cached initial has no matches.
+
 Default matching tries 256 nearby rows directly. Longer searches collect
 positions for the requested initial in traversal order, stopping at the
 first match. Cycling can resume the scan or reuse cached positions. A new
 initial can still scan the whole list. Jumping beyond a partial index can
 restart that initial's scan. Replacing the rows invalidates the cache.
 Custom normalizers continue to use linear matching.
+
+## Flutter lazy list attachment
+
+```sh
+cd packages/kata_flutter
+flutter test --no-pub benchmark/list_attachment.dart
+```
+
+Measure the first frame of a newly mounted lazy list over an existing
+controller. Each size uses three warmups and seven measured mounts, with
+a full unmount between trials. Compare medians on the same machine. These
+widget-test timings include layout and painting in the test harness and
+do not predict release frame times.
 
 ## Picker movement
 
