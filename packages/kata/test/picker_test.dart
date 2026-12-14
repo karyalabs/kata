@@ -46,6 +46,38 @@ void main() {
     expect(snapshot, hasLength(2));
   });
 
+  test('pages use filtered positions and clamp inside disabled edges', () {
+    final picker = PickerController(
+      const [
+        Choice('left', 'Match', enabled: false),
+        Choice('one', 'Match'),
+        Choice('hidden', 'Other'),
+        Choice('gap', 'Match', enabled: false),
+        Choice('two', 'Match'),
+        Choice('three', 'Match'),
+        Choice('right', 'Match', enabled: false),
+      ],
+      initialSelection: ['hidden'],
+    );
+    addTearDown(picker.dispose);
+    expect(picker.moveByRows(2), Outcome.unchanged);
+    picker.open();
+    picker.search('match');
+    expect(picker.state.active, 'one');
+    picker.moveByRows(2);
+    expect(picker.state.active, 'two');
+    picker.moveByRows(100);
+    expect(picker.state.active, 'three');
+    expect(picker.moveByRows(1), Outcome.unchanged);
+    picker.moveByRows(-100);
+    expect(picker.state.active, 'one');
+    expect(picker.moveByRows(-1), Outcome.unchanged);
+    expect(picker.state.selected, ['hidden']);
+    picker.search('absent');
+    expect(picker.moveByRows(-2), Outcome.unchanged);
+    expect(picker.state.active, isNull);
+  });
+
   for (final mode in PickerMode.values) {
     group('Navigation and filtering in ${mode.name} mode', () {
       late PickerController picker;
@@ -54,6 +86,33 @@ void main() {
         picker = createPicker(mode);
         picker.open();
       });
+
+      test(
+        'paging emits one move without committing or changing the query',
+        () {
+          final before = picker.state;
+          final events = <PickerTransition>[];
+          picker.events.listen(events.add);
+          expect(
+            picker.moveByRows(2, origin: Origin.keyboard),
+            Outcome.changed,
+          );
+          expect(events.single.action, PickerAction.move);
+          expect(events.single.origin, Origin.keyboard);
+          expect(events.single.target, 'orbit');
+          expect(events.single.command, isNull);
+          expect(picker.state.visible, same(before.visible));
+          expect(picker.state.query, same(before.query));
+          expect(picker.state.selected, same(before.selected));
+          expect(picker.moveByRows(0), Outcome.unchanged);
+          picker.moveByRows(-1);
+          expect(picker.state.active, 'atlas');
+          picker.moveByRows(1);
+          expect(picker.state.active, 'orbit');
+          picker.search('arch');
+          expect(picker.moveByRows(3), Outcome.unchanged);
+        },
+      );
 
       test('movement skips disabled rows and stops at either end', () {
         expect(picker.state.active, 'atlas');

@@ -44,6 +44,17 @@ void main() {
 }
 ```
 
+### Paging through results
+
+Pass a signed number of displayed results to `picker.moveByRows(delta)`.
+The distance includes disabled rows and excludes rows hidden by the query.
+For example, with A, disabled B, C and D visible, moving two rows from A
+lands on C. Calling `move(2)` counts enabled results and lands on D.
+
+If the requested row is disabled, the cursor continues in the direction of
+travel, stopping at the outermost enabled match. A page publishes a single
+`PickerAction.move`. Only a separate commit selects a result or runs a command.
+
 ## Flutter binding
 
 The [searchable project picker](../example/lib/project_picker.dart) is the
