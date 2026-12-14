@@ -1,6 +1,5 @@
 import 'dart:async';
 import 'dart:collection';
-import 'dart:typed_data';
 
 part 'src/focus_order.dart';
 part 'src/grouped_cursor.dart';
