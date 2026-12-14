@@ -99,6 +99,30 @@ final class SelectionSnapshot {
   };
 }
 
+/// A slice of a session's visible choices. Keep the page in trusted code
+/// for [SelectionSession.snapshotPage] and send [toJson] to the caller.
+final class SelectionPage {
+  const SelectionPage._(this.snapshot, this.offset, this.total);
+
+  /// The ordinary v1 offers for this slice.
+  final SelectionSnapshot snapshot;
+
+  /// Number of granted rows preceding this page.
+  final int offset;
+
+  /// Number of granted rows in the whole session, including disabled rows.
+  final int total;
+
+  bool get hasMore => offset + snapshot.items.length < total;
+
+  Map<String, Object> toJson() => {
+    'offset': offset,
+    'total': total,
+    'hasMore': hasMore,
+    'snapshot': snapshot.toJson(),
+  };
+}
+
 /// A local adapter over one [SelectionPort]. Keep the session in trusted code.
 /// Revoking this adapter leaves the controller and other sessions intact.
 /// A change to the collection through [SelectionController.replaceItems]
@@ -153,13 +177,49 @@ final class SelectionSession {
       throw StateError(reason.code);
     }
     final view = _port.read();
-    return SelectionSnapshot._(_id, view.revision, [
-      for (final item in view.items)
+    return _snapshot(view.revision, view.items);
+  }
+
+  /// Read up to [limit] offers. Pass a previous page as [after] to continue
+  /// at its revision. A stale continuation returns null. Starting a new
+  /// sequence always reads the current revision.
+  ///
+  /// Throws [ArgumentError] for a foreign page or nonpositive limit, and
+  /// [StateError] after expiry or revocation. Continuing past the last row
+  /// yields an empty page at the same revision.
+  SelectionPage? snapshotPage({required int limit, SelectionPage? after}) {
+    if (_closed case final reason?) {
+      throw StateError(reason.code);
+    }
+    if (after != null && after.snapshot.session != _id) {
+      throw ArgumentError('Page belongs to another session');
+    }
+    final offset = after == null
+        ? 0
+        : after.offset + after.snapshot.items.length;
+    final view = _port.readPage(
+      limit: limit,
+      offset: offset,
+      revision: after?.snapshot.revision,
+    );
+    if (view == null) {
+      return null;
+    }
+    return SelectionPage._(
+      _snapshot(view.revision, view.items),
+      offset,
+      view.total,
+    );
+  }
+
+  SelectionSnapshot _snapshot(int revision, List<PortItem> items) {
+    return SelectionSnapshot._(_id, revision, [
+      for (final item in items)
         SelectionOffer._(
           item.id,
           item.label,
           item.selected,
-          _offer(item, view.revision),
+          _offer(item, revision),
         ),
     ]);
   }
