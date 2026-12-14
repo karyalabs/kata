@@ -54,6 +54,14 @@ The host owns platform focus, scrolling, and the action itself. All choice
 data must be available in memory. The cursor has no knowledge of mounted
 widgets, geometry, operations on the selected entity or data fetching.
 
+## Paging within one group
+
+When three cards fit in a column, call `moveByItemSlots(3)` to page forward
+or `moveByItemSlots(-3)` to page back. Disabled cards take up space. If the
+destination is disabled, the cursor continues in the same direction up to
+the last eligible card in that direction. Paging stays in the column and
+remembers the resulting card. Use `moveItem` for steps between enabled cards.
+
 ## Keyboard navigation in Flutter
 
 `KataGroupedList` uses one Tab stop. On a board, Left and Right switch

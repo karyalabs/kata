@@ -199,6 +199,26 @@ final class GroupedCursor {
     _commit((groupId: group.id, itemId: item));
   }
 
+  /// Move by [delta] displayed items within the active group.
+  ///
+  /// Unlike [moveItem], this counts disabled items toward the distance.
+  /// If the target is disabled, continue in the direction of travel up to
+  /// the first or last enabled item. The cursor never crosses into a new group.
+  void moveByItemSlots(int delta) {
+    _checkWritable();
+    final current = _active;
+    if (current == null) {
+      return;
+    }
+    final group = _group(current.groupId);
+    final item = group._order._moveByPosition(
+      current.itemId,
+      delta,
+      group._positions,
+    )!;
+    _commit((groupId: group.id, itemId: item));
+  }
+
   /// Highlight a specific eligible choice. Unknown or disabled IDs are ignored.
   Outcome highlight(GroupedLocation location) {
     _checkWritable();
