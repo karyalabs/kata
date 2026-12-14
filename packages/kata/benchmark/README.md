@@ -40,6 +40,19 @@ initial can still scan the whole list. Jumping beyond a partial index can
 restart that initial's scan. Replacing the rows invalidates the cache.
 Custom normalizers continue to use linear matching.
 
+## Flutter lazy list attachment
+
+```sh
+cd packages/kata_flutter
+flutter test --no-pub benchmark/list_attachment.dart
+```
+
+Measure the first frame of a newly mounted lazy list over an existing
+controller. Each size uses three warmups and seven measured mounts, with
+a full unmount between trials. Compare medians on the same machine. These
+widget-test timings include layout and painting in the test harness and
+do not predict release frame times.
+
 ## Picker movement
 
 ```sh
