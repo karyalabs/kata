@@ -17,6 +17,7 @@ final class BrowserPicker {
   late final trigger = element('$id-trigger');
   late final input = element('$id-search') as HTMLInputElement;
   late final popup = element('$id-popup');
+  late final status = element('$id-status');
   late final options = element('$id-options');
 
   final _buttons = <String, HTMLButtonElement>{};
@@ -212,6 +213,7 @@ final class BrowserPicker {
     if (state.isOpen) {
       _renderOptions(state);
     } else if (event.before.isOpen) {
+      status.textContent = '';
       input.value = '';
       input.removeAttribute('aria-activedescendant');
       if (event.action == PickerAction.commit) {
@@ -304,8 +306,24 @@ final class BrowserPicker {
     return button;
   }
 
+  // The active descendant already announces individual options. Keep this
+  // region mounted and leave its text alone when only the cursor moves.
+  void _renderStatus(PickerState state) {
+    final count = state.visible.length;
+    final message = switch (count) {
+      0 => 'No matches',
+      _ when state.active == null => 'No available matches',
+      1 => '1 match',
+      _ => '$count matches',
+    };
+    if (status.textContent != message) {
+      status.classList.toggle('visually-hidden', count != 0);
+      status.textContent = message;
+    }
+  }
+
   void _renderOptions(PickerState state) {
-    element('$id-empty').toggleAttribute('hidden', state.visible.isNotEmpty);
+    _renderStatus(state);
     final visible = state.visible.toSet();
     for (final item in controller.items) {
       final row = _rows[item.id]!;

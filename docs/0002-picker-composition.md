@@ -305,6 +305,11 @@ because they remain visible. The status changes to an unavailable or empty
 message when appropriate. Option nodes retain their own semantic actions,
 and keyboard focus stays on the editor.
 
+The HTML lab leaves option announcements to the combobox's active descendant.
+A single status inside each popup reports the match count, no matches or
+no available matches. The count includes disabled rows. Moving the cursor
+leaves the status text intact. Closing the popup clears it.
+
 Localize this feedback in the host. Avoid repeating private query text in a
 status or announcing the same empty message twice. The widget tests verify
 the semantics tree. Actual speech and timing depend on the platform and
