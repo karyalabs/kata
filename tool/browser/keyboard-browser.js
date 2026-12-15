@@ -58,3 +58,26 @@ export async function pressPickerKey(page, key) {
   await focused.dispatchEvent('keydown', { ...event, repeat: true });
   await focused.dispatchEvent('keyup', event);
 }
+
+// Playwright sends a real auto-repeat when the key is already down. A button
+// can synthesize a click on each keydown, including after focus returns to it.
+export async function checkEnterReturnsToTrigger(page, id) {
+  const trigger = page.locator(`#${id}-trigger`);
+  const editor = page.locator(`[aria-controls="${id}-options"][role=combobox]`);
+  const focused = (control) => control.evaluate((node) => node === document.activeElement);
+
+  await page.keyboard.down('Enter');
+  assert.ok(await focused(trigger));
+  await page.keyboard.down('Enter');
+  await page.keyboard.up('Enter');
+  assert.ok(await focused(trigger), 'Held Enter reopened the picker');
+  assert.equal(await editor.isVisible(), false);
+
+  // A fresh press must still open the picker, without committing on repeat.
+  await page.keyboard.down('Enter');
+  assert.ok(await focused(editor));
+  await page.keyboard.down('Enter');
+  await page.keyboard.up('Enter');
+  assert.ok(await focused(editor));
+  await page.keyboard.press('Escape');
+}

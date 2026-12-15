@@ -159,6 +159,10 @@ class _SinglePickerState extends State<SinglePicker> {
       return;
     }
     if (!_picker.state.isOpen) {
+      // Focus can return here while the Enter that committed is still down.
+      if (key.key == 'Enter' && key.repeat) {
+        key.preventDefault();
+      }
       if (key.key == 'Select') {
         key.preventDefault();
         if (!key.repeat) {
@@ -329,6 +333,7 @@ class _SinglePickerState extends State<SinglePicker> {
       p(classes: 'field-label', [.text(_labels.field)]),
       button(
         key: _trigger,
+        type: ButtonType.button,
         id: _id('trigger'),
         attributes: {
           'aria-label': _labels.trigger(selection),
