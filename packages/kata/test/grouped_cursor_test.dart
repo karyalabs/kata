@@ -42,6 +42,52 @@ void main() {
     expect(cursor.active, isNull);
   });
 
+  test('item pages count disabled slots and remember the final card', () {
+    cursor.replaceGroups([group('a', '1-345'), group('b')]);
+    final visits = <GroupedLocation?>[];
+    cursor.changes.listen((_) => visits.add(cursor.active));
+
+    cursor
+      ..moveByItemSlots(2)
+      ..moveByItemSlots(-1)
+      ..moveByItemSlots(1)
+      ..moveGroup(1)
+      ..moveItem(1)
+      ..moveGroup(-1);
+
+    expect(visits, [
+      (groupId: 'a', itemId: '3'),
+      (groupId: 'a', itemId: '1'),
+      (groupId: 'a', itemId: '3'),
+      (groupId: 'b', itemId: '1'),
+      (groupId: 'b', itemId: '2'),
+      (groupId: 'a', itemId: '3'),
+    ]);
+  });
+
+  test('item pages stop at eligible edges and ignore an empty cursor', () {
+    cursor.replaceGroups([group('a', '123-'), group('b')]);
+    cursor.moveByItemSlots(3);
+    expect(cursor.active, (groupId: 'a', itemId: '3'));
+    final revision = cursor.revision;
+    cursor
+      ..moveByItemSlots(0)
+      ..moveByItemSlots(100);
+    expect(cursor.revision, revision);
+
+    cursor.replaceGroups([group('a', '-321'), group('b')]);
+    cursor.moveByItemSlots(2);
+    expect(cursor.active, (groupId: 'a', itemId: '1'));
+    cursor.moveByItemSlots(-100);
+    expect(cursor.active, (groupId: 'a', itemId: '3'));
+
+    cursor.replaceGroups([group('locked', '-')]);
+    final emptyRevision = cursor.revision;
+    cursor.moveByItemSlots(1);
+    expect(cursor.active, isNull);
+    expect(cursor.revision, emptyRevision);
+  });
+
   test(
     'synchronous movement skips unavailable rows and remembers the last item in each group',
     () {
@@ -173,6 +219,7 @@ void main() {
   test('observers cannot move or dispose the cursor while notified', () {
     cursor.changes.listen((_) {
       expect(() => cursor.moveGroup(1), throwsStateError);
+      expect(() => cursor.moveByItemSlots(1), throwsStateError);
       expect(cursor.dispose, throwsStateError);
     });
     cursor.moveItem(1);

@@ -5,7 +5,7 @@ part of '../kata_flutter.dart';
 /// Home and End move to the first and last enabled choice in the current
 /// group. Enter, keypad Enter, Space and Select activate the current choice
 /// once per press, even before it mounts. Page Up and Page Down move by
-/// whole groups along [groupAxis] in reading order.
+/// whole groups in reading order unless [pageAxis] selects the item axis.
 ///
 /// Give the collection bounded dimensions. [groupExtent] includes the heading
 /// and spacing supplied by [groupBuilder]. [itemExtent] includes card spacing.
@@ -21,6 +21,7 @@ class KataGroupedList extends StatefulWidget {
     this.groupBuilder,
     this.itemHint,
     this.groupAxis = Axis.vertical,
+    this.pageAxis,
     this.autofocus = false,
     this.focusNode,
   }) : assert(groupExtent > 0 && groupExtent < double.infinity),
@@ -31,6 +32,14 @@ class KataGroupedList extends StatefulWidget {
   /// Horizontal groups form columns with vertical lists of items.
   /// Vertical groups form rows with horizontal lists of items.
   final Axis groupAxis;
+
+  /// Direction of Page Up and Page Down. Defaults to [groupAxis].
+  ///
+  /// Set the perpendicular axis to page within the active group. Each page
+  /// spans the whole cards that fit after the group heading, at least one.
+  /// Before a new group mounts, the last active viewport supplies the size.
+  final Axis? pageAxis;
+
   final double groupExtent;
   final double itemExtent;
   final bool autofocus;
@@ -71,6 +80,9 @@ class _KataGroupedListState extends State<KataGroupedList>
   FocusNode get _focus => widget.focusNode ?? _defaultFocus;
   late StreamSubscription<void> _subscription;
   int _revision = 0;
+  int _itemPageSize = 1;
+
+  bool get _pagesItems => widget.pageAxis == flipAxis(widget.groupAxis);
 
   @override
   void initState() {
@@ -118,8 +130,12 @@ class _KataGroupedListState extends State<KataGroupedList>
   void _page(int direction) {
     final cursor = widget.cursor;
     final before = cursor.active;
-    final count = _pageSize(context, widget.groupAxis, widget.groupExtent);
-    cursor.moveByGroupSlots(direction * count);
+    if (_pagesItems) {
+      cursor.moveByItemSlots(direction * _itemPageSize);
+    } else {
+      final count = _pageSize(context, widget.groupAxis, widget.groupExtent);
+      cursor.moveByGroupSlots(direction * count);
+    }
     if (cursor.active == before) {
       _refresh();
     }
@@ -206,9 +222,26 @@ class _KataGroupedListState extends State<KataGroupedList>
       builder: (context, index) =>
           _buildCard(context, group, group.items[index], active),
     );
+    final list = _pagesItems ? _measurePage(group, items) : items;
     return KeyedSubtree(
       key: ValueKey(group.id),
-      child: widget.groupBuilder?.call(context, group, items) ?? items,
+      child: widget.groupBuilder?.call(context, group, list) ?? list,
+    );
+  }
+
+  Widget _measurePage(ChoiceGroup group, Widget items) {
+    // Measure inside the host's group builder so headings and padding are
+    // excluded. Keep this size for key bursts before the next group mounts.
+    return LayoutBuilder(
+      builder: (_, constraints) {
+        if (widget.cursor.active?.groupId == group.id) {
+          final available = widget.groupAxis == Axis.horizontal
+              ? constraints.maxHeight
+              : constraints.maxWidth;
+          _itemPageSize = _wholeSlots(available, widget.itemExtent);
+        }
+        return items;
+      },
     );
   }
 

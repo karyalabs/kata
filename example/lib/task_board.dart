@@ -125,6 +125,7 @@ class _TaskBoardState extends State<TaskBoard> {
           cursor: _cursor,
           autofocus: true,
           groupAxis: Axis.horizontal,
+          pageAxis: Axis.vertical,
           groupExtent: width,
           itemExtent: 110 * scale,
           onActivate: _advance,
