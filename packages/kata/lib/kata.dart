@@ -246,7 +246,7 @@ final class SelectionController {
   /// the next surviving enabled neighbor in the old order, then the previous
   /// one, then the first enabled choice in the new list.
   Outcome replaceItems(Iterable<Choice> items) {
-    final indexed = _indexChoicePositions(items);
+    final indexed = _indexChoicePositions(items, previous: state._collection);
     return _apply(
       SelectionAction.replace,
       null,
@@ -261,6 +261,37 @@ final class SelectionController {
       return Outcome.unchanged;
     }
 
+    // The index is shared only when every ID stayed in the same slot.
+    // Membership and range storage also depend on the enabled order.
+    if (identical(indexed.positions, state._collection.positions) &&
+        _sameEligibility(rows)) {
+      _state = SelectionState._(
+        indexed,
+        state.revision + 1,
+        state.active,
+        state.anchor,
+        state.selected,
+      );
+    } else {
+      _rebuildOrder(indexed);
+    }
+    // New labels are new data even when the row identities are unchanged.
+    _generation++;
+    return Outcome.changed;
+  }
+
+  bool _sameEligibility(List<Choice> rows) {
+    final previous = state.items;
+    for (var i = 0; i < rows.length; i++) {
+      if (rows[i].enabled != previous[i].enabled) {
+        return false;
+      }
+    }
+    return true;
+  }
+
+  void _rebuildOrder(_IndexedChoices indexed) {
+    final rows = indexed.rows;
     final enabled = <String>{
       for (final item in rows)
         if (item.enabled) item.id,
@@ -283,8 +314,6 @@ final class SelectionController {
       selected.isEmpty ? const <String>{} : selected,
     );
     _order = order;
-    _generation++;
-    return Outcome.changed;
   }
 
   /// Move by enabled positions, stopping at either end.

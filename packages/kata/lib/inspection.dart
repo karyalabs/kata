@@ -243,7 +243,7 @@ final class InteractionInspector {
   InspectionSnapshot? readSummary(int id) =>
       _targets[id]?.snapshot(summary: true);
 
-  _Target _register(Iterable<Choice> choices, bool? Function()? readFocus) {
+  _Target _register(List<Choice> choices, bool? Function()? readFocus) {
     if (_disposed) {
       throw StateError('Inspector disposed');
     }
@@ -358,18 +358,27 @@ final class InteractionInspector {
 }
 
 class _Target {
-  _Target(this.id, Iterable<Choice> items, this.limit, this.readFocus) {
+  _Target(this.id, List<Choice> items, this.limit, this.readFocus) {
     index(items);
   }
 
   int _nextPosition = 1;
-  Iterable<Choice>? _indexed;
+  List<Choice>? _indexed;
 
-  void index(Iterable<Choice> items) {
-    if (identical(items, _indexed)) {
+  void index(List<Choice> items) {
+    final previous = _indexed;
+    if (identical(items, previous)) {
       return;
     }
     _indexed = items;
+    if (previous != null && _sameLayout(previous, items)) {
+      // A label change can affect a filter. Only carry forward the projection
+      // when it covered the entire source list.
+      if (identical(_rows, previous)) {
+        _rows = items;
+      }
+      return;
+    }
     _rows = null;
     _selection = null;
     final current = items.map((item) => item.id).toSet();
@@ -377,6 +386,19 @@ class _Target {
     for (final id in current) {
       _positions.putIfAbsent(id, () => _nextPosition++);
     }
+  }
+
+  bool _sameLayout(List<Choice> before, List<Choice> after) {
+    if (before.length != after.length) {
+      return false;
+    }
+    for (var i = 0; i < before.length; i++) {
+      if (before[i].id != after[i].id ||
+          before[i].enabled != after[i].enabled) {
+        return false;
+      }
+    }
+    return true;
   }
 
   final int id;

@@ -344,6 +344,68 @@ void main() {
     final boundary = SelectionPort(sixteen, visible: const ['15', '1']);
     expect(boundary.read().items.map((row) => row.id), ['1', '15']);
   });
+  test(
+    'renaming a row keeps range storage and revokes grants before notification',
+    () {
+      c.move(2, extend: true);
+      final before = c.state;
+      final port = SelectionPort(c, visible: ['a', 'd']);
+      final events = <Transition>[];
+      c.events.listen((event) {
+        expect(port.isClosed, isTrue);
+        events.add(event);
+      });
+
+      final rows = [...items]..first = const Choice('a', 'Updated');
+      expect(c.replaceItems(rows), Outcome.changed);
+      expect(events.single.before, same(before));
+      expect(c.state.revision, before.revision + 1);
+      expect(c.state.selected, same(before.selected));
+      expect(c.state.items.first.label, 'Updated');
+      expect(before.items.first.label, 'Same');
+      expect(c.state.active, 'd');
+      expect(c.state.anchor, 'a');
+
+      c.move(-1, extend: true);
+      expect(c.state.selected, orderedEquals(['a', 'c']));
+      expect(before.selected, orderedEquals(['a', 'c', 'd']));
+    },
+  );
+
+  test('an eligibility change after a rename still rebuilds navigation', () {
+    c.dispatch(SelectionAction.toggle, target: 'c');
+    final before = c.state;
+    c.replaceItems([
+      const Choice('a', 'Renamed'),
+      items[1],
+      const Choice('c', 'Disabled', enabled: false),
+      items.last,
+    ]);
+    expect(c.state.active, 'd');
+    expect(c.state.anchor, isNull);
+    expect(c.state.selected, isEmpty);
+    expect(before.selected, {'c'});
+    c.move(-1);
+    expect(c.state.active, 'a');
+  });
+
+  test(
+    'a nested replacement during iteration cannot reuse unrelated positions',
+    () {
+      Iterable<Choice> renamed() sync* {
+        yield const Choice('a', 'Renamed');
+        c.replaceItems(items.reversed);
+        yield* items.skip(1);
+      }
+
+      c.replaceItems(renamed());
+      expect(c.state.indexOf('a'), 0);
+      expect(c.state.indexOf('d'), 3);
+      c.move(1);
+      expect(c.state.active, 'c');
+    },
+  );
+
   test('replaceItems revokes existing ports only when the list changes', () {
     final port = SelectionPort(
       c,

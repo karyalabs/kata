@@ -40,6 +40,17 @@ initial can still scan the whole list. Jumping beyond a partial index can
 restart that initial's scan. Replacing the rows invalidates the cache.
 Custom normalizers continue to use linear matching.
 
+## Refreshing a fully selected list
+
+Compile `packages/kata/benchmark/list_refresh.dart` with `dart compile exe`.
+The benchmark alternates a single label across two snapshots, with every
+other row disabled and all enabled rows selected. It reports the median of
+seven refreshes in microseconds after warmup. IDs and enabled flags stay
+in order, allowing the controller to keep the selection and focus order.
+A changed label still advances the revision and revokes existing ports.
+The second timing includes a full inspector read after each replacement.
+Registration and the warmup read are outside the measured samples.
+
 ## Flutter lazy list attachment
 
 ```sh
