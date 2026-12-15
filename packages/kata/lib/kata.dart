@@ -607,9 +607,50 @@ final class SelectionPort {
       throw StateError('Port closed');
     }
     final state = _controller.state;
+    return (
+      revision: state.revision,
+      items: _readItems(state, 0, _visibleIndices.length),
+    );
+  }
+
+  /// Read up to [limit] granted rows in display order, starting at [offset].
+  ///
+  /// The offset and total count only visible rows, including disabled ones.
+  /// An offset at or beyond the end yields an empty page. Supply [revision]
+  /// from the first page to return null after any intervening state change.
+  /// Like [read], a closed port throws [StateError].
+  ({int revision, int total, List<PortItem> items})? readPage({
+    required int limit,
+    int offset = 0,
+    int? revision,
+  }) {
+    if (isClosed) {
+      throw StateError('Port closed');
+    }
+    RangeError.checkNotNegative(offset, 'offset');
+    if (limit <= 0) {
+      throw RangeError.value(limit, 'limit', 'Expected a positive page size');
+    }
+    final state = _controller.state;
+    if (revision != null && state.revision != revision) {
+      return null;
+    }
+
+    final total = _visibleIndices.length;
+    // Clamp before adding to avoid overflow for a very large page size.
+    final start = offset.clamp(0, total);
+    final end = start + limit.clamp(0, total - start);
+    return (
+      revision: state.revision,
+      total: total,
+      items: _readItems(state, start, end),
+    );
+  }
+
+  List<PortItem> _readItems(SelectionState state, int start, int end) {
     final items = <PortItem>[];
-    for (final index in _visibleIndices) {
-      final item = state.items[index];
+    for (var i = start; i < end; i++) {
+      final item = state.items[_visibleIndices[i]];
       final selected = state.selected.contains(item.id);
       SelectionAction? action;
       if (item.enabled && _writable.contains(item.id)) {
@@ -622,10 +663,7 @@ final class SelectionPort {
         action: action,
       ));
     }
-    return (
-      revision: state.revision,
-      items: List<PortItem>.unmodifiable(items),
-    );
+    return List<PortItem>.unmodifiable(items);
   }
 
   /// The original local snapshot format for callers that own a live port.

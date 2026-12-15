@@ -150,3 +150,47 @@ return `invalid_request`. Every request must match the session and version.
 Validation errors produce no controller event. A well-formed array uses
 the atomic port operation above and returns one result. Replaying a changed
 batch returns `stale`. Read a fresh snapshot before making further edits.
+
+## Reading a slice of a grant
+
+A trusted host can call `port.readPage(limit: 20)` to materialize only the
+first twenty granted rows. The returned total and zero-based offsets count
+visible choices in display order, including disabled rows. Hidden choices
+take no slots. An offset at or beyond the total yields an empty list.
+
+For a consistent view, pass the first page's revision on subsequent calls.
+If a user or another session advances the revision, the port returns null.
+Start again at offset zero. Collection changes revoke the port as usual.
+Each page reads directly from the grant's ordered indices, so reaching a
+late page does not require projecting earlier rows.
+
+## Paging through session offers
+
+Choose a page size in trusted code. Retain the last page locally for
+continuation and send its JSON to the client. Each page wraps an ordinary
+v1 snapshot with `offset`, `total` and `hasMore`. The server chooses the
+session and the previous page. Never trust a client-supplied offset or
+session ID as proof of access.
+
+```dart
+final first = session.snapshotPage(limit: 20)!;
+print(jsonEncode(first));
+if (first.hasMore) {
+  final next = session.snapshotPage(limit: 20, after: first);
+  if (next == null) {
+    // Discard outstanding offers and restart at the new revision.
+    return;
+  }
+  print(jsonEncode(next));
+}
+```
+
+You can combine offers from the same sequence in one `applyBatch`. A
+changed write invalidates continuations. A page from another session is
+an argument error. A closed or expired session throws just as for
+`snapshot()`. Pages retain no references to earlier pages.
+
+Compile `packages/kata/benchmark/session_page.dart` with `dart compile exe`
+to measure 100 reads of the final 20 offers across increasingly large
+grants. The median of five timed trials excludes setup, the first page
+and JSON encoding.
