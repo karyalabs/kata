@@ -171,11 +171,12 @@ includes `type: KataInspection` and `version: 1`.
   cursor is missing from a truncated preview. A complete snapshot lets
   clients check membership in `selected` directly.
   Omit the parameter to retrieve complete lists or talk to older services.
-  The debug isolate still builds a snapshot on each read. Each target
+  The debug isolate uses `readSummary` for these requests. Each target
   reuses immutable position lists while the visible rows and selection
   stay the same. Moving the cursor alone does not rescan the collection.
   The first read and reads after filtering or replacement can still visit
-  every visible row. A selection change rebuilds the selected positions.
+  every visible row. A selection change
+  projects at most five selected positions for the panel.
   Focus and recent events are sampled on every read.
 - Disconnecting clears the registry reference. The RPC stays registered
   until isolate shutdown and returns a null session and no targets while
@@ -188,3 +189,19 @@ error details. A session identifies a registration and grants no authority.
 Run `dart test test/inspection_service_test.dart` from `packages/kata` to
 exercise the real service on loopback. To browse targets and history, build the
 [local DevTools extension](../tool/devtools_panel/README.md).
+
+## Local previews
+
+For a compact view use `inspector.readSummary(id)`. Like `read`, it returns
+null after detach. The snapshot has `isSummary` set, an empty `visible` list,
+and at most five entries each in `selected` and every action's `targets`.
+Use `visibleCount`, `selectedCount` and `targetCount` for exact totals in
+either mode. Check `activeSelected` directly when the cursor is beyond the
+preview. Summary JSON omits `visible` and includes the totals. Full JSON
+keeps its existing shape.
+
+A new result list requires a pass to count enabled rows. The inspector
+caches one projection per target, so switching between full and summary
+reads also rebuilds it. Repeated summary reads across range edits reuse the
+row counts and project only the first five selected IDs. Both modes sample
+focus and retain the configured number of recent events.

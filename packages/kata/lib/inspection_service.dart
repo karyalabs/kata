@@ -81,13 +81,10 @@ Future<ServiceExtensionResponse> _inspect(
     return _result({'snapshot': null});
   }
   try {
-    final snapshot = inspector.read(target);
-    if (snapshot == null) {
-      return _result({'snapshot': null});
-    }
-    return _result({
-      'snapshot': summary == null ? snapshot.toJson() : _summary(snapshot),
-    });
+    final snapshot = summary == null
+        ? inspector.read(target)
+        : inspector.readSummary(target);
+    return _result({'snapshot': snapshot?.toJson()});
   } catch (_) {
     // Focus readers belong to the host. Their errors can contain private data.
     return ServiceExtensionResponse.error(
@@ -95,27 +92,6 @@ Future<ServiceExtensionResponse> _inspect(
       'Could not read the inspection target',
     );
   }
-}
-
-// The panel shows at most five ordinals per group. Keep the full projection
-// available to other tools without encoding thousands of IDs on every poll.
-Map<String, Object?> _summary(InspectionSnapshot snapshot) {
-  const limit = 5;
-  final data = snapshot.toJson();
-  data.remove('visible');
-  data['visibleCount'] = snapshot.visible.length;
-  data['activeSelected'] = snapshot.activeSelected;
-  data['selectedCount'] = snapshot.selected.length;
-  data['selected'] = snapshot.selected.take(limit).toList();
-  data['actions'] = [
-    for (final action in snapshot.actions)
-      {
-        'name': action.name,
-        'targetCount': action.targets.length,
-        'targets': action.targets.take(limit).toList(),
-      },
-  ];
-  return data;
 }
 
 ServiceExtensionResponse _result(Map<String, Object?> fields) {

@@ -128,9 +128,17 @@ Future<Map<String, Object?>> _measureList(
   try {
     list.move(4999, extend: true);
     final params = {'session': session, 'target': '$id'};
+    final preview = {...params, 'summary': 'true'};
+    final compact = await vm.invoke(_method, preview);
+    list.move(-1, extend: true);
+    final edited = await vm.invoke(_method, preview);
     final full = await vm.invoke(_method, params);
-    final compact = await vm.invoke(_method, {...params, 'summary': 'true'});
+    final result = full['result'] as Map<String, dynamic>;
+    final snapshot = result['snapshot'] as Map<String, dynamic>;
     return {
+      'edited': edited['result'],
+      'fullSelected': (snapshot['selected'] as List).length,
+      'fullVisible': (snapshot['visible'] as List).length,
       'fullBytes': utf8.encode(jsonEncode(full['result'])).length,
       'summaryBytes': utf8.encode(jsonEncode(compact['result'])).length,
       'result': compact['result'],

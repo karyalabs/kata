@@ -13,7 +13,12 @@ import 'package:kata/kata.dart';
 ///
 /// An empty target list represents a component-level operation.
 final class InspectionAction {
-  const InspectionAction._(this.name, this.targets);
+  const InspectionAction._(this.name, this.targets, [this._total]);
+
+  final int? _total;
+
+  /// Number of eligible targets, including those beyond a summary preview.
+  int get targetCount => _total ?? targets.length;
 
   final String name;
   final List<int> targets;
@@ -102,6 +107,9 @@ final class InspectionSnapshot {
     required this.hasFocus,
     required this.anchor,
     required this.isOpen,
+    required this.isSummary,
+    required this.visibleCount,
+    required this.selectedCount,
     required this.visible,
     required this.selected,
     required Iterable<InspectionAction> actions,
@@ -123,11 +131,11 @@ final class InspectionSnapshot {
   /// False when there is no active choice.
   final bool activeSelected;
 
-  /// One-based position of [active] within [visible], including disabled rows.
+  /// One-based display position of [active], including disabled rows.
   /// Null without an active row or for a grouped cursor.
   final int? activePosition;
 
-  /// One-based position of the selection [anchor] within [visible], if set.
+  /// One-based display position of the selection [anchor], if set.
   final int? anchorPosition;
 
   /// Whether keyboard focus is inside the component at the time of the read.
@@ -139,6 +147,13 @@ final class InspectionSnapshot {
 
   /// Null for always-present collections.
   final bool? isOpen;
+
+  /// Summaries omit visible ordinals and preview at most five selected
+  /// choices and five targets per action. Counts always describe all rows.
+  final bool isSummary;
+  final int visibleCount;
+  final int selectedCount;
+
   final List<int> visible;
   final List<int> selected;
   final List<InspectionAction> actions;
@@ -157,9 +172,24 @@ final class InspectionSnapshot {
     if (hasFocus != null) 'hasFocus': hasFocus,
     'anchor': anchor,
     'open': isOpen,
-    'visible': visible,
+    if (isSummary) ...{
+      'visibleCount': visibleCount,
+      'selectedCount': selectedCount,
+      'activeSelected': activeSelected,
+    } else
+      'visible': visible,
     'selected': selected,
-    'actions': [for (final action in actions) action.toJson()],
+    'actions': [
+      for (final action in actions)
+        if (isSummary)
+          {
+            'name': action.name,
+            'targets': action.targets,
+            'targetCount': action.targetCount,
+          }
+        else
+          action.toJson(),
+    ],
     'history': [for (final event in history) event.toJson()],
   };
 }
@@ -206,7 +236,12 @@ final class InteractionInspector {
   ///
   /// This samples the optional host focus reader once per snapshot. A focus
   /// change alone leaves the controller revision and event history untouched.
-  InspectionSnapshot? read(int id) => _targets[id]?.snapshot();
+  InspectionSnapshot? read(int id) => _targets[id]?.snapshot(summary: false);
+
+  /// Read counts and five-item previews without expanding a large selection.
+  /// Focus and history are sampled just as for [read]. Detached IDs return null.
+  InspectionSnapshot? readSummary(int id) =>
+      _targets[id]?.snapshot(summary: true);
 
   _Target _register(Iterable<Choice> choices, bool? Function()? readFocus) {
     if (_disposed) {
@@ -227,7 +262,8 @@ final class InteractionInspector {
     bool? Function()? readFocus,
   }) {
     final target = _register(controller.state.items, readFocus);
-    target.snapshot = () => target.selection(controller.state);
+    target.snapshot = ({required summary}) =>
+        target.selection(controller.state, summary: summary);
     target.subscription = controller.events.listen((event) {
       if (event.before.items != event.after.items) {
         target.index(event.after.items);
@@ -250,9 +286,12 @@ final class InteractionInspector {
   /// so these snapshots have no attempt history.
   int watchGrouped(GroupedCursor cursor, {bool? Function()? readFocus}) {
     final target = _register(const [], readFocus);
-    target.snapshot = () => InspectionSnapshot._(
+    target.snapshot = ({required summary}) => InspectionSnapshot._(
+      isSummary: summary,
       target: target.id,
       kind: 'grouped',
+      visibleCount: 0,
+      selectedCount: 0,
       revision: cursor.revision,
       grouped: GroupedInspection._(cursor),
       hasFocus: readFocus?.call(),
@@ -283,7 +322,8 @@ final class InteractionInspector {
   /// trigger, editor and popup that belong to this component.
   int watchPicker(PickerController controller, {bool? Function()? readFocus}) {
     final target = _register(controller.items, readFocus);
-    target.snapshot = () => target.picker(controller.mode, controller.state);
+    target.snapshot = ({required summary}) =>
+        target.picker(controller.mode, controller.state, summary: summary);
     target.subscription = controller.events.listen((event) {
       if (event.action == PickerAction.replace) {
         target.index(event.after.items);
@@ -345,7 +385,7 @@ class _Target {
   final _positions = <String, int>{};
   final _history = Queue<InspectionEvent>();
   late final StreamSubscription<void> subscription;
-  late final InspectionSnapshot Function() snapshot;
+  late final InspectionSnapshot Function({required bool summary}) snapshot;
 
   // Both controllers share immutable collections across cursor moves. Keep
   // only the last projection of each, never a snapshot or a focus reading.
@@ -355,18 +395,39 @@ class _Target {
   late List<int> _enabled;
   late List<int> _selected;
 
-  void _project(List<Choice> rows, Set<String> selection) {
-    if (!identical(rows, _rows)) {
-      _visible = List.unmodifiable(rows.map((row) => _positions[row.id]!));
-      _enabled = List.unmodifiable(
-        rows.where((row) => row.enabled).map((row) => _positions[row.id]!),
-      );
+  static const _previewSize = 5;
+  bool _summary = false;
+  int _enabledCount = 0;
+
+  void _project(
+    List<Choice> rows,
+    Set<String> selection, {
+    required bool summary,
+  }) {
+    if (!identical(rows, _rows) || summary != _summary) {
+      _visible = summary
+          ? const []
+          : List.unmodifiable(rows.map((row) => _positions[row.id]!));
+      final enabled = <int>[];
+      var count = 0;
+      for (final row in rows) {
+        if (row.enabled) {
+          if (!summary || count < _previewSize) {
+            enabled.add(_positions[row.id]!);
+          }
+          count++;
+        }
+      }
+      _enabledCount = count;
+      _enabled = List.unmodifiable(enabled);
       _rows = rows;
     }
-    if (!identical(selection, _selection)) {
-      _selected = List.unmodifiable(selection.map((key) => _positions[key]!));
+    if (!identical(selection, _selection) || summary != _summary) {
+      final ids = summary ? selection.take(_previewSize) : selection;
+      _selected = List.unmodifiable(ids.map((key) => _positions[key]!));
       _selection = selection;
     }
+    _summary = summary;
   }
 
   void record({
@@ -399,12 +460,15 @@ class _Target {
   // a reorder or filter. Use the controller's indices even for large lists.
   int? _position(int? index) => index == null ? null : index + 1;
 
-  InspectionSnapshot selection(SelectionState state) {
+  InspectionSnapshot selection(SelectionState state, {required bool summary}) {
     // A listener registered before the inspector can read the new state
     // while the replacement event is still being delivered.
     index(state.items);
-    _project(state.items, state.selected);
+    _project(state.items, state.selected, summary: summary);
     return InspectionSnapshot._(
+      isSummary: summary,
+      visibleCount: state.items.length,
+      selectedCount: state.selected.length,
       target: id,
       kind: 'selection',
       activePosition: _position(state.indexOf(state.active)),
@@ -423,22 +487,27 @@ class _Target {
               action != SelectionAction.replace &&
               action != SelectionAction.setSelection,
         ))
-          if (action == SelectionAction.clear)
+          if (action == SelectionAction.clear ||
+              (action == SelectionAction.selectAll && _enabled.isNotEmpty))
             InspectionAction._(action.name, const [])
           else if (_enabled.isNotEmpty)
-            InspectionAction._(
-              action.name,
-              action == SelectionAction.selectAll ? const [] : _enabled,
-            ),
+            InspectionAction._(action.name, _enabled, _enabledCount),
       ],
       history: _history,
     );
   }
 
-  InspectionSnapshot picker(PickerMode mode, PickerState state) {
+  InspectionSnapshot picker(
+    PickerMode mode,
+    PickerState state, {
+    required bool summary,
+  }) {
     index(state.items);
-    _project(state.visible, state.selected);
+    _project(state.visible, state.selected, summary: summary);
     return InspectionSnapshot._(
+      isSummary: summary,
+      visibleCount: state.visible.length,
+      selectedCount: state.selected.length,
       target: id,
       kind: mode.name,
       activePosition: _position(state.activeIndex),
@@ -456,12 +525,20 @@ class _Target {
           InspectionAction._(PickerAction.search.name, const []),
           if (_enabled.isNotEmpty) ...[
             InspectionAction._(PickerAction.move.name, const []),
-            InspectionAction._(PickerAction.commit.name, _enabled),
+            InspectionAction._(
+              PickerAction.commit.name,
+              _enabled,
+              _enabledCount,
+            ),
           ],
         ] else
           InspectionAction._(PickerAction.open.name, const []),
         if (mode == PickerMode.multiple && state.selected.isNotEmpty)
-          InspectionAction._(PickerAction.remove.name, _selected),
+          InspectionAction._(
+            PickerAction.remove.name,
+            _selected,
+            state.selected.length,
+          ),
       ],
       history: _history,
     );
