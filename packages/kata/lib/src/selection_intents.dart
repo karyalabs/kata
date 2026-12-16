@@ -61,10 +61,14 @@ final class Extend extends TargetedSelectionIntent {
 
 /// Move the active row by [by] enabled rows, stopping at either end.
 ///
+/// Shared with [PickerController], which moves within the filtered list and
+/// rejects [extend] as [ResultCode.invalid].
+///
 /// With [countDisabled], disabled rows count toward the distance, and a
 /// disabled destination continues in the same direction to an enabled row.
 /// With [extend], the move also extends the range as [Extend] does.
-final class MoveActive extends SelectionIntent {
+final class MoveActive extends SelectionIntent
+    implements PickerIntent, GroupedIntent {
   const MoveActive({
     required this.by,
     this.extend = false,
@@ -107,7 +111,7 @@ final class SelectAll extends SelectionIntent {
 /// Duplicate IDs collapse. Unknown or disabled IDs reject the whole write.
 /// A changed value resets the range anchor. Replaying the same membership
 /// in any order preserves an in-progress range.
-final class SetSelection extends SelectionIntent {
+final class SetSelection extends SelectionIntent implements PickerIntent {
   SetSelection(Iterable<String> ids) : ids = Set.unmodifiable(ids);
 
   final Set<String> ids;

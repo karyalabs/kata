@@ -55,17 +55,17 @@ void main() {
 
   test('picker positions count only current results and omit the query', () {
     final id = inspector.watchPicker(picker);
-    picker.open();
-    picker.move(1);
+    picker.apply(const OpenPicker());
+    picker.apply(const MoveActive(by: 1));
     expect(inspector.read(id)!.activePosition, 3);
-    picker.search('Confidential');
+    picker.apply(const Search('Confidential'));
     final filtered = inspector.read(id)!;
     expect(filtered.active, 3);
     expect(filtered.activePosition, 2);
     expect(filtered.anchorPosition, isNull);
     expect(jsonEncode(filtered), isNot(contains('Confidential')));
     expect(jsonEncode(filtered), isNot(contains('private-three')));
-    picker.dismiss();
+    picker.apply(const DismissPicker());
     expect(inspector.read(id)!.activePosition, isNull);
   });
 
@@ -77,7 +77,7 @@ void main() {
       items: _items,
     );
     final cursor = GroupedCursor([first, second]);
-    cursor.moveItem(1);
+    cursor.apply(const MoveActive(by: 1));
     final id = inspector.watchGrouped(cursor);
     final initial = inspector.read(id)!;
     expect(initial.revision, 1);
@@ -85,7 +85,7 @@ void main() {
     expect(jsonEncode(initial).toLowerCase(), isNot(contains('private')));
     expect(jsonEncode(initial), isNot(contains('Confidential')));
 
-    cursor.moveItem(1);
+    cursor.apply(const MoveActive(by: 1));
     expect(inspector.read(id)!.revision, 1);
     cursor.replaceGroups([second, first]);
     expect(inspector.read(id)!.grouped!.active, (
@@ -167,8 +167,8 @@ void main() {
 
   test('a focused picker can have no active result', () {
     final id = inspector.watchPicker(picker, readFocus: () => true);
-    picker.open();
-    picker.search('sensitive query');
+    picker.apply(const OpenPicker());
+    picker.apply(const Search('sensitive query'));
     final snapshot = inspector.read(id)!;
 
     expect(snapshot.isOpen, isTrue);
@@ -204,7 +204,7 @@ void main() {
     final id = inspector.watchSelection(list, readFocus: readFocus);
     final other = inspector.watchPicker(picker, readFocus: readFocus);
     list.apply(const MoveActive(by: 1));
-    picker.open();
+    picker.apply(const OpenPicker());
     expect(reads, 0);
 
     final snapshot = inspector.read(id)!;
@@ -243,17 +243,17 @@ void main() {
 
   test('a filter changes commit targets independently of selected tags', () {
     final id = inspector.watchPicker(picker);
-    picker.open();
-    picker.commit(target: 'private-three');
+    picker.apply(const OpenPicker());
+    picker.apply(const Commit('private-three'));
     final before = inspector.read(id)!;
 
-    picker.move(1);
+    picker.apply(const MoveActive(by: 1));
     final moved = inspector.read(id)!;
     expect(moved.visible, same(before.visible));
     expect(moved.selected, same(before.selected));
     expect(moved.actions.last.targets, same(moved.selected));
 
-    picker.search('Unavailable');
+    picker.apply(const Search('Unavailable'));
     final filtered = inspector.read(id)!;
     expect(filtered.visible, [2]);
     expect(filtered.selected, same(before.selected));
@@ -263,9 +263,9 @@ void main() {
     );
     expect(before.visible, [1, 2, 3]);
 
-    picker.dismiss();
+    picker.apply(const DismissPicker());
     expect(inspector.read(id)!.visible, isEmpty);
-    picker.open();
+    picker.apply(const OpenPicker());
     expect(inspector.read(id)!.visible, [1, 2, 3]);
   });
 
@@ -299,9 +299,9 @@ void main() {
 
   test('stable ordinals distinguish duplicate labels through filtering', () {
     final id = inspector.watchPicker(picker);
-    picker.open();
-    picker.commit(target: 'private-three');
-    picker.search('Unavailable');
+    picker.apply(const OpenPicker());
+    picker.apply(const Commit('private-three'));
+    picker.apply(const Search('Unavailable'));
     final snapshot = inspector.read(id)!;
 
     expect(snapshot.active, isNull);
@@ -315,7 +315,7 @@ void main() {
     expect(snapshot.actions.last.targets, [3]);
     expect(snapshot.history.first.target, 3);
 
-    picker.dismiss();
+    picker.apply(const DismissPicker());
     expect(inspector.read(id)!.actions.map((a) => a.name), ['open', 'remove']);
     expect(snapshot.isOpen, isTrue);
   });
@@ -324,9 +324,9 @@ void main() {
     'serialized diagnostics omit raw IDs, labels, queries and unknown targets',
     () {
       final id = inspector.watchPicker(picker);
-      picker.open();
-      picker.search('sensitive query');
-      picker.commit(target: 'untrusted payload');
+      picker.apply(const OpenPicker());
+      picker.apply(const Search('sensitive query'));
+      picker.apply(const Commit('untrusted payload'));
       final snapshot = inspector.read(id)!;
 
       expect(snapshot.history.last.target, isNull);
@@ -411,7 +411,7 @@ void main() {
     inspector.dispose();
     expect(inspector.targets, isEmpty);
     expect(() => inspector.watchPicker(picker), throwsStateError);
-    expect(picker.open(), ResultCode.changed);
+    expect(picker.apply(const OpenPicker()), ResultCode.changed);
     expect(list.apply(const MoveActive(by: 1)), ResultCode.changed);
   });
 
@@ -420,7 +420,7 @@ void main() {
     final current = InteractionInspector(historyLimit: 0);
     addTearDown(current.dispose);
     final id = current.watchPicker(picker);
-    picker.open();
+    picker.apply(const OpenPicker());
     expect(current.read(id)!.revision, 1);
     expect(current.read(id)!.history, isEmpty);
   });
@@ -429,8 +429,8 @@ void main() {
     final commands = PickerController(_items, mode: PickerMode.command);
     addTearDown(commands.dispose);
     final id = inspector.watchPicker(commands);
-    commands.open();
-    commands.commit(target: 'private-three');
+    commands.apply(const OpenPicker());
+    commands.apply(const Commit('private-three'));
     final snapshot = inspector.read(id)!;
 
     expect(snapshot.history.last.target, 3);

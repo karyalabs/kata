@@ -17,27 +17,27 @@ void main() {
   const choices = [Choice('a', 'Atlas'), Choice('o', 'Orbit')];
 
   final dropdown = PickerController(choices);
-  dropdown.open();
-  dropdown.search('orb');
-  dropdown.commit();
+  dropdown.apply(const OpenPicker());
+  dropdown.apply(const Search('orb'));
+  dropdown.apply(const Commit());
   assert(dropdown.state.selected.single == 'o' && !dropdown.state.isOpen);
 
   final palette = PickerController(choices, mode: PickerMode.command);
   final invoked = <String>[];
-  palette.events.listen((event) {
-    if (event.command case final id?) invoked.add(id);
+  palette.transitions.listen((event) {
+    if (event.committed case final id?) invoked.add(id);
   });
-  palette.open();
-  palette.commit();
+  palette.apply(const OpenPicker());
+  palette.apply(const Commit());
   assert(invoked.single == 'a' && palette.state.selected.isEmpty);
 
   final tags = PickerController(choices, mode: PickerMode.multiple);
-  tags.open();
-  tags.commit();
-  tags.search('orb');
-  tags.commit();
+  tags.apply(const OpenPicker());
+  tags.apply(const Commit());
+  tags.apply(const Search('orb'));
+  tags.apply(const Commit());
   assert(tags.state.selected.length == 2 && tags.state.isOpen);
-  tags.remove('a'); // A chip can outlive its filtered row.
+  tags.apply(const RemoveTag('a')); // A chip can outlive its filtered row.
   for (final picker in [dropdown, palette, tags]) {
     picker.dispose();
   }
@@ -46,14 +46,15 @@ void main() {
 
 ### Paging through results
 
-Pass a signed number of displayed results to `picker.moveByRows(delta)`.
+Apply `MoveActive(by: delta, countDisabled: true)` to page by a signed
+number of displayed results.
 The distance includes disabled rows and excludes rows hidden by the query.
 For example, with A, disabled B, C and D visible, moving two rows from A
-lands on C. Calling `move(2)` counts enabled results and lands on D.
+lands on C. Plain `MoveActive(by: 2)` counts enabled results and lands on D.
 
 If the requested row is disabled, the cursor continues in the direction of
 travel, stopping at the outermost enabled match. A page publishes a single
-`PickerAction.move`. Only a separate commit selects a result or runs a command.
+`MoveActive` transition. Only a separate commit selects a result or runs a command.
 
 ## Flutter binding
 
@@ -96,7 +97,7 @@ The [command palette](../example/lib/command_palette.dart) keeps the
 trigger in place and puts the editor and results in an `OverlayPortal`.
 Set `dismissOnExit: false` only when a host supplies its own dismissal and
 focus policy. The dialog owns a closed focus scope, a close button and a
-modal barrier. It dispatches local actions from `event.command` alone.
+modal barrier. It dispatches local actions from `event.committed` alone.
 An unavailable command never emits an invocation.
 
 The [tag picker](../example/lib/tag_picker.dart) supplies a `PickerTags`
@@ -275,7 +276,7 @@ hidden by the filter. It keeps the active ID when possible. Otherwise it
 tries the next surviving visible choice in the old order, then the previous
 one, then the first enabled match. It never executes a command on refresh.
 
-Each valid call emits one `PickerAction.replace` transition. Identical rows
+Each valid call emits one transition with a null intent. Identical rows
 keep the previous revision. Invalid IDs throw before any change. Hosts can
 compare `event.before.items` and `event.after.items` by identity to detect
 stale actions. A custom binding should discard callbacks captured for an
@@ -353,19 +354,18 @@ final tags = PickerController(
   mode: PickerMode.multiple,
   initialSelection: const ['o'],
 );
-tags.setSelection(['o', 'a']);
-tags.setSelection([]);
+tags.apply(const SetSelection(['o', 'a']));
+tags.apply(const SetSelection([]));
 tags.dispose();
 ```
 
 The constructor copies the IDs at revision zero. Invalid defaults throw
 `ArgumentError`. If stored values may be stale, start empty and check the
-outcome of `setSelection` after loading the collection. Unknown or disabled
+result of `SetSelection` after loading the collection. Unknown or disabled
 IDs reject the entire write. Single pickers accept at most one distinct ID.
 Command pickers deny every write, including a reset.
 
-Each write emits one `PickerAction.setSelection` transition from `Origin.app`.
-Include this case in exhaustive switches. A duplicate ID keeps its first
+Each write emits one `SetSelection` transition from `Origin.app`. A duplicate ID keeps its first
 position. Reordering tags advances the revision, while replaying the same
 order returns `ResultCode.unchanged`. The open editor retains its query and
 cursor. A pending collection refresh reconciles the latest value when it

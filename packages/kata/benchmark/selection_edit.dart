@@ -64,14 +64,14 @@ void _measureSelectAllAndExtend(List<Choice> items, int size) {
 void _measurePickerToggle(List<Choice> items, int size) {
   final picker = PickerController(items, mode: PickerMode.multiple);
   try {
-    picker.setSelection([for (final item in items) item.id]);
-    picker.open();
+    picker.apply(SetSelection([for (final item in items) item.id]));
+    picker.apply(const OpenPicker());
     final last = '${size - 1}';
 
     int run() {
       final timer = Stopwatch()..start();
       for (var i = 0; i < 20; i++) {
-        picker.commit(target: last);
+        picker.apply(Commit(last));
       }
       timer.stop();
       return timer.elapsedMicroseconds;

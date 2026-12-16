@@ -31,12 +31,13 @@ final class BrowserPicker {
   HTMLDialogElement get _dialog => popup as HTMLDialogElement;
 
   void mount() {
-    controller.events.listen(_render);
+    controller.transitions.listen(_render);
     _mountOptions();
     _renderSelection();
 
     _on<MouseEvent>(trigger, 'click', (event) {
-      controller.open(
+      controller.apply(
+        const OpenPicker(),
         origin: event.detail == 0 ? Origin.keyboard : Origin.pointer,
       );
     });
@@ -55,18 +56,18 @@ final class BrowserPicker {
       _on<MouseEvent>(
         element('$id-close'),
         'click',
-        (_) => controller.dismiss(),
+        (_) => controller.apply(const DismissPicker()),
       );
       _dialog.addEventListener(
         'cancel',
         ((Event event) {
           event.preventDefault();
-          controller.dismiss(origin: Origin.keyboard);
+          controller.apply(const DismissPicker(), origin: Origin.keyboard);
         }).toJS,
       );
       _on<MouseEvent>(_dialog, 'click', (event) {
         if (event.target == _dialog) {
-          controller.dismiss(origin: Origin.pointer);
+          controller.apply(const DismissPicker(), origin: Origin.pointer);
         }
       });
     } else {
@@ -89,7 +90,7 @@ final class BrowserPicker {
   void _syncQuery() {
     final state = controller.state;
     if (state.isOpen && input.value != state.query.text) {
-      controller.search(input.value, origin: Origin.keyboard);
+      controller.apply(Search(input.value), origin: Origin.keyboard);
     }
   }
 
@@ -103,7 +104,7 @@ final class BrowserPicker {
         root.contains(destination as Node)) {
       return;
     }
-    controller.dismiss();
+    controller.apply(const DismissPicker());
   }
 
   void _mountOptions() {
@@ -140,8 +141,8 @@ final class BrowserPicker {
         if (_rows[item.id] != row) {
           return;
         }
-        controller.commit(
-          target: item.id,
+        controller.apply(
+          Commit(item.id),
           origin: event.detail == 0 ? Origin.accessibility : Origin.pointer,
         );
         if (_multiple) {
@@ -169,7 +170,7 @@ final class BrowserPicker {
       if (event.key == 'Select' && !event.shiftKey) {
         event.preventDefault();
         if (!event.repeat) {
-          controller.open(origin: Origin.keyboard);
+          controller.apply(const OpenPicker(), origin: Origin.keyboard);
         }
       }
       return;
@@ -190,7 +191,7 @@ final class BrowserPicker {
 
     if (event.key == 'Escape') {
       event.preventDefault();
-      controller.dismiss(origin: Origin.keyboard);
+      controller.apply(const DismissPicker(), origin: Origin.keyboard);
       trigger.focus();
       return;
     }
@@ -202,8 +203,8 @@ final class BrowserPicker {
       case 'ArrowDown':
       case 'ArrowUp':
         event.preventDefault();
-        controller.move(
-          event.key == 'ArrowDown' ? 1 : -1,
+        controller.apply(
+          MoveActive(by: event.key == 'ArrowDown' ? 1 : -1),
           origin: Origin.keyboard,
         );
       case 'PageDown':
@@ -213,15 +214,18 @@ final class BrowserPicker {
             _rows[controller.state.active]?.getBoundingClientRect().height ?? 0;
         final viewport = options.clientHeight;
         final count = height > 0 && viewport >= height ? viewport ~/ height : 1;
-        controller.moveByRows(
-          event.key == 'PageDown' ? count : -count,
+        controller.apply(
+          MoveActive(
+            by: event.key == 'PageDown' ? count : -count,
+            countDisabled: true,
+          ),
           origin: Origin.keyboard,
         );
       case 'Enter':
       case 'Select':
         event.preventDefault();
         if (!event.repeat && controller.state.active != null) {
-          controller.commit(origin: Origin.keyboard);
+          controller.apply(const Commit(), origin: Origin.keyboard);
         }
     }
   }
@@ -229,7 +233,8 @@ final class BrowserPicker {
   void _render(PickerTransition event) {
     final state = event.after;
     element('$id-event').textContent =
-        '${event.origin.name} / ${event.action.name} · ${event.outcome.name} · rev ${state.revision}';
+        '${event.origin.name} / ${event.intent?.type ?? 'replace'} · '
+        '${event.result.name} · rev ${state.revision}';
     element('$id-active').textContent = state.active ?? '—';
 
     final replaced = !identical(event.before.items, state.items);
@@ -247,7 +252,8 @@ final class BrowserPicker {
     if (replaced || event.before.selected != state.selected) {
       _renderSelection();
     }
-    if (event.command case final command?) {
+    if (controller.mode == PickerMode.command && event.committed != null) {
+      final command = event.committed!;
       onCommand!(command);
       element('$id-result').textContent = controller.items
           .firstWhere((item) => item.id == command)
@@ -257,7 +263,7 @@ final class BrowserPicker {
       _renderOptions(
         state,
         forceScroll:
-            event.action == PickerAction.move ||
+            event.intent is MoveActive ||
             !identical(state.visible, _renderedVisible),
       );
     } else if (event.before.isOpen) {
@@ -268,7 +274,7 @@ final class BrowserPicker {
       status.textContent = '';
       input.value = '';
       input.removeAttribute('aria-activedescendant');
-      if (event.action == PickerAction.commit) {
+      if (event.intent is Commit) {
         trigger.focus();
       }
     }
@@ -342,7 +348,7 @@ final class BrowserPicker {
       }
       final destination = controller.state.isOpen ? input : trigger;
       destination.focus();
-      controller.remove(itemId, origin: origin);
+      controller.apply(RemoveTag(itemId), origin: origin);
     }
 
     _on<MouseEvent>(

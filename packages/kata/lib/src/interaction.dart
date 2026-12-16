@@ -152,6 +152,8 @@ typedef _IntentDecoder = KataIntent Function(_IntentReader body);
 final _intentDecoders = <String, _IntentDecoder>{
   ..._focusIntentDecoders,
   ..._selectionIntentDecoders,
+  ..._pickerIntentDecoders,
+  ..._groupedIntentDecoders,
   ..._arrangementIntentDecoders,
 };
 
@@ -181,6 +183,17 @@ final class _IntentReader {
       throw DecodeException('Expected an ID.', path: '/$key', source: _body);
     }
     return value;
+  }
+
+  /// Any string, including blank search text.
+  String text(String key) => _read<String>(key);
+
+  String? optionalId([String key = 'id']) {
+    if (_body[key] == null) {
+      _unread.remove(key);
+      return null;
+    }
+    return id(key);
   }
 
   int integer(String key, {int? fallback}) =>

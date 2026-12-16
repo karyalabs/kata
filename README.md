@@ -210,7 +210,7 @@ configuration use Flutter 3.50.3.
 After verification passes on `main`, CI deploys the same build to
 `/kata/app/`. Preview the same paths locally by serving `build/site` as
 the web root and opening `/kata/app/`. The default page embeds its compiled
-Dart and CSS. The build checks a 50 KiB gzip budget for this page and generates
+Dart and CSS. The build checks a 52 KiB gzip budget for this page and generates
 the script hash for its Content Security Policy. Fonts load separately.
 
 See [RFC 0001](docs/0001-interactions.md) for design decisions and limitations,

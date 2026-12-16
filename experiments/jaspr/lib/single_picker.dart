@@ -74,7 +74,7 @@ class _SinglePickerState extends State<SinglePicker> {
     if (!kIsWeb) {
       return;
     }
-    _subscription = _picker.events.listen(_onTransition);
+    _subscription = _picker.transitions.listen(_onTransition);
     if (_picker.state.isOpen) {
       _syncEditor();
       // Swapping open controllers can reuse the already focused editor.
@@ -89,7 +89,7 @@ class _SinglePickerState extends State<SinglePicker> {
   }
 
   void _onTransition(PickerTransition event) {
-    if (event.outcome != ResultCode.changed) {
+    if (event.result != ResultCode.changed) {
       return;
     }
     // Reconcile each refresh, even when Jaspr batches several into one render.
@@ -166,7 +166,7 @@ class _SinglePickerState extends State<SinglePicker> {
       if (key.key == 'Select') {
         key.preventDefault();
         if (!key.repeat) {
-          _picker.open(origin: Origin.keyboard);
+          _picker.apply(const OpenPicker(), origin: Origin.keyboard);
         }
       }
       return;
@@ -178,16 +178,16 @@ class _SinglePickerState extends State<SinglePicker> {
       case 'PageUp':
         key.preventDefault();
         final outcome = switch (key.key) {
-          'PageDown' => _picker.moveByRows(
-            _rowsPerPage(),
+          'PageDown' => _picker.apply(
+            MoveActive(by: _rowsPerPage(), countDisabled: true),
             origin: Origin.keyboard,
           ),
-          'PageUp' => _picker.moveByRows(
-            -_rowsPerPage(),
+          'PageUp' => _picker.apply(
+            MoveActive(by: -_rowsPerPage(), countDisabled: true),
             origin: Origin.keyboard,
           ),
-          _ => _picker.move(
-            key.key == 'ArrowDown' ? 1 : -1,
+          _ => _picker.apply(
+            MoveActive(by: key.key == 'ArrowDown' ? 1 : -1),
             origin: Origin.keyboard,
           ),
         };
@@ -199,11 +199,11 @@ class _SinglePickerState extends State<SinglePicker> {
       case 'Select':
         key.preventDefault();
         if (!key.repeat) {
-          _picker.commit(origin: Origin.keyboard);
+          _picker.apply(const Commit(), origin: Origin.keyboard);
         }
       case 'Escape':
         key.preventDefault();
-        _picker.dismiss(origin: Origin.keyboard);
+        _picker.apply(const DismissPicker(), origin: Origin.keyboard);
     }
   }
 
@@ -238,7 +238,7 @@ class _SinglePickerState extends State<SinglePicker> {
     final value = _editor.currentNode?.value;
     final state = _picker.state;
     if (state.isOpen && value != null && value != state.query.text) {
-      _picker.search(value, origin: Origin.keyboard);
+      _picker.apply(Search(value), origin: Origin.keyboard);
     }
   }
 
@@ -276,7 +276,7 @@ class _SinglePickerState extends State<SinglePicker> {
                 !identical(snapshot, _picker.items)) {
               return;
             }
-            _picker.commit(target: item.id, origin: Origin.pointer);
+            _picker.apply(Commit(item.id), origin: Origin.pointer);
           },
       },
       [.text(item.enabled ? item.label : _labels.disabled(item.label))],
@@ -306,7 +306,7 @@ class _SinglePickerState extends State<SinglePicker> {
         'keydown': _onKey,
         'blur': (_) {
           if (_picker.state.isOpen) {
-            _picker.dismiss();
+            _picker.apply(const DismissPicker());
           }
         },
       },
@@ -342,7 +342,7 @@ class _SinglePickerState extends State<SinglePicker> {
           if (state.isOpen) 'hidden': '',
         },
         events: {'keydown': _onKey},
-        onClick: () => _picker.open(),
+        onClick: () => _picker.apply(const OpenPicker()),
         [.text(selection)],
       ),
       if (state.isOpen) ...[

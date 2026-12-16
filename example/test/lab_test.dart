@@ -91,7 +91,7 @@ void main() {
       await tester.enterText(editor, 'orb');
       await tester.sendKeyEvent(LogicalKeyboardKey.enter);
       await tester.pumpAndSettle();
-      expect(find.textContaining('keyboard / commit'), findsOneWidget);
+      expect(find.textContaining('keyboard / picker.commit'), findsOneWidget);
 
       await tester.tap(find.bySemanticsLabel('Project picker, Orbit'));
       await tester.pumpAndSettle();

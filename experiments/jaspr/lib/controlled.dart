@@ -20,8 +20,8 @@ class _ControlledTrialState extends State<ControlledTrial> {
       Choice('atlas', 'Atlas'),
       Choice('orbit', 'Orbit'),
     ]);
-    picker.open();
-    picker.commit(target: 'orbit');
+    picker.apply(const OpenPicker());
+    picker.apply(const Commit('orbit'));
     return picker;
   }
 
@@ -72,8 +72,8 @@ class _ControlledTrialState extends State<ControlledTrial> {
         button(
           id: 'search',
           onClick: () {
-            current.open();
-            current.search('or');
+            current.apply(const OpenPicker());
+            current.apply(const Search('or'));
           },
           [.text('Find Orbit')],
         ),
@@ -106,9 +106,11 @@ class _ControlledTrialState extends State<ControlledTrial> {
           onClick: () => setState(() => _visible = !_visible),
           [.text(_visible ? 'Unmount' : 'Remount')],
         ),
-        button(id: 'previous', onClick: () => _first.dismiss(), [
-          .text('Dismiss first'),
-        ]),
+        button(
+          id: 'previous',
+          onClick: () => _first.apply(const DismissPicker()),
+          [.text('Dismiss first')],
+        ),
       ]),
     ]);
   }

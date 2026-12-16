@@ -148,7 +148,7 @@ class _KataPickerState extends State<KataPicker> with _Inspected<KataPicker> {
 
   void _attach() {
     _viewportRevision++;
-    _subscription = _picker.events.listen(_onTransition);
+    _subscription = _picker.transitions.listen(_onTransition);
     _syncText();
     if (_picker.state.isOpen) {
       _revealActive(focusInput: true);
@@ -172,7 +172,7 @@ class _KataPickerState extends State<KataPicker> with _Inspected<KataPicker> {
     }
     if (_text.text != _picker.state.query.text) {
       try {
-        _picker.search(_text.text, origin: Origin.keyboard);
+        _picker.apply(Search(_text.text), origin: Origin.keyboard);
       } catch (_) {
         // A failed matcher leaves the previous results active. Keep the
         // editor aligned with the query that Enter would commit against.
@@ -201,14 +201,14 @@ class _KataPickerState extends State<KataPicker> with _Inspected<KataPicker> {
   }
 
   void _onTransition(PickerTransition event) {
-    if (event.outcome != ResultCode.changed) {
+    if (event.result != ResultCode.changed) {
       return;
     }
     if (!event.after.isOpen || event.before.query != event.after.query) {
       _syncText();
     }
 
-    if (event.action == PickerAction.replace && _rows.isNotEmpty) {
+    if (event.intent == null && _rows.isNotEmpty) {
       final ids = event.after.items.map((item) => item.id).toSet();
       _rows.removeWhere((id, _) => !ids.contains(id));
     }
@@ -222,9 +222,7 @@ class _KataPickerState extends State<KataPicker> with _Inspected<KataPicker> {
 
     setState(() => _viewportRevision++);
     if (event.after.isOpen) {
-      _revealActive(
-        focusInput: !event.before.isOpen || event.action == PickerAction.commit,
-      );
+      _revealActive(focusInput: !event.before.isOpen || event.intent is Commit);
     } else if (event.before.isOpen && _returnFocus) {
       _trigger.requestFocus();
     }
@@ -260,7 +258,7 @@ class _KataPickerState extends State<KataPicker> with _Inspected<KataPicker> {
   void _leave(Origin origin) {
     _returnFocus = false;
     try {
-      _picker.dismiss(origin: origin);
+      _picker.apply(const DismissPicker(), origin: origin);
     } finally {
       _returnFocus = true;
     }
@@ -268,7 +266,7 @@ class _KataPickerState extends State<KataPicker> with _Inspected<KataPicker> {
 
   void _submit() {
     if (!_composing && _picker.state.isOpen) {
-      _picker.commit(origin: Origin.keyboard);
+      _picker.apply(const Commit(), origin: Origin.keyboard);
     }
   }
 
@@ -308,14 +306,20 @@ class _KataPickerState extends State<KataPicker> with _Inspected<KataPicker> {
     }
 
     final movement = switch (key) {
-      LogicalKeyboardKey.arrowDown => _picker.move(1, origin: Origin.keyboard),
-      LogicalKeyboardKey.arrowUp => _picker.move(-1, origin: Origin.keyboard),
-      LogicalKeyboardKey.pageDown => _picker.moveByRows(
-        _rowsPerPage(),
+      LogicalKeyboardKey.arrowDown => _picker.apply(
+        const MoveActive(by: 1),
         origin: Origin.keyboard,
       ),
-      LogicalKeyboardKey.pageUp => _picker.moveByRows(
-        -_rowsPerPage(),
+      LogicalKeyboardKey.arrowUp => _picker.apply(
+        const MoveActive(by: -1),
+        origin: Origin.keyboard,
+      ),
+      LogicalKeyboardKey.pageDown => _picker.apply(
+        MoveActive(by: _rowsPerPage(), countDisabled: true),
+        origin: Origin.keyboard,
+      ),
+      LogicalKeyboardKey.pageUp => _picker.apply(
+        MoveActive(by: -_rowsPerPage(), countDisabled: true),
         origin: Origin.keyboard,
       ),
       _ => null,
@@ -332,7 +336,7 @@ class _KataPickerState extends State<KataPicker> with _Inspected<KataPicker> {
         }
       }
     } else if (key == LogicalKeyboardKey.escape) {
-      _picker.dismiss(origin: Origin.keyboard);
+      _picker.apply(const DismissPicker(), origin: Origin.keyboard);
     } else if (key == LogicalKeyboardKey.enter ||
         key == LogicalKeyboardKey.numpadEnter ||
         key == LogicalKeyboardKey.select) {
@@ -347,9 +351,9 @@ class _KataPickerState extends State<KataPicker> with _Inspected<KataPicker> {
 
   void _toggle(Origin origin) {
     if (_picker.state.isOpen) {
-      _picker.dismiss(origin: origin);
+      _picker.apply(const DismissPicker(), origin: origin);
     } else {
-      _picker.open(origin: origin);
+      _picker.apply(const OpenPicker(), origin: origin);
     }
   }
 
@@ -405,7 +409,7 @@ class _KataPickerState extends State<KataPicker> with _Inspected<KataPicker> {
     void commit(Origin origin) {
       // A stale semantics callback can outlive a row that reused this ID.
       if (mounted && identical(snapshot, _picker.items)) {
-        _picker.commit(target: item.id, origin: origin);
+        _picker.apply(Commit(item.id), origin: origin);
       }
     }
 
@@ -470,7 +474,7 @@ class _KataPickerState extends State<KataPicker> with _Inspected<KataPicker> {
             if (_focusedTag != item.id) {
               _focusAfterRemoval();
             }
-            _picker.remove(item.id, origin: origin);
+            _picker.apply(RemoveTag(item.id), origin: origin);
           },
           builder: (context, focused) =>
               tags.builder(context, item, focused: focused),
@@ -551,7 +555,7 @@ class _KataPickerState extends State<KataPicker> with _Inspected<KataPicker> {
         event.logicalKey == LogicalKeyboardKey.escape &&
         !_input.hasFocus &&
         _picker.state.isOpen) {
-      _picker.dismiss(origin: Origin.keyboard);
+      _picker.apply(const DismissPicker(), origin: Origin.keyboard);
       return KeyEventResult.handled;
     }
     return KeyEventResult.ignored;

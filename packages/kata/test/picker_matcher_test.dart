@@ -25,17 +25,17 @@ void main() {
     );
     addTearDown(picker.dispose);
 
-    picker.open();
-    picker.search('  \t');
+    picker.apply(const OpenPicker());
+    picker.apply(const Search('  \t'));
     expect(picker.state.visible, cities);
     picker.replaceItems([east, west]);
     expect(picker.state.visible, [east, west]);
     expect(calls, 0);
 
-    picker.search('Springfield');
+    picker.apply(const Search('Springfield'));
     expect(picker.state.visible, isEmpty);
     calls = 0;
-    picker.search('');
+    picker.apply(const Search(''));
     expect(calls, 0);
     expect(picker.state.visible, [east, west]);
   });
@@ -49,16 +49,16 @@ void main() {
     );
     addTearDown(picker.dispose);
 
-    picker.open();
-    picker.search('spring');
+    picker.apply(const OpenPicker());
+    picker.apply(const Search('spring'));
     expect(picker.state.visible, [west, east]);
 
-    picker.search('  mA  ');
+    picker.apply(const Search('  mA  '));
     expect(picker.state.query.text, '  mA  ');
     expect(picker.state.visible, [closed, east]);
     expect(picker.state.active, east.id);
-    expect(picker.commit(target: closed.id), ResultCode.disabled);
-    expect(picker.commit(), ResultCode.changed);
+    expect(picker.apply(Commit(closed.id)), ResultCode.disabled);
+    expect(picker.apply(const Commit()), ResultCode.changed);
     expect(picker.selectedItems, [west, east]);
   });
 
@@ -66,8 +66,8 @@ void main() {
     final picker = PickerController([west, closed], matcher: matchesCity);
     addTearDown(picker.dispose);
 
-    picker.open();
-    picker.search('ma');
+    picker.apply(const OpenPicker());
+    picker.apply(const Search('ma'));
     expect(picker.state.visible, [closed]);
     expect(picker.state.active, isNull);
 
@@ -86,10 +86,10 @@ void main() {
     );
     addTearDown(picker.dispose);
 
-    picker.open();
-    picker.search('maine');
+    picker.apply(const OpenPicker());
+    picker.apply(const Search('maine'));
     final pending = picker.refreshItems(Future.value([closed]));
-    picker.search('oregon');
+    picker.apply(const Search('oregon'));
 
     expect(await pending, ResultCode.stale);
     expect(picker.state.visible, [west]);
@@ -102,8 +102,8 @@ void main() {
     addTearDown(inspector.dispose);
     final id = inspector.watchPicker(picker);
 
-    picker.open();
-    picker.search('OREG');
+    picker.apply(const OpenPicker());
+    picker.apply(const Search('OREG'));
     final frame = inspector.read(id)!;
     expect(frame.visible, [1]);
     expect(frame.active, 1);
@@ -124,14 +124,14 @@ void main() {
       },
     );
     addTearDown(picker.dispose);
-    picker.open();
-    picker.search('spring');
+    picker.apply(const OpenPicker());
+    picker.apply(const Search('spring'));
     final before = picker.state;
     final events = <PickerTransition>[];
-    final subscription = picker.events.listen(events.add);
+    final subscription = picker.transitions.listen(events.add);
     addTearDown(subscription.cancel);
 
-    expect(() => picker.search('fail'), throwsFormatException);
+    expect(() => picker.apply(const Search('fail')), throwsFormatException);
     expect(() => picker.replaceItems(cities), throwsFormatException);
     await expectLater(
       picker.refreshItems(Future.value(cities)),
@@ -140,9 +140,9 @@ void main() {
 
     expect(picker.state, same(before));
     expect(events, isEmpty);
-    expect(picker.commit(target: closed.id), ResultCode.unknown);
-    expect(picker.search('field'), ResultCode.changed);
-    expect(picker.commit(), ResultCode.changed);
+    expect(picker.apply(Commit(closed.id)), ResultCode.unknown);
+    expect(picker.apply(const Search('field')), ResultCode.changed);
+    expect(picker.apply(const Commit()), ResultCode.changed);
     expect(picker.selectedItems, [west]);
   });
 
@@ -152,21 +152,21 @@ void main() {
     picker = PickerController(
       [west],
       matcher: (query, city) {
-        expect(picker.dismiss, throwsStateError);
+        expect(() => picker.apply(const DismissPicker()), throwsStateError);
         expect(picker.dispose, throwsStateError);
-        expect(() => picker.search('nested'), throwsStateError);
+        expect(() => picker.apply(const Search('nested')), throwsStateError);
         expect(() => picker.replaceItems([]), throwsStateError);
         nested = picker.refreshItems(Future.value([]));
         return true;
       },
     );
     addTearDown(picker.dispose);
-    picker.open();
+    picker.apply(const OpenPicker());
 
-    expect(picker.search('spring'), ResultCode.changed);
+    expect(picker.apply(const Search('spring')), ResultCode.changed);
     await expectLater(nested, throwsStateError);
     expect(picker.state.visible, [west]);
-    expect(picker.dismiss(), ResultCode.changed);
+    expect(picker.apply(const DismissPicker()), ResultCode.changed);
   });
 
   test('rejected origins never reach application matching code', () {
@@ -175,10 +175,10 @@ void main() {
       matcher: (query, city) => fail('Unexpected match'),
     );
     addTearDown(picker.dispose);
-    picker.open();
+    picker.apply(const OpenPicker());
 
     expect(
-      () => picker.search('private', origin: Origin.agent),
+      () => picker.apply(const Search('private'), origin: Origin.agent),
       throwsArgumentError,
     );
   });

@@ -12,25 +12,26 @@ void main() {
     final last = rows.last.id;
     final previous = rows[size - 3].id;
     final single = PickerController(rows, initialSelection: [last]);
-    final multi = PickerController(rows, mode: PickerMode.multiple)..open();
+    final multi = PickerController(rows, mode: PickerMode.multiple)
+      ..apply(const OpenPicker());
 
     final reopen = _median((_) {
-      single.open();
+      single.apply(const OpenPicker());
       if (single.state.active != last) {
         throw StateError('Wrong restored ID');
       }
-      single.dismiss();
+      single.apply(const DismissPicker());
     });
     void commit(int step) {
       final id = step.isEven ? last : previous;
-      multi.commit(target: id);
+      multi.apply(Commit(id));
       if (multi.state.active != id) {
         throw StateError('Wrong target');
       }
     }
 
     final target = _median(commit);
-    multi.search('match');
+    multi.apply(const Search('match'));
     final filtered = _median(commit);
     stdout.writeln('$size,$reopen,$target,$filtered');
     single.dispose();

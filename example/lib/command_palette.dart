@@ -31,7 +31,7 @@ class _CommandPaletteState extends State<CommandPalette> {
   @override
   void initState() {
     super.initState();
-    _picker.events.listen(_handleTransition);
+    _picker.transitions.listen(_handleTransition);
   }
 
   void _handleTransition(PickerTransition event) {
@@ -43,7 +43,7 @@ class _CommandPaletteState extends State<CommandPalette> {
       }
     }
 
-    switch (event.command) {
+    switch (event.committed) {
       case 'theme':
         widget.onToggleTheme();
       case 'clear':
@@ -64,7 +64,8 @@ class _CommandPaletteState extends State<CommandPalette> {
           ModalBarrier(
             color: const Color(0x88000000),
             semanticsLabel: 'Dismiss commands',
-            onDismiss: () => _picker.dismiss(origin: Origin.pointer),
+            onDismiss: () =>
+                _picker.apply(const DismissPicker(), origin: Origin.pointer),
           ),
           SafeArea(
             child: Padding(
@@ -89,7 +90,7 @@ class _CommandPaletteState extends State<CommandPalette> {
         child: CallbackShortcuts(
           bindings: {
             const SingleActivator(LogicalKeyboardKey.escape): () =>
-                _picker.dismiss(origin: Origin.keyboard),
+                _picker.apply(const DismissPicker(), origin: Origin.keyboard),
           },
           child: TextFieldTapRegion(
             child: Container(
@@ -122,7 +123,7 @@ class _CommandPaletteState extends State<CommandPalette> {
               LabButton(
                 colors: colors,
                 label: 'Close commands',
-                onTap: _picker.dismiss,
+                onTap: () => _picker.apply(const DismissPicker()),
                 child: const Text('Close'),
               ),
             ],

@@ -66,9 +66,11 @@ void main() {
     final picker = PickerController(rows, mode: PickerMode.multiple);
     addTearDown(picker.dispose);
     final id = inspector.watchPicker(picker);
-    picker.setSelection(rows.reversed.where((r) => r.enabled).map((r) => r.id));
-    picker.open();
-    picker.search('Private 1');
+    picker.apply(
+      SetSelection(rows.reversed.where((r) => r.enabled).map((r) => r.id)),
+    );
+    picker.apply(const OpenPicker());
+    picker.apply(const Search('Private 1'));
     final summary = inspector.readSummary(id)!;
     expect(summary.visibleCount, 11);
     expect(summary.selected, [19, 17, 15, 13, 11]);
@@ -87,7 +89,7 @@ void main() {
           .targets,
       commit.targets.reversed,
     );
-    picker.dismiss();
+    picker.apply(const DismissPicker());
     final closed = inspector.readSummary(id)!;
     expect(closed.visibleCount, 0);
     expect(closed.selectedCount, 10);

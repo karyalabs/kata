@@ -12,13 +12,13 @@ void main() {
 
   setUp(() {
     picker = PickerController([atlas, orbit], mode: PickerMode.multiple)
-      ..open();
+      ..apply(const OpenPicker());
     addTearDown(picker.dispose);
   });
 
   test('the newest request wins even if its results are unchanged', () async {
     final events = <PickerTransition>[];
-    picker.events.listen(events.add);
+    picker.transitions.listen(events.add);
     final older = Completer<List<Choice>>();
     final first = picker.refreshItems(older.future);
     final before = picker.state;
@@ -30,7 +30,7 @@ void main() {
     older.complete([mesa]);
     expect(await first, ResultCode.stale);
     expect(picker.state, same(before));
-    expect(events.single.action, PickerAction.replace);
+    expect(events.single.intent, isNull);
   });
 
   test(
@@ -52,8 +52,8 @@ void main() {
     'navigation and tag edits while loading survive the new snapshot',
     () async {
       final pending = picker.refreshItems(Future.value([mesa, orbit, atlas]));
-      picker.move(1);
-      picker.commit();
+      picker.apply(const MoveActive(by: 1));
+      picker.apply(const Commit());
       expect(await pending, ResultCode.changed);
       expect(picker.state.active, 'orbit');
       expect(picker.selectedItems, [orbit]);
@@ -64,13 +64,13 @@ void main() {
     'returning to the same text or reopening cannot revive a response',
     () async {
       final oldQuery = picker.refreshItems(Future.value([mesa]));
-      picker.search('or');
-      picker.search('');
+      picker.apply(const Search('or'));
+      picker.apply(const Search(''));
       expect(await oldQuery, ResultCode.stale);
 
       final oldSession = picker.refreshItems(Future.value([mesa]));
-      picker.dismiss();
-      picker.open();
+      picker.apply(const DismissPicker());
+      picker.apply(const OpenPicker());
       expect(await oldSession, ResultCode.stale);
       expect(picker.items, [atlas, orbit]);
     },
@@ -111,19 +111,19 @@ void main() {
   test(
     'a search observer can schedule a refresh without nested delivery',
     () async {
-      final actions = <PickerAction>[];
+      final actions = <String>[];
       late Future<ResultCode> response;
-      picker.events.listen((event) {
-        actions.add(event.action);
-        if (event.action == PickerAction.search) {
+      picker.transitions.listen((event) {
+        actions.add(event.intent?.type ?? 'replace');
+        if (event.intent is Search) {
           response = picker.refreshItems(Future.value([atlas, orbit, mesa]));
         }
       });
 
-      picker.search('mes');
-      expect(actions, [PickerAction.search]);
+      picker.apply(const Search('mes'));
+      expect(actions, ['picker.search']);
       expect(await response, ResultCode.changed);
-      expect(actions, [PickerAction.search, PickerAction.replace]);
+      expect(actions, ['picker.search', 'replace']);
       expect(picker.state.visible, [mesa]);
     },
   );
@@ -132,15 +132,15 @@ void main() {
     'command activation closes the session before delayed results arrive',
     () async {
       final commands = PickerController([atlas], mode: PickerMode.command)
-        ..open();
+        ..apply(const OpenPicker());
       addTearDown(commands.dispose);
       final events = <PickerTransition>[];
-      commands.events.listen(events.add);
+      commands.transitions.listen(events.add);
 
       final pending = commands.refreshItems(Future.value([orbit]));
-      commands.commit();
+      commands.apply(const Commit());
       expect(await pending, ResultCode.stale);
-      expect(events.single.command, 'atlas');
+      expect(events.single.committed, 'atlas');
       expect(commands.state.isOpen, isFalse);
     },
   );

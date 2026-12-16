@@ -27,8 +27,9 @@ abstract interface class Interaction<S, I extends KataIntent> {
   carry a null intent.
 - Results are kiso's `ResultCode`s, shared with tagflow and seisei.
 
-`SelectionController`, `FocusGraph` and `Arrangement` implement it.
-`PickerController` and `GroupedCursor` follow next.
+`SelectionController`, `PickerController`, `GroupedCursor`, `FocusGraph` and
+`Arrangement` implement it. `MoveActive` and `SetSelection` are shared, so a
+picker and a list accept the same move and selection intents.
 
 ## Typed intents
 

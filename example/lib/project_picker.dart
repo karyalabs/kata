@@ -25,7 +25,7 @@ class _ProjectPickerState extends State<ProjectPicker> {
   @override
   void initState() {
     super.initState();
-    picker.events.listen((event) => setState(() => latest = event));
+    picker.transitions.listen((event) => setState(() => latest = event));
   }
 
   @override
@@ -88,7 +88,8 @@ class _ProjectPickerState extends State<ProjectPicker> {
         const SizedBox(height: 12),
         if (event != null)
           Text(
-            '${event.origin.name} / ${event.action.name} · ${event.outcome.name}'
+            '${event.origin.name} / ${event.intent?.type ?? 'replace'} · '
+            '${event.result.name}'
             ' · rev ${event.after.revision} · active ${event.after.active ?? "—"}',
             style: muted,
           ),

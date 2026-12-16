@@ -121,8 +121,8 @@ void main() {
       await tester.binding.setSurfaceSize(const Size(260, 900));
       addTearDown(() => tester.binding.setSurfaceSize(null));
       inspector.watchPicker(picker);
-      picker.open();
-      picker.search('Other');
+      picker.apply(const OpenPicker());
+      picker.apply(const Search('Other'));
       await _show(tester, (params) async {
         final reply = await request(params);
         (reply['snapshot'] as Map?)?.remove('activePosition');
@@ -130,7 +130,7 @@ void main() {
       });
       expect(find.text('#2 · unselected'), findsOneWidget);
       expect(find.text('Row 1 of 1'), findsOneWidget);
-      picker.search('missing');
+      picker.apply(const Search('missing'));
       await tester.pump(const Duration(seconds: 2));
       await tester.pumpAndSettle();
       expect(find.textContaining('Row '), findsNothing);
@@ -342,8 +342,8 @@ void main() {
     (tester) async {
       inspector.watchSelection(list);
       final id = inspector.watchPicker(picker);
-      picker.open();
-      picker.search('private query');
+      picker.apply(const OpenPicker());
+      picker.apply(const Search('private query'));
       final requests = <Map<String, String>>[];
       await _show(tester, (parameters) {
         requests.add(parameters);

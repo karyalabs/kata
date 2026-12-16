@@ -5,9 +5,9 @@ void main() {
     Choice('atlas', 'Atlas'),
     Choice('orbit', 'Orbit'),
   ]);
-  picker.open();
-  picker.search('orb');
-  picker.commit();
+  picker.apply(const OpenPicker());
+  picker.apply(const Search('orb'));
+  picker.apply(const Commit());
   assert(picker.selectedItems.single.id == 'orbit');
   picker.dispose();
 }

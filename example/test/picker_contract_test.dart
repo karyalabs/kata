@@ -267,14 +267,14 @@ void main() {
           await open(tester);
           final target = picker.items.last;
           final events = <PickerTransition>[];
-          final subscription = picker.events.listen(events.add);
+          final subscription = picker.transitions.listen(events.add);
           addTearDown(subscription.cancel);
 
           final node = tester.getSemantics(find.bySemanticsLabel(target.label));
           node.owner!.performAction(node.id, SemanticsAction.tap);
           await tester.pumpAndSettle();
           expect(events.single.origin, Origin.accessibility);
-          expect(events.single.target, target.id);
+          expect(events.single.intent, Commit(target.id));
           expect(picker.state.isOpen, example == _Example.tags);
           if (example == _Example.palette) {
             expect(commands, [target.id]);
@@ -322,7 +322,7 @@ void main() {
       ) async {
         await open(tester);
         var closed = false;
-        picker.events.listen((_) {}, onDone: () => closed = true);
+        picker.transitions.listen((_) {}, onDone: () => closed = true);
         await tester.pumpWidget(const SizedBox.shrink());
         await tester.pumpAndSettle();
         expect(closed, isTrue);

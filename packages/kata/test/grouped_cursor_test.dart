@@ -24,13 +24,15 @@ void main() {
   test('group pages count unavailable slots and restore remembered items', () {
     cursor.replaceGroups([...cursor.groups, group('c')]);
     final visits = <GroupedLocation?>[];
-    cursor.changes.listen((_) => visits.add(cursor.active));
+    cursor.transitions
+        .where((event) => event.result == ResultCode.changed)
+        .listen((event) => visits.add(event.after.active));
     cursor
-      ..moveItem(1)
-      ..moveByGroupSlots(2)
-      ..moveByGroupSlots(20)
-      ..moveByGroupSlots(2)
-      ..moveByGroupSlots(-2);
+      ..apply(const MoveActive(by: 1))
+      ..apply(const MoveGroup(by: 2, countEmpty: true))
+      ..apply(const MoveGroup(by: 20, countEmpty: true))
+      ..apply(const MoveGroup(by: 2, countEmpty: true))
+      ..apply(const MoveGroup(by: -2, countEmpty: true));
     expect(visits, [
       (groupId: 'a', itemId: '3'),
       (groupId: 'b', itemId: '1'),
@@ -38,22 +40,24 @@ void main() {
       (groupId: 'a', itemId: '3'),
     ]);
     cursor.replaceGroups([group('empty', '')]);
-    cursor.moveByGroupSlots(-1);
+    cursor.apply(const MoveGroup(by: -1, countEmpty: true));
     expect(cursor.active, isNull);
   });
 
   test('item pages count disabled slots and remember the final card', () {
     cursor.replaceGroups([group('a', '1-345'), group('b')]);
     final visits = <GroupedLocation?>[];
-    cursor.changes.listen((_) => visits.add(cursor.active));
+    cursor.transitions
+        .where((event) => event.result == ResultCode.changed)
+        .listen((event) => visits.add(event.after.active));
 
     cursor
-      ..moveByItemSlots(2)
-      ..moveByItemSlots(-1)
-      ..moveByItemSlots(1)
-      ..moveGroup(1)
-      ..moveItem(1)
-      ..moveGroup(-1);
+      ..apply(const MoveActive(by: 2, countDisabled: true))
+      ..apply(const MoveActive(by: -1, countDisabled: true))
+      ..apply(const MoveActive(by: 1, countDisabled: true))
+      ..apply(const MoveGroup(by: 1))
+      ..apply(const MoveActive(by: 1))
+      ..apply(const MoveGroup(by: -1));
 
     expect(visits, [
       (groupId: 'a', itemId: '3'),
@@ -67,37 +71,39 @@ void main() {
 
   test('item pages stop at eligible edges and ignore an empty cursor', () {
     cursor.replaceGroups([group('a', '123-'), group('b')]);
-    cursor.moveByItemSlots(3);
+    cursor.apply(const MoveActive(by: 3, countDisabled: true));
     expect(cursor.active, (groupId: 'a', itemId: '3'));
     final revision = cursor.revision;
     cursor
-      ..moveByItemSlots(0)
-      ..moveByItemSlots(100);
+      ..apply(const MoveActive(by: 0, countDisabled: true))
+      ..apply(const MoveActive(by: 100, countDisabled: true));
     expect(cursor.revision, revision);
 
     cursor.replaceGroups([group('a', '-321'), group('b')]);
-    cursor.moveByItemSlots(2);
+    cursor.apply(const MoveActive(by: 2, countDisabled: true));
     expect(cursor.active, (groupId: 'a', itemId: '1'));
-    cursor.moveByItemSlots(-100);
+    cursor.apply(const MoveActive(by: -100, countDisabled: true));
     expect(cursor.active, (groupId: 'a', itemId: '3'));
 
     cursor.replaceGroups([group('locked', '-')]);
     final emptyRevision = cursor.revision;
-    cursor.moveByItemSlots(1);
+    cursor.apply(const MoveActive(by: 1, countDisabled: true));
     expect(cursor.active, isNull);
     expect(cursor.revision, emptyRevision);
   });
 
   test('synchronous movement skips unavailable rows and remembers the last item in each group', () {
     final visits = <GroupedLocation?>[];
-    cursor.changes.listen((_) => visits.add(cursor.active));
+    cursor.transitions
+        .where((event) => event.result == ResultCode.changed)
+        .listen((event) => visits.add(event.after.active));
     cursor
-      ..moveItem(1)
-      ..moveGroup(1)
-      ..moveItem(1)
-      ..moveGroup(1)
-      ..moveGroup(-1)
-      ..moveGroup(1);
+      ..apply(const MoveActive(by: 1))
+      ..apply(const MoveGroup(by: 1))
+      ..apply(const MoveActive(by: 1))
+      ..apply(const MoveGroup(by: 1))
+      ..apply(const MoveGroup(by: -1))
+      ..apply(const MoveGroup(by: 1));
     expect(visits, [
       (groupId: 'a', itemId: '3'),
       (groupId: 'b', itemId: '1'),
@@ -111,12 +117,12 @@ void main() {
 
   test('moving groups and replacing items repairs inactive memory by ID', () {
     cursor
-      ..moveGroup(1)
-      ..moveItem(1)
-      ..moveGroup(-1)
+      ..apply(const MoveGroup(by: 1))
+      ..apply(const MoveActive(by: 1))
+      ..apply(const MoveGroup(by: -1))
       ..replaceGroups([group('b', '413'), group('a', '31')]);
     expect(cursor.active, (groupId: 'a', itemId: '1'));
-    cursor.moveGroup(-1);
+    cursor.apply(const MoveGroup(by: -1));
     expect(cursor.active, (groupId: 'b', itemId: '3'));
   });
 
@@ -126,8 +132,8 @@ void main() {
       cursor.replaceGroups([group('new'), group('b')]);
       expect(cursor.active, (groupId: 'b', itemId: '1'));
       cursor.replaceGroups([group('b', '-')]);
-      cursor.moveItem(1);
-      cursor.moveGroup(-1);
+      cursor.apply(const MoveActive(by: 1));
+      cursor.apply(const MoveGroup(by: -1));
       expect(cursor.active, isNull);
       cursor.replaceGroups([group('a', '-3')]);
       expect(cursor.active, (groupId: 'a', itemId: '3'));
@@ -135,12 +141,24 @@ void main() {
   );
 
   test('explicit entry checks both IDs and eligibility', () {
-    expect(cursor.highlight((groupId: 'b', itemId: '3')), ResultCode.changed);
-    expect(cursor.highlight((groupId: 'b', itemId: '3')), ResultCode.unchanged);
-    expect(cursor.highlight((groupId: 'a', itemId: '-')), ResultCode.disabled);
-    expect(cursor.highlight((groupId: 'a', itemId: '4')), ResultCode.unknown);
     expect(
-      cursor.highlight((groupId: 'gone', itemId: '3')),
+      cursor.apply(const HighlightChoice(groupId: 'b', itemId: '3')),
+      ResultCode.changed,
+    );
+    expect(
+      cursor.apply(const HighlightChoice(groupId: 'b', itemId: '3')),
+      ResultCode.unchanged,
+    );
+    expect(
+      cursor.apply(const HighlightChoice(groupId: 'a', itemId: '-')),
+      ResultCode.disabled,
+    );
+    expect(
+      cursor.apply(const HighlightChoice(groupId: 'a', itemId: '4')),
+      ResultCode.unknown,
+    );
+    expect(
+      cursor.apply(const HighlightChoice(groupId: 'gone', itemId: '3')),
       ResultCode.unknown,
     );
     expect(cursor.active, (groupId: 'b', itemId: '3'));
@@ -148,12 +166,14 @@ void main() {
 
   test('moving an item publishes only its final location', () {
     cursor.replaceGroups([group('a', 'x-3'), group('b')]);
-    cursor.moveGroup(1);
-    cursor.moveItem(1);
-    cursor.moveGroup(-1);
+    cursor.apply(const MoveGroup(by: 1));
+    cursor.apply(const MoveActive(by: 1));
+    cursor.apply(const MoveGroup(by: -1));
     final before = cursor.revision;
     final visits = <GroupedLocation?>[];
-    cursor.changes.listen((_) => visits.add(cursor.active));
+    cursor.transitions
+        .where((event) => event.result == ResultCode.changed)
+        .listen((event) => visits.add(event.after.active));
 
     const target = (groupId: 'b', itemId: 'x');
     cursor.replaceGroups([
@@ -163,9 +183,9 @@ void main() {
 
     expect(cursor.revision, before + 1);
     expect(visits, [target]);
-    cursor.moveGroup(-1);
+    cursor.apply(const MoveGroup(by: -1));
     expect(cursor.active, (groupId: 'a', itemId: '3'));
-    cursor.moveGroup(1);
+    cursor.apply(const MoveGroup(by: 1));
     expect(cursor.active, target);
   });
 
@@ -174,18 +194,18 @@ void main() {
     cursor.replaceGroups([group('a'), group('new', '1-3')], active: target);
 
     expect(cursor.active, target);
-    cursor.moveItem(-1);
+    cursor.apply(const MoveActive(by: -1));
     expect(cursor.active, (groupId: 'new', itemId: '1'));
   });
 
   test('an invalid destination preserves the collection and group memory', () {
-    cursor.moveGroup(1);
-    cursor.moveItem(1);
-    cursor.moveGroup(-1);
+    cursor.apply(const MoveGroup(by: 1));
+    cursor.apply(const MoveActive(by: 1));
+    cursor.apply(const MoveGroup(by: -1));
     final before = cursor.groups;
     final revision = cursor.revision;
     var notifications = 0;
-    cursor.changes.listen((_) => notifications++);
+    cursor.transitions.listen((_) => notifications++);
 
     for (final invalid in [
       (groupId: 'b', itemId: '2'),
@@ -201,7 +221,7 @@ void main() {
       expect(cursor.revision, revision);
     }
     expect(notifications, 0);
-    cursor.moveGroup(1);
+    cursor.apply(const MoveGroup(by: 1));
     expect(cursor.active, (groupId: 'b', itemId: '2'));
   });
 
@@ -212,17 +232,20 @@ void main() {
       () => cursor.replaceGroups([group('x'), group('x')]),
       throwsArgumentError,
     );
-    cursor.moveGroup(1);
+    cursor.apply(const MoveGroup(by: 1));
     expect(cursor.active, (groupId: 'b', itemId: '1'));
   });
 
   test('observers cannot move or dispose the cursor while notified', () {
-    cursor.changes.listen((_) {
-      expect(() => cursor.moveGroup(1), throwsStateError);
-      expect(() => cursor.moveByItemSlots(1), throwsStateError);
+    cursor.transitions.listen((_) {
+      expect(() => cursor.apply(const MoveGroup(by: 1)), throwsStateError);
+      expect(
+        () => cursor.apply(const MoveActive(by: 1, countDisabled: true)),
+        throwsStateError,
+      );
       expect(cursor.dispose, throwsStateError);
     });
-    cursor.moveItem(1);
+    cursor.apply(const MoveActive(by: 1));
     expect(cursor.active, (groupId: 'a', itemId: '3'));
   });
 }

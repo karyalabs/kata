@@ -6,11 +6,11 @@ void main() {
     Choice('orbit', 'Orbit'),
   ], mode: PickerMode.multiple);
 
-  tags.open();
-  tags.commit(target: 'atlas');
-  tags.search('orb');
-  tags.commit();
-  tags.remove('atlas');
+  tags.apply(const OpenPicker());
+  tags.apply(const Commit('atlas'));
+  tags.apply(const Search('orb'));
+  tags.apply(const Commit());
+  tags.apply(const RemoveTag('atlas'));
   assert(tags.state.isOpen);
   assert(tags.state.selected.single == 'orbit');
   tags.dispose();
