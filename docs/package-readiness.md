@@ -45,6 +45,10 @@ Uncommitted manifest changes can produce a warning and exit 65.
 bash tool/check_packages.sh
 ```
 
+During development kata depends on kiso's `main` branch through git, so the
+publish dry runs are off by default. At a release milestone, switch kiso back
+to a hosted version and run `KATA_RELEASE=1 bash tool/check_packages.sh`.
+
 ## Separate release decision
 
 A [dry run](https://dart.dev/tools/pub/cmd/pub-lish#dry-run-or-n) validates

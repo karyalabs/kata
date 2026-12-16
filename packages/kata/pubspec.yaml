@@ -8,6 +8,10 @@ resolution: workspace
 environment:
   sdk: '>=3.14.0 <4.0.0'
 dependencies:
-  kiso: ^0.1.0-dev.2
+  # Git during development; switch back to a version at release time.
+  kiso:
+    git:
+      url: https://github.com/karyalabs/kiso.git
+      ref: main
 dev_dependencies:
   test: ^1.29.0
