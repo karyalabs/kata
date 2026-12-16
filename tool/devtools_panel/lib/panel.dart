@@ -131,9 +131,7 @@ class _InspectionPanelState extends State<InspectionPanel> {
       };
     } catch (error) {
       // Never expose VM errors, connection strings or host exceptions.
-      _message = error is PanelMessage
-          ? error.text
-          : 'Inspection unavailable. Check that the app exposes ext.kata.inspect.';
+      _message = error is PanelMessage ? error.text : 'Inspection unavailable. Check that the app exposes ext.kata.inspect.';
       _snapshot = null;
       _targets = const [];
       _selected = null;

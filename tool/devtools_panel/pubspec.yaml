@@ -3,7 +3,7 @@ description: Local inspection panel for Kata interactions.
 publish_to: none
 version: 0.0.1
 environment:
-  sdk: ^3.11.0
+  sdk: ^3.14.0
   flutter: '>=3.50.0'
 dependencies:
   devtools_extensions: ^0.6.0
