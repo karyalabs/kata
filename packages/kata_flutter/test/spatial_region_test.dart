@@ -5,7 +5,7 @@ import 'package:kata/kata.dart';
 import 'package:kata_flutter/kata_flutter.dart';
 
 void main() {
-  late SpatialDecision<Object> decision;
+  late SpatialDecision<String> decision;
 
   Future<void> mount(
     WidgetTester tester, {

@@ -8,7 +8,7 @@ void main() {
   test('a farther lane beats a close diagonal and records every rejection', () {
     final move = resolveSpatialFocus(
       source: 'origin',
-      direction: SpatialDirection.right,
+      direction: FocusDirection.right,
       bounds: {
         'origin': box(0, 0),
         'behind': box(-11, 0),
@@ -41,7 +41,7 @@ void main() {
     };
     final move = resolveSpatialFocus(
       source: 'a',
-      direction: SpatialDirection.right,
+      direction: FocusDirection.right,
       bounds: bounds,
     );
     expect(move.destination, 'first');
@@ -56,13 +56,13 @@ void main() {
     };
     final toTall = resolveSpatialFocus(
       source: 'bottom',
-      direction: SpatialDirection.right,
+      direction: FocusDirection.right,
       bounds: bounds,
     );
     bounds.clear();
     final back = resolveSpatialFocus(
       source: 'tall',
-      direction: SpatialDirection.left,
+      direction: FocusDirection.left,
       previous: toTall,
       bounds: {
         'top': box(0, 0),
@@ -81,14 +81,14 @@ void main() {
       final bounds = {'a': box(0, 0), 'b': box(0, 40)};
       final down = resolveSpatialFocus(
         source: 'a',
-        direction: SpatialDirection.down,
+        direction: FocusDirection.down,
         bounds: bounds,
       );
       expect(down.destination, 'b');
       bounds['new'] = box(0, 20);
       final up = resolveSpatialFocus(
         source: 'b',
-        direction: SpatialDirection.up,
+        direction: FocusDirection.up,
         bounds: bounds,
         previous: down,
       );
@@ -102,7 +102,7 @@ void main() {
     expect(
       resolveSpatialFocus(
         source: 1,
-        direction: SpatialDirection.down,
+        direction: FocusDirection.down,
         bounds: bounds,
       ).destination,
       1,
@@ -110,7 +110,7 @@ void main() {
     expect(
       resolveSpatialFocus(
         source: 3,
-        direction: SpatialDirection.down,
+        direction: FocusDirection.down,
         bounds: bounds,
       ).destination,
       isNull,
@@ -123,7 +123,7 @@ void main() {
       const unit = 382 / 6;
       final decision = resolveSpatialFocus(
         source: 'middle',
-        direction: SpatialDirection.left,
+        direction: FocusDirection.left,
         bounds: {
           'middle': box(100, 85, h: 374),
           'top': box(82, 85, h: 2 * unit - 8),

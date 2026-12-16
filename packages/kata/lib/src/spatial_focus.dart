@@ -1,13 +1,13 @@
 part of '../kata.dart';
 
 /// Physical screen directions, independent of reading order.
-enum SpatialDirection {
+enum FocusDirection {
   left,
   right,
   up,
   down;
 
-  SpatialDirection get opposite => switch (this) {
+  FocusDirection get opposite => switch (this) {
     left => right,
     right => left,
     up => down,
@@ -50,7 +50,7 @@ final class SpatialDecision<T extends Object> {
       _bounds = Map.unmodifiable(bounds);
 
   final T source;
-  final SpatialDirection direction;
+  final FocusDirection direction;
   final T? destination;
 
   /// True when an immediate reversal returned to the previous source.
@@ -85,7 +85,7 @@ final class SpatialDecision<T extends Object> {
 /// Supply [previous] only for consecutive navigation in the same region.
 SpatialDecision<T> resolveSpatialFocus<T extends Object>({
   required T source,
-  required SpatialDirection direction,
+  required FocusDirection direction,
   required Map<T, SpatialBounds?> bounds,
   SpatialDecision<T>? previous,
 }) {
@@ -144,27 +144,27 @@ bool _usable(SpatialBounds box) =>
 // Rotate or reflect into a coordinate system where travel is always positive.
 typedef _Projection = ({double near, double far, double start, double end});
 
-_Projection _project(SpatialBounds box, SpatialDirection direction) {
+_Projection _project(SpatialBounds box, FocusDirection direction) {
   return switch (direction) {
-    SpatialDirection.right => (
+    FocusDirection.right => (
       near: box.left,
       far: box.right,
       start: box.top,
       end: box.bottom,
     ),
-    SpatialDirection.left => (
+    FocusDirection.left => (
       near: -box.right,
       far: -box.left,
       start: box.top,
       end: box.bottom,
     ),
-    SpatialDirection.down => (
+    FocusDirection.down => (
       near: box.top,
       far: box.bottom,
       start: box.left,
       end: box.right,
     ),
-    SpatialDirection.up => (
+    FocusDirection.up => (
       near: -box.bottom,
       far: -box.top,
       start: box.left,
@@ -176,7 +176,7 @@ _Projection _project(SpatialBounds box, SpatialDirection direction) {
 SpatialCandidate _measure(
   _Projection from,
   SpatialBounds? box,
-  SpatialDirection direction,
+  FocusDirection direction,
 ) {
   if (box == null || !_usable(box)) {
     return (

@@ -1,6 +1,7 @@
 import 'dart:async';
 import 'dart:collection';
 
+part 'src/focus_graph.dart';
 part 'src/focus_order.dart';
 part 'src/grouped_cursor.dart';
 part 'src/picker.dart';

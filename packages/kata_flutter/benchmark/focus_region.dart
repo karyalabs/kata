@@ -20,7 +20,7 @@ void main() {
             groups: [
               for (var i = 0; i < count; i++)
                 KataFocusGroup(
-                  id: i,
+                  id: "$i",
                   child: Row(
                     children: [
                       for (var j = 0; j < 3; j++)

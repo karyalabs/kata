@@ -87,8 +87,8 @@ also stay out of Flutter's own traversal.
 1. Child controls get the first chance to handle the key. A vertical region
    handles unconsumed Up and Down. A horizontal region follows text direction.
    Tab stays with Flutter.
-2. The binding collects eligible groups with mounted, traversable descendants.
-   Dart's `KataFocusOrder.move` steps through these IDs. At an edge the
+2. The binding collects eligible groups with mounted, traversable descendants
+   into a one-level `FocusGraph` tree. `FocusGraph.move` steps through them. At an edge the
    region stays put by default. Set `wrap: true` to cross to the opposite end.
 3. The region requests the remembered descendant if it is still eligible.
    Otherwise it uses the first eligible descendant in the Flutter focus tree.
@@ -97,10 +97,53 @@ also stay out of Flutter's own traversal.
    one focus stop and reveals its own active choice.
 
 When a focused group disappears during a region rebuild, the region waits
-for Flutter to attach the new children. `KataFocusOrder.restore` tries the
+for Flutter to attach the new children. `FocusGraph.replace` tries the
 next survivor in the previous order, then a previous survivor, then the first
 new stop. With no eligible destination it does not choose an outside control.
 The app decides where focus goes if the entire region leaves the screen.
+
+## The rules in pure Dart
+
+`FocusGraph` in `package:kata` holds every rule above without Flutter: a
+tree of `FocusRegion.linear` and `FocusRegion.spatial` regions with
+`FocusStop` leaves. It moves by physical direction, lets an off-axis or
+bubbling edge pass to the parent region, remembers the last child of each
+region and recovers focus when `replace` removes or disables it. A grouped
+layout is a vertical region of horizontal regions. The Flutter region is a
+one-level binding of the same graph, so nested Flutter regions still bubble
+through Flutter's own key propagation.
+
+```dart
+import 'package:kata/kata.dart';
+
+void main() {
+  final catalog = FocusGraph(
+    FocusRegion.linear(
+      id: 'catalog',
+      children: [
+        FocusRegion.linear(
+          id: 'recent',
+          axis: FocusAxis.horizontal,
+          children: const [FocusStop('Sunward'), FocusStop('Night Swim')],
+        ),
+        FocusRegion.linear(
+          id: 'films',
+          axis: FocusAxis.horizontal,
+          children: const [FocusStop('After Rain'), FocusStop('Monsoon')],
+        ),
+      ],
+    ),
+  )..focus('catalog');
+
+  catalog.move(FocusDirection.right); // Night Swim
+  catalog.move(FocusDirection.down); // After Rain
+  catalog.move(FocusDirection.up); // Night Swim, remembered by its shelf
+  catalog.dispose();
+}
+```
+
+The [graph tests](../packages/kata/test/focus_graph_test.dart) replay the
+Kata TV catalog and the spatial board below in plain Dart.
 
 ## Verify it in Kata TV
 

@@ -606,7 +606,7 @@ void main() {
           groups: [
             for (var i = 0; i < count; i++)
               KataFocusGroup(
-                id: i,
+                id: "$i",
                 enabled: i != 1,
                 child: Offstage(
                   offstage: i == count - 2,
