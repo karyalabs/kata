@@ -24,6 +24,8 @@ Unreleased development snapshot.
   which combines named grants behind one session and speaks `kata.session`
   and `kata.agent` envelopes. `apply` with `Origin.agent` now throws unless
   it comes through a grant.
+- Add `Commands`: named actions with availability, a palette built on
+  the picker, and an agent grant.
 
 Earlier checkouts with exhaustive switches on `SelectionAction` need a
 `replace` case. Use `replaceItems` for collection updates and review scope

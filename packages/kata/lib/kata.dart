@@ -7,6 +7,7 @@ export 'package:kiso/kiso.dart'
     show DecodeException, Envelope, JsonMap, ResultCode;
 
 part 'src/arrangement.dart';
+part 'src/commands.dart';
 part 'src/focus_graph.dart';
 part 'src/interaction.dart';
 part 'src/focus_order.dart';
