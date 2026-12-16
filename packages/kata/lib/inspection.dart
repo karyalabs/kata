@@ -39,7 +39,7 @@ final class InspectionEvent {
 
   final String action;
   final Origin origin;
-  final Outcome outcome;
+  final ResultCode outcome;
   final int? target;
   final int before;
   final int after;
@@ -455,7 +455,7 @@ class _Target {
   void record({
     required String action,
     required Origin origin,
-    required Outcome outcome,
+    required ResultCode outcome,
     required String? id,
     required int before,
     required int after,

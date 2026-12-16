@@ -43,14 +43,14 @@ void main() {
       ...items.reversed,
       const Choice('last', 'Last', enabled: false),
     ]);
-    expect(c.moveByRows(10), Outcome.unchanged);
-    expect(c.moveByRows(-2), Outcome.changed);
+    expect(c.moveByRows(10), ResultCode.unchanged);
+    expect(c.moveByRows(-2), ResultCode.changed);
     expect(c.state.active, 'c');
-    expect(c.moveByRows(0), Outcome.unchanged);
+    expect(c.moveByRows(0), ResultCode.unchanged);
     c.moveByRows(-10);
     expect(c.state.active, 'd');
     c.replaceItems([items[1]]);
-    expect(c.moveByRows(1), Outcome.unknown);
+    expect(c.moveByRows(1), ResultCode.unknown);
     expect(c.state.active, isNull);
   });
 
@@ -80,7 +80,7 @@ void main() {
     expect(c.state.selected, orderedEquals(['a', 'c', 'd']));
 
     final restored = c.state;
-    expect(c.setSelection(['d', 'c', 'a']), Outcome.unchanged);
+    expect(c.setSelection(['d', 'c', 'a']), ResultCode.unchanged);
     expect(c.state, same(restored));
   });
 
@@ -88,14 +88,14 @@ void main() {
     c.dispatch(SelectionAction.toggle, target: 'a');
     c.move(1, extend: true);
     final before = c.state;
-    expect(c.setSelection(['c', 'a', 'c']), Outcome.unchanged);
+    expect(c.setSelection(['c', 'a', 'c']), ResultCode.unchanged);
     expect(c.state, same(before));
     expect(c.state.anchor, 'a');
 
     final events = <Transition>[];
     final subscription = c.events.listen(events.add);
     addTearDown(subscription.cancel);
-    expect(c.setSelection(['d']), Outcome.changed);
+    expect(c.setSelection(['d']), ResultCode.changed);
     expect(events.single.action, SelectionAction.setSelection);
     expect(events.single.origin, Origin.app);
     expect(events.single.before, same(before));
@@ -106,7 +106,7 @@ void main() {
 
     c.move(1, extend: true);
     expect(c.state.selected, {'c', 'd'});
-    expect(c.setSelection([]), Outcome.changed);
+    expect(c.setSelection([]), ResultCode.changed);
     expect(c.state.selected, isEmpty);
     expect(c.state.active, 'd');
   });
@@ -114,9 +114,9 @@ void main() {
   test('invalid replacements never apply a valid prefix', () {
     c.setSelection(['c']);
     final before = c.state;
-    expect(c.setSelection(['a', 'b']), Outcome.disabled);
-    expect(c.setSelection(['d', 'missing']), Outcome.unknown);
-    expect(c.dispatch(SelectionAction.setSelection), Outcome.denied);
+    expect(c.setSelection(['a', 'b']), ResultCode.disabled);
+    expect(c.setSelection(['d', 'missing']), ResultCode.unknown);
+    expect(c.dispatch(SelectionAction.setSelection), ResultCode.denied);
     expect(c.state, same(before));
   });
 
@@ -127,12 +127,12 @@ void main() {
     c.setSelection(['d']);
     expect(
       port.setSelected('a', selected: true, revision: revision),
-      Outcome.stale,
+      ResultCode.stale,
     );
     expect(port.read().items.single.selected, isFalse);
     expect(
       port.setSelected('a', selected: true, revision: port.read().revision),
-      Outcome.changed,
+      ResultCode.changed,
     );
     expect(c.state.selected, {'a', 'd'});
   });
@@ -154,7 +154,7 @@ void main() {
     ]) {
       final empty = SelectionController(choices);
       expect(empty.state.active, isNull);
-      expect(empty.move(1), Outcome.unknown);
+      expect(empty.move(1), ResultCode.unknown);
       empty.dispose();
     }
   });
@@ -179,16 +179,16 @@ void main() {
       c.replaceItems([items[3], items[2], items[1], items[0]]);
       final before = c.state;
 
-      expect(c.move(-1, extend: true), Outcome.changed);
+      expect(c.move(-1, extend: true), ResultCode.changed);
       expect(c.state.selected, orderedEquals(['c', 'a']));
       expect(c.state.anchor, 'a');
       expect(c.state.active, 'c');
       expect(before.selected, {'a', 'd'});
 
       final range = c.state;
-      expect(c.move(0, extend: true), Outcome.unchanged);
+      expect(c.move(0, extend: true), ResultCode.unchanged);
       expect(c.state, same(range));
-      expect(c.move(1, extend: true), Outcome.changed);
+      expect(c.move(1, extend: true), ResultCode.changed);
       expect(c.state.selected, {'a'});
       expect(range.selected, orderedEquals(['c', 'a']));
     },
@@ -200,7 +200,7 @@ void main() {
     final events = <Transition>[];
     c.events.listen(events.add);
 
-    expect(c.move(-1, origin: Origin.keyboard), Outcome.changed);
+    expect(c.move(-1, origin: Origin.keyboard), ResultCode.changed);
 
     final moved = c.state;
     expect(moved.active, 'c');
@@ -223,18 +223,21 @@ void main() {
     final events = <Transition>[];
     c.events.listen(events.add);
 
-    expect(c.move(1), Outcome.unchanged);
+    expect(c.move(1), ResultCode.unchanged);
     expect(
       c.dispatch(SelectionAction.highlight, target: 'b'),
-      Outcome.disabled,
+      ResultCode.disabled,
     );
-    expect(c.dispatch(SelectionAction.highlight, target: 'x'), Outcome.unknown);
+    expect(
+      c.dispatch(SelectionAction.highlight, target: 'x'),
+      ResultCode.unknown,
+    );
 
     expect(c.state, same(range));
     expect(events.map((event) => event.outcome), [
-      Outcome.unchanged,
-      Outcome.disabled,
-      Outcome.unknown,
+      ResultCode.unchanged,
+      ResultCode.disabled,
+      ResultCode.unknown,
     ]);
     for (final event in events) {
       expect(event.before, same(range));
@@ -244,8 +247,11 @@ void main() {
 
   test('a retained state stays immutable, including when requests fail', () {
     final old = c.state;
-    expect(c.dispatch(SelectionAction.toggle, target: 'b'), Outcome.disabled);
-    expect(c.dispatch(SelectionAction.select, target: 'x'), Outcome.unknown);
+    expect(
+      c.dispatch(SelectionAction.toggle, target: 'b'),
+      ResultCode.disabled,
+    );
+    expect(c.dispatch(SelectionAction.select, target: 'x'), ResultCode.unknown);
     expect(c.state, same(old));
     c.dispatch(SelectionAction.select, target: 'a');
     expect(old.selected, isEmpty);
@@ -256,11 +262,14 @@ void main() {
     final port = SelectionPort(c, visible: ['c'], writable: ['c']);
     final rev = port.snapshot()['revision']! as int;
     c.dispatch(SelectionAction.toggle, target: 'd', origin: Origin.pointer);
-    expect(port.setSelected('c', selected: true, revision: rev), Outcome.stale);
+    expect(
+      port.setSelected('c', selected: true, revision: rev),
+      ResultCode.stale,
+    );
     expect(c.state.selected, {'d'});
     expect(
       port.setSelected('c', selected: true, revision: c.state.revision),
-      Outcome.changed,
+      ResultCode.changed,
     );
     expect(c.state.selected, {'c', 'd'});
     expect(c.state.active, 'd');
@@ -274,7 +283,7 @@ void main() {
       for (final id in ['a', 'b', 'd', 'unknown']) {
         expect(
           port.setSelected(id, selected: true, revision: 0),
-          Outcome.denied,
+          ResultCode.denied,
         );
       }
       expect(
@@ -282,7 +291,7 @@ void main() {
           c,
           visible: ['a'],
         ).setSelected('a', selected: true, revision: 0),
-        Outcome.denied,
+        ResultCode.denied,
       );
       expect(
         () => SelectionPort(c, visible: [], writable: ['c']),
@@ -296,7 +305,7 @@ void main() {
       expect(port.snapshot, throwsStateError);
       expect(
         port.setSelected('c', selected: true, revision: 0),
-        Outcome.revoked,
+        ResultCode.revoked,
       );
     },
   );
@@ -357,7 +366,7 @@ void main() {
       });
 
       final rows = [...items]..first = const Choice('a', 'Updated');
-      expect(c.replaceItems(rows), Outcome.changed);
+      expect(c.replaceItems(rows), ResultCode.changed);
       expect(events.single.before, same(before));
       expect(c.state.revision, before.revision + 1);
       expect(c.state.selected, same(before.selected));
@@ -416,19 +425,19 @@ void main() {
       for (final item in c.state.items)
         Choice(item.id, item.label, enabled: item.enabled),
     ];
-    expect(c.replaceItems(sameRows), Outcome.unchanged);
+    expect(c.replaceItems(sameRows), ResultCode.unchanged);
     expect(port.isClosed, isFalse);
     expect(port.read().items.map((row) => row.id), ['a', 'c']);
 
     expect(
       c.replaceItems([...c.state.items, const Choice('e', 'Added')]),
-      Outcome.changed,
+      ResultCode.changed,
     );
     expect(port.isClosed, isTrue);
     expect(port.read, throwsStateError);
     expect(
       port.setSelected('a', selected: true, revision: c.state.revision),
-      Outcome.revoked,
+      ResultCode.revoked,
     );
   });
   test(
@@ -441,7 +450,10 @@ void main() {
       });
       c.move(1);
       c.dispatch(SelectionAction.select, target: 'b');
-      expect(log.map((e) => e.outcome), [Outcome.changed, Outcome.disabled]);
+      expect(log.map((e) => e.outcome), [
+        ResultCode.changed,
+        ResultCode.disabled,
+      ]);
       expect(log.last.before, same(log.last.after));
     },
   );
@@ -469,9 +481,9 @@ void main() {
         expect(c.state.active, isNot('b'));
         expect(
           c.state.revision,
-          old.revision + (outcome == Outcome.changed ? 1 : 0),
+          old.revision + (outcome == ResultCode.changed ? 1 : 0),
         );
-        if (outcome != Outcome.changed) expect(c.state, same(old));
+        if (outcome != ResultCode.changed) expect(c.state, same(old));
       }
     },
   );
@@ -505,7 +517,7 @@ void main() {
       final beforeExtend = c.state;
       expect(
         c.dispatch(SelectionAction.extend, target: 'c'),
-        Outcome.unchanged,
+        ResultCode.unchanged,
       );
       expect(c.state, same(beforeExtend));
     },
@@ -536,7 +548,7 @@ void main() {
     for (final id in boundaryIds) {
       expect(
         large.dispatch(SelectionAction.deselect, target: id),
-        Outcome.changed,
+        ResultCode.changed,
       );
     }
     final afterDeselect = large.state;
@@ -627,7 +639,7 @@ void main() {
           }
         }
 
-        if (outcome != Outcome.changed) {
+        if (outcome != ResultCode.changed) {
           expect(large.state, same(before));
         }
         final displayOrder = items

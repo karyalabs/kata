@@ -30,7 +30,7 @@ class SpatialTv extends StatefulWidget {
 
 class _SpatialTvState extends State<SpatialTv> {
   bool mirrored = false;
-  SpatialDecision<Object>? decision;
+  SpatialDecision<String>? decision;
 
   void _mirror() {
     setState(() {

@@ -332,11 +332,11 @@ void main() {
         Future.value(const [Choice('mercury', 'Mercury')]),
       );
       await tester.pumpAndSettle();
-      expect(await current, Outcome.changed);
+      expect(await current, ResultCode.changed);
 
       earlier.complete(const [Choice('orbit', 'Orbit')]);
       await tester.pumpAndSettle();
-      expect(await stale, Outcome.stale);
+      expect(await stale, ResultCode.stale);
       expect(originalFocus.hasPrimaryFocus, isTrue);
       expect(tester.widget<EditableText>(editor).controller.text, 'me');
       expect(find.text('Mercury').hitTestable(), findsOneWidget);

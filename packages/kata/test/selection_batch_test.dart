@@ -31,7 +31,7 @@ void main() {
     final edits = {'a': true, 'b': false};
     expect(
       port.setSelectedBatch(edits, revision: before.revision),
-      Outcome.changed,
+      ResultCode.changed,
     );
     edits.clear();
     final change = events.single;
@@ -55,7 +55,7 @@ void main() {
           'a': true,
           id: false,
         }, revision: before.revision),
-        Outcome.denied,
+        ResultCode.denied,
       );
     }
     expect(
@@ -63,26 +63,26 @@ void main() {
         'a': true,
         'off': false,
       }, revision: before.revision),
-      Outcome.disabled,
+      ResultCode.disabled,
     );
     expect(
       port.setSelectedBatch({'a': true}, revision: before.revision - 1),
-      Outcome.stale,
+      ResultCode.stale,
     );
     expect(
       port.setSelectedBatch({'a': false, 'b': true}, revision: before.revision),
-      Outcome.unchanged,
+      ResultCode.unchanged,
     );
     expect(
       port.setSelectedBatch({}, revision: before.revision),
-      Outcome.unchanged,
+      ResultCode.unchanged,
     );
     expect(events, hasLength(7));
     expect(events.every((event) => identical(event.after, before)), isTrue);
     port.revoke();
     expect(
       port.setSelectedBatch({'a': true}, revision: before.revision),
-      Outcome.revoked,
+      ResultCode.revoked,
     );
     expect(events, hasLength(7));
   });

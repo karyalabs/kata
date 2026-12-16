@@ -59,7 +59,7 @@ void main() {
         next.snapshot.items.last.request,
       ]),
     );
-    expect(session.applyBatch(requests), SelectionResult.changed);
+    expect(session.applyBatch(requests), ResultCode.changed);
     expect(list.state.selected, {'a', 'secret'});
     expect(session.snapshotPage(limit: 1, after: first), isNull);
     expect(

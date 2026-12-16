@@ -30,9 +30,9 @@ void main() {
       expect(filtered.visibleIndexOf('orbit'), isNull);
       expect(filtered.visibleIndexOf('archived'), 1);
       expect(filtered.visibleIndexOf('other-atlas'), 2);
-      expect(picker.commit(target: 'orbit'), Outcome.unknown);
-      expect(picker.commit(target: 'archived'), Outcome.disabled);
-      expect(picker.commit(target: 'other-atlas'), Outcome.changed);
+      expect(picker.commit(target: 'orbit'), ResultCode.unknown);
+      expect(picker.commit(target: 'archived'), ResultCode.disabled);
+      expect(picker.commit(target: 'other-atlas'), ResultCode.changed);
       expect(picker.state.activeIndex, 2);
 
       picker.search('atlas');
@@ -112,7 +112,7 @@ void main() {
       initialSelection: ['hidden'],
     );
     addTearDown(picker.dispose);
-    expect(picker.moveByRows(2), Outcome.unchanged);
+    expect(picker.moveByRows(2), ResultCode.unchanged);
     picker.open();
     picker.search('match');
     expect(picker.state.active, 'one');
@@ -120,13 +120,13 @@ void main() {
     expect(picker.state.active, 'two');
     picker.moveByRows(100);
     expect(picker.state.active, 'three');
-    expect(picker.moveByRows(1), Outcome.unchanged);
+    expect(picker.moveByRows(1), ResultCode.unchanged);
     picker.moveByRows(-100);
     expect(picker.state.active, 'one');
-    expect(picker.moveByRows(-1), Outcome.unchanged);
+    expect(picker.moveByRows(-1), ResultCode.unchanged);
     expect(picker.state.selected, ['hidden']);
     picker.search('absent');
-    expect(picker.moveByRows(-2), Outcome.unchanged);
+    expect(picker.moveByRows(-2), ResultCode.unchanged);
     expect(picker.state.active, isNull);
   });
 
@@ -147,7 +147,7 @@ void main() {
           picker.events.listen(events.add);
           expect(
             picker.moveByRows(2, origin: Origin.keyboard),
-            Outcome.changed,
+            ResultCode.changed,
           );
           expect(events.single.action, PickerAction.move);
           expect(events.single.origin, Origin.keyboard);
@@ -156,26 +156,26 @@ void main() {
           expect(picker.state.visible, same(before.visible));
           expect(picker.state.query, same(before.query));
           expect(picker.state.selected, same(before.selected));
-          expect(picker.moveByRows(0), Outcome.unchanged);
+          expect(picker.moveByRows(0), ResultCode.unchanged);
           picker.moveByRows(-1);
           expect(picker.state.active, 'atlas');
           picker.moveByRows(1);
           expect(picker.state.active, 'orbit');
           picker.search('arch');
-          expect(picker.moveByRows(3), Outcome.unchanged);
+          expect(picker.moveByRows(3), ResultCode.unchanged);
         },
       );
 
       test('movement skips disabled rows and stops at either end', () {
         expect(picker.state.active, 'atlas');
-        expect(picker.move(-1), Outcome.unchanged);
+        expect(picker.move(-1), ResultCode.unchanged);
 
         picker.move(1);
         expect(picker.state.active, 'orbit');
 
         picker.move(10);
         expect(picker.state.active, 'other-atlas');
-        expect(picker.move(1), Outcome.unchanged);
+        expect(picker.move(1), ResultCode.unchanged);
       });
 
       test(
@@ -187,11 +187,11 @@ void main() {
           expect(picker.state.active, 'other-atlas');
 
           picker.search('arch');
-          expect(picker.move(-1), Outcome.unchanged);
+          expect(picker.move(-1), ResultCode.unchanged);
           expect(picker.state.active, isNull);
 
           picker.search('orbit');
-          expect(picker.move(-1), Outcome.unchanged);
+          expect(picker.move(-1), ResultCode.unchanged);
           expect(picker.state.active, 'orbit');
 
           picker.dismiss();
@@ -216,8 +216,8 @@ void main() {
         picker.search('orbit');
         final before = picker.state;
 
-        expect(picker.commit(target: 'atlas'), Outcome.unknown);
-        expect(picker.commit(target: 'missing'), Outcome.unknown);
+        expect(picker.commit(target: 'atlas'), ResultCode.unknown);
+        expect(picker.commit(target: 'missing'), ResultCode.unknown);
         expect(picker.state, same(before));
       });
 
@@ -226,7 +226,7 @@ void main() {
 
         expect(picker.state.visible.single.id, 'archived');
         expect(picker.state.active, isNull);
-        expect(picker.commit(target: 'archived'), Outcome.disabled);
+        expect(picker.commit(target: 'archived'), ResultCode.disabled);
       });
 
       test('empty results have no cursor or default action', () {
@@ -234,14 +234,14 @@ void main() {
 
         expect(picker.state.visible, isEmpty);
         expect(picker.state.active, isNull);
-        expect(picker.move(-1), Outcome.unchanged);
-        expect(picker.commit(), Outcome.unchanged);
+        expect(picker.move(-1), ResultCode.unchanged);
+        expect(picker.commit(), ResultCode.unchanged);
       });
 
       test('opening an open picker preserves the query', () {
         picker.search('orbit');
 
-        expect(picker.open(), Outcome.unchanged);
+        expect(picker.open(), ResultCode.unchanged);
         expect(picker.state.query.text, 'orbit');
       });
 
@@ -251,8 +251,8 @@ void main() {
 
         expect(picker.state.query.text, isEmpty);
         expect(picker.state.active, isNull);
-        expect(picker.commit(target: 'orbit'), Outcome.unchanged);
-        expect(picker.search('orbit'), Outcome.unchanged);
+        expect(picker.commit(target: 'orbit'), ResultCode.unchanged);
+        expect(picker.search('orbit'), ResultCode.unchanged);
 
         picker.open();
         expect(picker.state.active, 'atlas');
@@ -290,7 +290,7 @@ void main() {
       expect(picker.state.active, 'other-atlas');
       picker.commit(target: 'atlas');
       expect(picker.state.selected, {'atlas'});
-      expect(picker.remove('atlas'), Outcome.denied);
+      expect(picker.remove('atlas'), ResultCode.denied);
     });
   });
 
@@ -329,9 +329,9 @@ void main() {
       picker.commit();
       picker.dismiss();
 
-      expect(picker.remove('atlas'), Outcome.changed);
-      expect(picker.remove('atlas'), Outcome.unchanged);
-      expect(picker.remove('missing'), Outcome.unknown);
+      expect(picker.remove('atlas'), ResultCode.changed);
+      expect(picker.remove('atlas'), ResultCode.unchanged);
+      expect(picker.remove('missing'), ResultCode.unknown);
       expect(picker.state.isOpen, isFalse);
       expect(picker.state.selected, isEmpty);
     });
@@ -353,7 +353,7 @@ void main() {
       picker.move(100);
       final before = picker.state;
       expect(before.activeIndex, 4);
-      expect(picker.move(0), Outcome.unchanged);
+      expect(picker.move(0), ResultCode.unchanged);
       expect(picker.state, same(before));
 
       picker.search('atlas');

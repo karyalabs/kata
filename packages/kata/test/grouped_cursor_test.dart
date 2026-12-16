@@ -138,11 +138,14 @@ void main() {
   );
 
   test('explicit entry checks both IDs and eligibility', () {
-    expect(cursor.highlight((groupId: 'b', itemId: '3')), Outcome.changed);
-    expect(cursor.highlight((groupId: 'b', itemId: '3')), Outcome.unchanged);
-    expect(cursor.highlight((groupId: 'a', itemId: '-')), Outcome.disabled);
-    expect(cursor.highlight((groupId: 'a', itemId: '4')), Outcome.unknown);
-    expect(cursor.highlight((groupId: 'gone', itemId: '3')), Outcome.unknown);
+    expect(cursor.highlight((groupId: 'b', itemId: '3')), ResultCode.changed);
+    expect(cursor.highlight((groupId: 'b', itemId: '3')), ResultCode.unchanged);
+    expect(cursor.highlight((groupId: 'a', itemId: '-')), ResultCode.disabled);
+    expect(cursor.highlight((groupId: 'a', itemId: '4')), ResultCode.unknown);
+    expect(
+      cursor.highlight((groupId: 'gone', itemId: '3')),
+      ResultCode.unknown,
+    );
     expect(cursor.active, (groupId: 'b', itemId: '3'));
   });
 

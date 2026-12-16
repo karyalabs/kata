@@ -31,14 +31,14 @@ void main() {
       ];
       expect(
         await picker.refreshItems(Future.value(replacements)),
-        Outcome.changed,
+        ResultCode.changed,
       );
       replacements.clear();
 
       expect(picker.state.selected, isEmpty);
       expect(picker.state.visibleIndexOf('atlas'), isNull);
       expect(picker.state.visibleIndexOf('orbit'), 0);
-      expect(picker.commit(target: 'orbit'), Outcome.disabled);
+      expect(picker.commit(target: 'orbit'), ResultCode.disabled);
       expect(picker.state.activeChoice?.label, 'Project Mesa revised');
       expect(previous.visibleIndexOf('orbit'), 1);
       expect(previous.selected, {'orbit'});
@@ -59,8 +59,8 @@ void main() {
 
       picker.replaceItems([atlas, orbit]);
       expect(picker.state.visibleIndexOf('mesa'), isNull);
-      expect(picker.commit(target: 'mesa'), Outcome.unknown);
-      expect(picker.setSelection(['mesa']), Outcome.unknown);
+      expect(picker.commit(target: 'mesa'), ResultCode.unknown);
+      expect(picker.setSelection(['mesa']), ResultCode.unknown);
 
       picker.replaceItems([atlas, orbit, nova]);
       expect(picker.state.visibleIndexOf('nova'), 2);
@@ -100,7 +100,7 @@ void main() {
         expect(picker.state.isOpen, isTrue);
         expect(picker.state.active, 'mesa');
         expect(picker.state.activeIndex, 2);
-        expect(picker.commit(target: 'orbit'), Outcome.unknown);
+        expect(picker.commit(target: 'orbit'), ResultCode.unknown);
         picker.replaceItems([nova, atlas]);
         expect(picker.state.active, 'atlas');
         picker.replaceItems([]);
@@ -152,13 +152,13 @@ void main() {
       final picker = create();
       final before = picker.state;
       expect(() => picker.replaceItems([atlas, atlas]), throwsArgumentError);
-      expect(picker.replaceItems([atlas, orbit, mesa]), Outcome.unchanged);
+      expect(picker.replaceItems([atlas, orbit, mesa]), ResultCode.unchanged);
       expect(picker.state, same(before));
       picker.events.listen((_) {
         expect(() => picker.replaceItems([nova]), throwsStateError);
       });
       picker.open();
-      expect(picker.commit(target: 'orbit'), Outcome.changed);
+      expect(picker.commit(target: 'orbit'), ResultCode.changed);
       expect(picker.selectedItems.single, orbit);
     },
   );

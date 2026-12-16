@@ -27,7 +27,7 @@ void main() {
   final queued = jsonEncode(offer);
   list.move(1, origin: Origin.keyboard);
   final result = session.apply(jsonDecode(queued));
-  assert(result == SelectionResult.stale);
+  assert(result == ResultCode.stale);
   session.revoke();
   list.dispose();
 }
@@ -54,7 +54,7 @@ Send a complete action back to the same host-selected session. For example,
 
 Only `select` and `deselect` are accepted. A request has exactly these five
 fields. Decode JSON before calling `apply`. Reject invalid JSON at the host
-boundary. Use `SelectionResult.code` when sending the result to a client.
+boundary. Use `ResultCode.code` when sending the result to a client.
 
 | Code | Meaning |
 | --- | --- |
@@ -66,7 +66,7 @@ boundary. Use `SelectionResult.code` when sending the result to a client.
 | `wrong_session` | The request belongs to another session. Discard it. |
 | `expired` | The optional elapsed-time limit has passed. |
 | `revoked` | The session closed through revocation, collection replacement or controller disposal. |
-| `invalid_request` | The decoded request has an invalid shape or action. |
+| `invalid` | The decoded request has an invalid shape or action. |
 | `unsupported_version` | The integer version is unknown. |
 
 ## Snapshot cost
@@ -146,7 +146,7 @@ if (requests.isNotEmpty) {
 
 This example flips every offered row. A caller can send a subset.
 Empty arrays, duplicate IDs (even identical requests), and mixed revisions
-return `invalid_request`. Every request must match the session and version.
+return `invalid`. Every request must match the session and version.
 Validation errors produce no controller event. A well-formed array uses
 the atomic port operation above and returns one result. Replaying a changed
 batch returns `stale`. Read a fresh snapshot before making further edits.

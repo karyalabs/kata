@@ -34,12 +34,12 @@ void main() {
   }
 }
 
-void _measure(int size, String action, Outcome Function() retry) {
+void _measure(int size, String action, ResultCode Function() retry) {
   const attempts = 20;
   int run() {
     final timer = Stopwatch()..start();
     for (var i = 0; i < attempts; i++) {
-      if (retry() != Outcome.unchanged) {
+      if (retry() != ResultCode.unchanged) {
         throw StateError('Expected unchanged membership');
       }
     }

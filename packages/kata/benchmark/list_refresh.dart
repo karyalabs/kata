@@ -45,7 +45,7 @@ int _measure(
     final result = list.replaceItems(trial.isEven ? renamed : rows);
     read?.call();
     watch.stop();
-    if (result != Outcome.changed ||
+    if (result != ResultCode.changed ||
         list.state.selected.length != rows.length ~/ 2) {
       throw StateError('Unexpected selection after refresh');
     }

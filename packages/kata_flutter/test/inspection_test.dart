@@ -110,7 +110,7 @@ void main() {
     expect(outer.targets, isEmpty);
     expect(
       second.dispatch(SelectionAction.toggle, target: 'b'),
-      Outcome.changed,
+      ResultCode.changed,
     );
   });
 }

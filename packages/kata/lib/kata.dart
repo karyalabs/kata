@@ -1,6 +1,11 @@
 import 'dart:async';
 import 'dart:collection';
 
+import 'package:kiso/kiso.dart';
+
+export 'package:kiso/kiso.dart' show ResultCode;
+
+part 'src/focus_graph.dart';
 part 'src/focus_order.dart';
 part 'src/grouped_cursor.dart';
 part 'src/picker.dart';
@@ -90,8 +95,6 @@ bool _sameRows(List<Choice> before, List<Choice> after) {
 /// The origin is diagnostic metadata, never an authorization credential.
 enum Origin { app, pointer, keyboard, accessibility, agent }
 
-enum Outcome { changed, unchanged, disabled, unknown, denied, stale, revoked }
-
 /// Absolute writes are safe to retry. Toggle is reserved for local callers.
 enum SelectionAction {
   select,
@@ -165,7 +168,7 @@ final class Transition {
   final SelectionAction action;
   final String? target;
   final Origin origin;
-  final Outcome outcome;
+  final ResultCode outcome;
 }
 
 /// Multiple selection with independent keyboard highlight and range anchor.
@@ -217,7 +220,7 @@ final class SelectionController {
   /// Duplicate IDs collapse. Unknown or disabled IDs reject the entire write.
   /// A changed value resets the range anchor. Replaying the same membership
   /// in any order preserves an in-progress range.
-  Outcome setSelection(Iterable<String> ids) {
+  ResultCode setSelection(Iterable<String> ids) {
     return _apply(
       SelectionAction.setSelection,
       null,
@@ -226,14 +229,14 @@ final class SelectionController {
     );
   }
 
-  Outcome? _invalidSelection(Set<String> ids, _IndexedChoices collection) {
+  ResultCode? _invalidSelection(Set<String> ids, _IndexedChoices collection) {
     for (final id in ids) {
       final index = collection.positions[id];
       if (index == null) {
-        return Outcome.unknown;
+        return ResultCode.unknown;
       }
       if (!collection.rows[index].enabled) {
-        return Outcome.disabled;
+        return ResultCode.disabled;
       }
     }
     return null;
@@ -245,7 +248,7 @@ final class SelectionController {
   /// Keep enabled selections and anchor. If the active ID disappears, prefer
   /// the next surviving enabled neighbor in the old order, then the previous
   /// one, then the first enabled choice in the new list.
-  Outcome replaceItems(Iterable<Choice> items) {
+  ResultCode replaceItems(Iterable<Choice> items) {
     final indexed = _indexChoicePositions(items, previous: state._collection);
     return _apply(
       SelectionAction.replace,
@@ -255,10 +258,10 @@ final class SelectionController {
     );
   }
 
-  Outcome _replace(_IndexedChoices indexed) {
+  ResultCode _replace(_IndexedChoices indexed) {
     final rows = indexed.rows;
     if (_sameRows(state.items, rows)) {
-      return Outcome.unchanged;
+      return ResultCode.unchanged;
     }
 
     // The index is shared only when every ID stayed in the same slot.
@@ -277,7 +280,7 @@ final class SelectionController {
     }
     // New labels are new data even when the row identities are unchanged.
     _generation++;
-    return Outcome.changed;
+    return ResultCode.changed;
   }
 
   bool _sameEligibility(List<Choice> rows) {
@@ -317,7 +320,11 @@ final class SelectionController {
   }
 
   /// Move by enabled positions, stopping at either end.
-  Outcome move(int delta, {bool extend = false, Origin origin = Origin.app}) {
+  ResultCode move(
+    int delta, {
+    bool extend = false,
+    Origin origin = Origin.app,
+  }) {
     final id = _order.move(state.active, delta);
     return dispatch(
       extend ? SelectionAction.extend : SelectionAction.highlight,
@@ -331,7 +338,7 @@ final class SelectionController {
   /// If the destination is disabled, continue in the same direction to an
   /// enabled row. Stop at the first or last enabled row without wrapping.
   /// As with [move], [extend] selects only enabled rows from the anchor.
-  Outcome moveByRows(
+  ResultCode moveByRows(
     int delta, {
     bool extend = false,
     Origin origin = Origin.app,
@@ -348,7 +355,7 @@ final class SelectionController {
   }
 
   /// Apply one local intent. Use [replaceItems] for host collection changes.
-  Outcome dispatch(
+  ResultCode dispatch(
     SelectionAction action, {
     String? target,
     Origin origin = Origin.app,
@@ -359,11 +366,11 @@ final class SelectionController {
     return _apply(action, target, origin);
   }
 
-  Outcome _apply(
+  ResultCode _apply(
     SelectionAction action,
     String? target,
     Origin origin, {
-    Outcome? rejection,
+    ResultCode? rejection,
     _IndexedChoices? replacement,
     Set<String>? selection,
     Map<String, bool>? membership,
@@ -373,7 +380,7 @@ final class SelectionController {
       throw StateError('Cannot write from a selection observer');
     }
     final before = state;
-    Outcome finish(Outcome result) {
+    ResultCode finish(ResultCode result) {
       _dispatching = true;
       try {
         _events.add(
@@ -388,7 +395,7 @@ final class SelectionController {
     if (rejection != null) return finish(rejection);
     if (action == SelectionAction.replace) {
       return finish(
-        replacement == null ? Outcome.denied : _replace(replacement),
+        replacement == null ? ResultCode.denied : _replace(replacement),
       );
     }
     var active = before.active;
@@ -399,7 +406,7 @@ final class SelectionController {
     }
     if (action == SelectionAction.setSelection) {
       if (selection == null) {
-        return finish(Outcome.denied);
+        return finish(ResultCode.denied);
       }
       final invalid = _invalidSelection(selection, before._collection);
       if (invalid != null) {
@@ -407,7 +414,7 @@ final class SelectionController {
       }
       if (selection.length == before.selected.length &&
           selection.every(before.selected.contains)) {
-        return finish(Outcome.unchanged);
+        return finish(ResultCode.unchanged);
       }
       _state = SelectionState._(
         before._collection,
@@ -418,7 +425,7 @@ final class SelectionController {
             ? const <String>{}
             : _BitSetSelectionSet.fromIds(_order, selection),
       );
-      return finish(Outcome.changed);
+      return finish(ResultCode.changed);
     } else if (action == SelectionAction.clear ||
         action == SelectionAction.selectAll) {
       if (target != null) {
@@ -426,7 +433,7 @@ final class SelectionController {
       }
       if (action == SelectionAction.clear) {
         if (before.selected.isEmpty && anchor == null) {
-          return finish(Outcome.unchanged);
+          return finish(ResultCode.unchanged);
         }
         next = const <String>{};
         anchor = null;
@@ -434,7 +441,7 @@ final class SelectionController {
         // Only enabled IDs can be selected. Equal counts prove full membership,
         // but Select All still needs to clear an existing range anchor.
         if (anchor == null && before.selected.length == _order.stops.length) {
-          return finish(Outcome.unchanged);
+          return finish(ResultCode.unchanged);
         }
         next = _order.stops.isEmpty
             ? const <String>{}
@@ -443,16 +450,16 @@ final class SelectionController {
       }
     } else {
       final item = _choiceById(target);
-      if (item == null) return finish(Outcome.unknown);
-      if (!item.enabled) return finish(Outcome.disabled);
+      if (item == null) return finish(ResultCode.unknown);
+      if (!item.enabled) return finish(ResultCode.disabled);
       final id = item.id;
       switch (action) {
         case SelectionAction.highlight:
           if (active == id) {
-            return finish(Outcome.unchanged);
+            return finish(ResultCode.unchanged);
           }
           _state = SelectionState._highlight(before, id);
-          return finish(Outcome.changed);
+          return finish(ResultCode.changed);
         case SelectionAction.extend:
           anchor ??= active ?? id;
           final (start, end) = _order._rangeBounds(anchor, id);
@@ -468,10 +475,10 @@ final class SelectionController {
             id,
             base.withBit(index, add: !base.containsIndex(index)),
           );
-          return finish(Outcome.changed);
+          return finish(ResultCode.changed);
         case SelectionAction.select:
           if (before.selected.contains(id)) {
-            return finish(Outcome.unchanged);
+            return finish(ResultCode.unchanged);
           }
           final index = _order._indices[id]!;
           _state = SelectionState._(
@@ -481,10 +488,10 @@ final class SelectionController {
             anchor,
             _asBitSet(before.selected).withBit(index, add: true),
           );
-          return finish(Outcome.changed);
+          return finish(ResultCode.changed);
         case SelectionAction.deselect:
           if (!before.selected.contains(id)) {
-            return finish(Outcome.unchanged);
+            return finish(ResultCode.unchanged);
           }
           final index = _order._indices[id]!;
           _state = SelectionState._(
@@ -494,7 +501,7 @@ final class SelectionController {
             anchor,
             _asBitSet(before.selected).withBit(index, add: false),
           );
-          return finish(Outcome.changed);
+          return finish(ResultCode.changed);
         case SelectionAction.clear:
         case SelectionAction.selectAll:
         case SelectionAction.setSelection:
@@ -505,7 +512,7 @@ final class SelectionController {
     if (active == before.active &&
         anchor == before.anchor &&
         _sameSelection(next, before.selected)) {
-      return finish(Outcome.unchanged);
+      return finish(ResultCode.unchanged);
     }
     _state = SelectionState._(
       before._collection,
@@ -514,25 +521,25 @@ final class SelectionController {
       anchor,
       next,
     );
-    return finish(Outcome.changed);
+    return finish(ResultCode.changed);
   }
 
   // The port already checked the entire grant and revision. Resolve every
   // enabled position before writing, even when some values already match.
-  Outcome _updateMembership(Map<String, bool> membership) {
+  ResultCode _updateMembership(Map<String, bool> membership) {
     final before = state;
     final edits = <int, bool>{};
     for (final entry in membership.entries) {
       final index = _order._indices[entry.key];
       if (index == null) {
-        return Outcome.disabled;
+        return ResultCode.disabled;
       }
       if (before.selected.contains(entry.key) != entry.value) {
         edits[index] = entry.value;
       }
     }
     if (edits.isEmpty) {
-      return Outcome.unchanged;
+      return ResultCode.unchanged;
     }
 
     _state = SelectionState._(
@@ -542,7 +549,7 @@ final class SelectionController {
       before.anchor,
       _asBitSet(before.selected).withChanges(edits),
     );
-    return Outcome.changed;
+    return ResultCode.changed;
   }
 
   _BitSetSelectionSet _asBitSet(Set<String> current) {
@@ -720,19 +727,22 @@ final class SelectionPort {
   /// selection intact. Omitted rows, highlight and range anchor are preserved.
   /// An empty map at the current revision is unchanged. A live port emits
   /// one [SelectionAction.setSelection] transition without a target ID.
-  Outcome setSelectedBatch(Map<String, bool> values, {required int revision}) {
+  ResultCode setSelectedBatch(
+    Map<String, bool> values, {
+    required int revision,
+  }) {
     if (isClosed) {
-      return Outcome.revoked;
+      return ResultCode.revoked;
     }
     // Finish reading caller-owned data before checking live permissions.
     final membership = Map<String, bool>.of(values);
     if (isClosed) {
-      return Outcome.revoked;
+      return ResultCode.revoked;
     }
     final rejection = !_writable.containsAll(membership.keys)
-        ? Outcome.denied
+        ? ResultCode.denied
         : revision != _controller.state.revision
-        ? Outcome.stale
+        ? ResultCode.stale
         : null;
     return _controller._apply(
       SelectionAction.setSelection,
@@ -744,16 +754,16 @@ final class SelectionPort {
   }
 
   /// Set membership without moving the user's highlight or range anchor.
-  Outcome setSelected(
+  ResultCode setSelected(
     String id, {
     required bool selected,
     required int revision,
   }) {
-    if (isClosed) return Outcome.revoked;
+    if (isClosed) return ResultCode.revoked;
     final rejection = !_writable.contains(id)
-        ? Outcome.denied
+        ? ResultCode.denied
         : revision != _controller.state.revision
-        ? Outcome.stale
+        ? ResultCode.stale
         : null;
     return _controller._apply(
       selected ? SelectionAction.select : SelectionAction.deselect,

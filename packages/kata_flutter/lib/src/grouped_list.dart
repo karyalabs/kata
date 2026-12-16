@@ -268,7 +268,7 @@ class _KataGroupedListState extends State<KataGroupedList>
       }
       _focus.requestFocus();
       final outcome = cursor.highlight(location);
-      if (outcome == Outcome.unchanged) {
+      if (outcome == ResultCode.unchanged) {
         _refresh();
       }
       if (activate) {

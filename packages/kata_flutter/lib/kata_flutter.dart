@@ -143,14 +143,14 @@ class _KataListState extends State<KataList> with _Inspected<KataList> {
               event.origin == Origin.accessibility);
       // Touch scrolling can evict the active row. Refresh the lazy viewport
       // even when a focus action leaves the controller revision unchanged.
-      if (reveal && event.outcome == Outcome.unchanged) {
+      if (reveal && event.outcome == ResultCode.unchanged) {
         if (widget.itemExtent != null) {
           setState(() => _revision++);
         }
         _revealActive();
         return;
       }
-      if (event.outcome != Outcome.changed) {
+      if (event.outcome != ResultCode.changed) {
         return;
       }
 

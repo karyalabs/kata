@@ -36,7 +36,7 @@ void main() {
         if (origin == Origin.agent) {
           final offer = agent.snapshot().items.single.request!;
           expect(offer.selected, selected);
-          expect(agent.apply(offer.toJson()), SelectionResult.changed);
+          expect(agent.apply(offer.toJson()), ResultCode.changed);
         } else {
           final target = origin == Origin.keyboard
               ? list.state.active
@@ -49,7 +49,7 @@ void main() {
         expect(agent.snapshot().items.single.selected, selected);
         expect(events.last.origin, origin);
         expect(events.last.target, 'orbit');
-        expect(events.last.outcome, Outcome.changed);
+        expect(events.last.outcome, ResultCode.changed);
       }
       expect(list.state.active, origin == Origin.agent ? 'atlas' : 'orbit');
       expect(list.state.anchor, origin == Origin.agent ? null : 'orbit');

@@ -16,7 +16,7 @@ class KataFocusGroup {
     this.enabled = true,
   });
 
-  final Object id;
+  final String id;
   final Widget child;
   final bool enabled;
 }
@@ -60,7 +60,7 @@ class KataFocusRegion extends StatefulWidget {
 
   /// Local diagnostics for each spatial arrow press, including edge stops.
   /// The decision contains caller IDs and should remain in trusted app code.
-  final ValueChanged<SpatialDecision<Object>>? onDecision;
+  final ValueChanged<SpatialDecision<String>>? onDecision;
 
   final List<KataFocusGroup> groups;
   final Widget Function(BuildContext, List<Widget>) builder;
@@ -84,10 +84,11 @@ class KataFocusRegion extends StatefulWidget {
 }
 
 class _KataFocusRegionState extends State<KataFocusRegion> {
-  final _anchors = <Object, _FocusAnchor>{};
-  final _stopIndices = <Object, int>{};
-  late KataFocusOrder<Object> _order;
-  SpatialDecision<Object>? _previous;
+  // Not a valid group ID, so it cannot collide with one.
+  static const _rootId = '\u0000region';
+
+  final _anchors = <String, _FocusAnchor>{};
+  late final FocusGraph _graph;
   FocusNode? _expected;
   bool _entered = false;
 
@@ -95,6 +96,7 @@ class _KataFocusRegionState extends State<KataFocusRegion> {
   void initState() {
     super.initState();
     _updateGroups();
+    _graph = FocusGraph(_tree(widget));
     FocusManager.instance.addListener(_rememberFocus);
   }
 
@@ -123,17 +125,20 @@ class _KataFocusRegionState extends State<KataFocusRegion> {
 
   void _rememberFocus() {
     final current = FocusManager.instance.primaryFocus;
+    final anchor = current?.ancestors
+        .whereType<_FocusAnchor>()
+        .where((ancestor) => _anchors[ancestor.id] == ancestor)
+        .firstOrNull;
+    anchor?.remembered = current;
+
+    // Focus that arrives any other way than a region move starts afresh,
+    // so a later reversal cannot retrace an old spatial path.
     if (current != _expected) {
-      _previous = null;
       _expected = null;
-    }
-    if (current == null) {
-      return;
-    }
-    for (final ancestor in current.ancestors.whereType<_FocusAnchor>()) {
-      if (_anchors[ancestor.id] == ancestor) {
-        ancestor.remembered = current;
-        return;
+      if (anchor == null) {
+        _graph.blur();
+      } else {
+        _graph.focus(anchor.id);
       }
     }
   }
@@ -141,6 +146,7 @@ class _KataFocusRegionState extends State<KataFocusRegion> {
   @override
   void dispose() {
     FocusManager.instance.removeListener(_rememberFocus);
+    _graph.dispose();
     for (final anchor in _anchors.values) {
       anchor.dispose();
     }
@@ -148,7 +154,7 @@ class _KataFocusRegionState extends State<KataFocusRegion> {
   }
 
   void _updateGroups() {
-    final ids = <Object>{};
+    final ids = <String>{};
     for (final group in widget.groups) {
       if (!ids.add(group.id)) {
         throw ArgumentError.value(group.id, 'groups', 'Duplicate focus group');
@@ -160,46 +166,71 @@ class _KataFocusRegionState extends State<KataFocusRegion> {
       // The old Focus widget detaches during this frame.
       WidgetsBinding.instance.addPostFrameCallback((_) => removed.dispose());
     }
-    _order = KataFocusOrder([
-      for (final group in widget.groups)
-        if (group.enabled) group.id,
-    ]);
-    _stopIndices.clear();
-    for (final (index, id) in _order.stops.indexed) {
-      _stopIndices[id] = index;
+  }
+
+  /// A one-level snapshot of the groups as Dart sees them. A group without
+  /// a mounted, traversable descendant is disabled for this snapshot.
+  FocusRegion _tree(KataFocusRegion config) {
+    final children = [
+      for (final group in config.groups)
+        if (_anchors[group.id]?.entry case final entry?)
+          FocusStop(
+            group.id,
+            enabled: group.enabled,
+            bounds: config.spatial ? _screenBounds(entry) : null,
+          )
+        else
+          FocusStop(group.id, enabled: false),
+    ];
+    if (config.spatial) {
+      return FocusRegion.spatial(
+        id: _rootId,
+        bubbleAtEdge: config.bubbleAtEdge,
+        children: children,
+      );
     }
+    return FocusRegion.linear(
+      id: _rootId,
+      axis: config.axis == Axis.vertical
+          ? FocusAxis.vertical
+          : FocusAxis.horizontal,
+      wrap: config.wrap,
+      bubbleAtEdge: config.bubbleAtEdge,
+      children: children,
+    );
+  }
+
+  void _sync(KataFocusRegion config) {
+    _graph.replace(
+      _tree(config),
+      rightToLeft: Directionality.maybeOf(context) == TextDirection.rtl,
+    );
   }
 
   FocusNode? _firstEntry() {
-    for (final id in _order.stops) {
-      final entry = _anchors[id]?.entry;
-      if (entry == null) {
-        continue;
-      }
-      if (!widget.spatial || _screenBounds(entry) != null) {
-        return entry;
-      }
-    }
-    return null;
+    _sync(widget);
+    return _anchors[_graph.entryOf(_rootId)]?.entry;
   }
 
-  bool _eligible(Object id) {
+  bool _eligible(String id) {
     final node = _anchors[id]?.entry;
     return widget.spatial ? _screenBounds(node) != null : node != null;
   }
 
-  KataFocusOrder<Object> _available() => KataFocusOrder([
-    for (final id in _order.stops)
-      if (_eligible(id)) id,
-  ]);
-
   @override
   void didUpdateWidget(KataFocusRegion oldWidget) {
     super.didUpdateWidget(oldWidget);
-    final previous = _order;
-    final source = previous.stops
-        .where((id) => _anchors[id]!.hasFocus)
-        .firstOrNull;
+    final source = oldWidget.groups
+        .where((group) => group.enabled && _anchors[group.id]!.hasFocus)
+        .firstOrNull
+        ?.id;
+    if (source != null) {
+      // Record the old order while its groups are still mounted.
+      _sync(oldWidget);
+      if (_graph.focused != source) {
+        _graph.focus(source);
+      }
+    }
     _updateGroups();
     if (source == null) {
       return;
@@ -233,64 +264,14 @@ class _KataFocusRegionState extends State<KataFocusRegion> {
         }
         return;
       }
-      final destination = _available().restore(source, previous: previous);
+      _sync(widget);
+      final destination = _graph.focused;
       if (destination != null) {
         _requestEntry(_anchors[destination]?.entry);
       } else if (hidden) {
         current.unfocus();
       }
     });
-  }
-
-  bool _move(Object source, int delta) {
-    final sourceIndex = _stopIndices[source];
-    if (sourceIndex == null || _anchors[source]?.entry == null) {
-      return false;
-    }
-    final stops = _order.stops;
-    if (delta == 0 || stops.length <= 1) {
-      return false;
-    }
-
-    final step = delta.sign;
-    for (var offset = 1; offset < stops.length; offset++) {
-      final raw = sourceIndex + step * offset;
-      if (!widget.wrap && (raw < 0 || raw >= stops.length)) {
-        return false;
-      }
-      final index = widget.wrap ? raw % stops.length : raw;
-      final entry = _anchors[stops[index]]?.entry;
-      if (entry != null) {
-        _requestEntry(entry);
-        return true;
-      }
-    }
-    return false;
-  }
-
-  bool _moveSpatially(Object source, SpatialDirection direction) {
-    final entries = {
-      for (final group in widget.groups)
-        group.id: group.enabled ? _anchors[group.id]?.entry : null,
-    };
-    final decision = resolveSpatialFocus(
-      source: source,
-      direction: direction,
-      bounds: {
-        for (final entry in entries.entries)
-          entry.key: _screenBounds(entry.value),
-      },
-      previous: _previous,
-    );
-    final target = entries[decision.destination];
-    _previous = decision;
-    _expected = target;
-    final moved = target != null && decision.destination != source;
-    if (moved) {
-      _requestEntry(target);
-    }
-    widget.onDecision?.call(decision);
-    return moved;
   }
 
   void _requestEntry(FocusNode? target) {
@@ -337,12 +318,12 @@ class _KataFocusRegionState extends State<KataFocusRegion> {
     );
   }
 
-  KeyEventResult _onKey(Object id, KeyEvent event) {
+  KeyEventResult _onKey(String id, KeyEvent event) {
     final direction = switch (event.logicalKey) {
-      LogicalKeyboardKey.arrowLeft => SpatialDirection.left,
-      LogicalKeyboardKey.arrowRight => SpatialDirection.right,
-      LogicalKeyboardKey.arrowUp => SpatialDirection.up,
-      LogicalKeyboardKey.arrowDown => SpatialDirection.down,
+      LogicalKeyboardKey.arrowLeft => FocusDirection.left,
+      LogicalKeyboardKey.arrowRight => FocusDirection.right,
+      LogicalKeyboardKey.arrowUp => FocusDirection.up,
+      LogicalKeyboardKey.arrowDown => FocusDirection.down,
       _ => null,
     };
     if (direction == null) {
@@ -353,39 +334,23 @@ class _KataFocusRegionState extends State<KataFocusRegion> {
       return KeyEventResult.ignored;
     }
 
-    final bool moved;
-    if (widget.spatial) {
-      moved = _moveSpatially(id, direction);
-    } else {
-      final delta = _logicalStep(direction);
-      if (delta == null) {
-        return KeyEventResult.ignored;
-      }
-      moved = _move(id, delta);
+    _sync(widget);
+    if (_graph.focused != id) {
+      _graph.focus(id);
+    }
+    final move = _graph.move(direction);
+    final target = _anchors[move.focused]?.entry;
+    _expected = target;
+    if (move.outcome == ResultCode.changed) {
+      _requestEntry(target);
+    }
+    if (widget.spatial && move.decision != null) {
+      widget.onDecision?.call(move.decision!);
     }
 
     // Let Flutter continue up the existing focus path. Re-dispatching would
     // give the child a second chance to act on the same physical key.
-    if (!moved && widget.bubbleAtEdge) {
-      return KeyEventResult.ignored;
-    }
-    return KeyEventResult.handled;
-  }
-
-  int? _logicalStep(SpatialDirection direction) {
-    if (widget.axis == Axis.vertical) {
-      return switch (direction) {
-        SpatialDirection.up => -1,
-        SpatialDirection.down => 1,
-        _ => null,
-      };
-    }
-    final rtl = Directionality.of(context) == TextDirection.rtl;
-    return switch (direction) {
-      SpatialDirection.left => rtl ? 1 : -1,
-      SpatialDirection.right => rtl ? -1 : 1,
-      _ => null,
-    };
+    return move.handled ? KeyEventResult.handled : KeyEventResult.ignored;
   }
 
   @override
@@ -424,7 +389,7 @@ bool _isOnstage(FocusNode node) {
 class _FocusAnchor extends FocusNode {
   _FocusAnchor(this.id) : super(canRequestFocus: false);
 
-  final Object id;
+  final String id;
   FocusNode? remembered;
 
   FocusNode? get entry {
