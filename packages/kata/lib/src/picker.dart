@@ -115,24 +115,22 @@ typedef PickerMatcher = bool Function(PickerQuery query, Choice item);
 /// An immutable snapshot. Choices and selection survive dismissal.
 final class PickerState {
   PickerState._closed({
-    required _IndexedChoices collection,
+    required this._collection,
     required this.revision,
     required this.selected,
-  }) : _collection = collection,
-       isOpen = false,
+  }) : isOpen = false,
        query = PickerQuery(''),
        visible = const [],
        activeIndex = null;
 
   const PickerState._open({
-    required _IndexedChoices collection,
+    required this._collection,
     required this.revision,
     required this.selected,
     required this.query,
     required this.visible,
     required this.activeIndex,
-  }) : _collection = collection,
-       isOpen = true;
+  }) : isOpen = true;
 
   final int revision;
   final bool isOpen;
@@ -364,9 +362,8 @@ final class PickerController {
     } else if (previousActive == null) {
       activeIndex = filtered.firstEnabled;
     } else {
-      final restored = _enabledOrder(
-        filtered.matches,
-      ).restore(previousActive, previous: _enabledOrder(state.visible));
+      final restored = _enabledOrder(filtered.matches)
+          .restore(previousActive, previous: _enabledOrder(state.visible));
       activeIndex = restored == null
           ? null
           : filtered.matches.indexWhere((row) => row.id == restored);

@@ -52,8 +52,8 @@ void main() {
       await tester.sendKeyEvent(LogicalKeyboardKey.arrowDown);
       await tester.pumpAndSettle();
       expect(find.text('Row 99'), findsNothing);
-      final events = <Transition>[];
-      final subscription = controller.events.listen(events.add);
+      final events = <SelectionTransition>[];
+      final subscription = controller.transitions.listen(events.add);
       addTearDown(subscription.cancel);
 
       await tester.sendKeyDownEvent(modifier);
@@ -63,7 +63,7 @@ void main() {
       await tester.sendKeyUpEvent(modifier);
       await tester.pumpAndSettle();
 
-      expect(events.single.action, SelectionAction.selectAll);
+      expect(events.single.intent, const SelectAll());
       expect(events.single.origin, Origin.keyboard);
       expect(controller.state.selected, hasLength(99));
       expect(controller.state.selected, contains('99'));

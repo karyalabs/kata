@@ -7,7 +7,7 @@ shared `ResultCode`s. Its API is experimental.
 
 ## Use a local checkout
 
-Use Dart 3.11 or newer within the 3.x series. Clone
+Use Dart 3.14 or newer within the 3.x series (Flutter 3.50 ships it). Clone
 [Kata](https://github.com/karyalabs/kata) beside your project as `kata`.
 Add the unpublished package to your project's `pubspec.yaml`.
 

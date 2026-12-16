@@ -292,7 +292,7 @@ void main() {
       );
       await tester.sendKeyEvent(LogicalKeyboardKey.arrowDown);
       await tester.pumpAndSettle();
-      controller.move(1);
+      controller.apply(const MoveActive(by: 1));
       await tester.pumpAndSettle();
       expect(
         Focus.of(tester.element(find.text('Next'))).hasPrimaryFocus,
@@ -342,7 +342,7 @@ void main() {
       for (var i = 0; i < 50; i++) Choice('$i', 'Title $i'),
     ]);
     await mount(tester, rail());
-    controller.move(2);
+    controller.apply(const MoveActive(by: 2));
     await tester.pumpAndSettle();
 
     await mount(tester, rail(width: 150));

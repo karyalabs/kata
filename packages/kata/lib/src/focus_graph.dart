@@ -76,6 +76,75 @@ final class FocusRegion extends FocusElement {
   final bool bubbleAtEdge;
 }
 
+/// A request to change focus in a [FocusGraph].
+sealed class FocusIntent extends KataIntent {
+  const FocusIntent();
+}
+
+/// Move from the focused stop in a physical direction.
+final class MoveFocus extends FocusIntent {
+  const MoveFocus(this.direction);
+
+  final FocusDirection direction;
+
+  @override
+  String get type => 'focus.move';
+
+  @override
+  JsonMap get _fields => {'direction': direction.name};
+}
+
+/// Focus a stop, or the entry of a region. Use for pointer, accessibility
+/// and app requests. It starts a fresh spatial path, so a later reversal
+/// cannot jump back.
+final class FocusOn extends FocusIntent {
+  const FocusOn(this.id);
+
+  final String id;
+
+  @override
+  String get type => 'focus.on';
+
+  @override
+  JsonMap get _fields => {'id': id};
+}
+
+/// Drop focus, for example when platform focus leaves the tree. Regions keep
+/// their remembered children for the next entry.
+final class Blur extends FocusIntent {
+  const Blur();
+
+  @override
+  String get type => 'focus.blur';
+}
+
+final _focusIntentDecoders = <String, _IntentDecoder>{
+  'focus.move': (body) =>
+      body.done(MoveFocus(body.value('direction', FocusDirection.values))),
+  'focus.on': (body) => body.done(FocusOn(body.id())),
+  'focus.blur': (body) => body.done(const Blur()),
+};
+
+/// One revision of a [FocusGraph].
+final class FocusState {
+  const FocusState._({
+    required this.root,
+    required this.focused,
+    required this.path,
+    required this.revision,
+  });
+
+  final FocusRegion root;
+
+  /// The focused stop, or null before entry or when nothing is eligible.
+  final String? focused;
+
+  /// IDs from the root to [focused], or empty when nothing has focus.
+  final List<String> path;
+
+  final int revision;
+}
+
 /// The result of one directional move.
 final class FocusMove {
   const FocusMove._({
@@ -111,7 +180,9 @@ final class FocusMove {
 ///
 /// A grouped layout such as a TV catalog is a vertical region of horizontal
 /// shelf regions. Each shelf remembers its own title.
-final class FocusGraph {
+final class FocusGraph
+    with _Transitions<FocusState, FocusIntent>
+    implements Interaction<FocusState, FocusIntent> {
   FocusGraph(FocusRegion root, {this.rightToLeft = false}) {
     _index = _indexTree(root);
     _root = root;
@@ -125,28 +196,28 @@ final class FocusGraph {
   final _returnPaths = <String, SpatialDecision<String>>{};
   String? _focused;
   int _revision = 0;
-  bool _notifying = false;
-  final _changes = StreamController<void>.broadcast(sync: true);
+  FocusState? _snapshot;
 
-  FocusRegion get root => _root;
+  @override
+  FocusState get state => _snapshot ??= FocusState._(
+    root: _root,
+    focused: _focused,
+    path: List.unmodifiable([
+      for (final element in _pathTo(_focused)) element.id,
+    ]),
+    revision: _revision,
+  );
 
   /// Physical left and right swap meaning in horizontal linear regions.
   /// Spatial regions always use physical directions.
   bool rightToLeft;
 
-  /// The focused stop, or null before entry or when nothing is eligible.
+  /// Shorthand for the focused stop in [state].
   String? get focused => _focused;
 
-  /// IDs from the root to [focused], or empty when nothing has focus.
-  List<String> get path => [
-    for (final element in _pathTo(_focused)) element.id,
-  ];
-
   /// Number of accepted focus changes and tree replacements.
+  @override
   int get revision => _revision;
-
-  /// Read-only observers receive one notification per accepted change.
-  Stream<void> get changes => _changes.stream;
 
   /// The stop that focusing [id] would reach, or null if it cannot take
   /// focus. Use this to find a region's entry without moving focus.
@@ -158,12 +229,22 @@ final class FocusGraph {
     return _entry(placement.element);
   }
 
-  /// Focus [id], or the entry of the region with that ID.
-  ///
-  /// Use this for pointer, accessibility and app requests. It always starts
-  /// a fresh spatial path, so a later reversal cannot jump back.
-  ResultCode focus(String id) {
+  @override
+  ResultCode apply(FocusIntent intent, {Origin origin = Origin.app}) {
+    if (intent is MoveFocus) {
+      return move(intent.direction, origin: origin).outcome;
+    }
     _checkWritable();
+    final before = state;
+    final result = switch (intent) {
+      FocusOn(:final id) => _focusOn(id),
+      Blur() => _blur(),
+      MoveFocus() => throw StateError('Handled above'),
+    };
+    return _emit(before, intent, origin, result);
+  }
+
+  ResultCode _focusOn(String id) {
     _returnPaths.clear();
     final placement = _index[id];
     if (placement == null) {
@@ -176,16 +257,13 @@ final class FocusGraph {
     return _commit(stop);
   }
 
-  /// Drop focus, for example when platform focus leaves the tree.
-  /// Regions keep their remembered children for the next entry.
-  ResultCode blur() {
-    _checkWritable();
+  ResultCode _blur() {
     _returnPaths.clear();
     if (_focused == null) {
       return ResultCode.unchanged;
     }
     _focused = null;
-    _notify();
+    _advance();
     return ResultCode.changed;
   }
 
@@ -195,8 +273,18 @@ final class FocusGraph {
   /// the direction to its parent when it is off its axis, or at an edge
   /// with [FocusRegion.bubbleAtEdge] set. Entering a region restores the
   /// child it last held.
-  FocusMove move(FocusDirection direction) {
+  ///
+  /// Same as applying [MoveFocus], but returns whether a region consumed the
+  /// direction, which a binding needs to decide whether a key bubbles.
+  FocusMove move(FocusDirection direction, {Origin origin = Origin.app}) {
     _checkWritable();
+    final before = state;
+    final move = _move(direction);
+    _emit(before, MoveFocus(direction), origin, move.outcome);
+    return move;
+  }
+
+  FocusMove _move(FocusDirection direction) {
     final path = _pathTo(_focused);
     if (path.isEmpty) {
       return const FocusMove._(
@@ -267,8 +355,11 @@ final class FocusGraph {
   /// in its previous order, then the previous survivor, then its first
   /// eligible child. With no eligible destination, [focused] becomes null.
   /// Remembered children follow their IDs and are dropped when they vanish.
-  void replace(FocusRegion root, {bool? rightToLeft}) {
+  ///
+  /// The transition carries no intent: a new tree is host data.
+  ResultCode replace(FocusRegion root, {bool? rightToLeft}) {
     _checkWritable();
+    final before = state;
     final index = _indexTree(root);
     final oldPath = _pathTo(_focused);
     // Eligibility depends on the current tree. Capture old orders first.
@@ -289,12 +380,8 @@ final class FocusGraph {
     );
     _returnPaths.removeWhere((region, _) => !_index.containsKey(region));
     _focused = _recover(oldPath, oldOrders);
-    _notify();
-  }
-
-  void dispose() {
-    _checkWritable();
-    unawaited(_changes.close());
+    _advance();
+    return _emit(before, null, Origin.app, ResultCode.changed);
   }
 
   String? _recover(
@@ -319,9 +406,8 @@ final class FocusGraph {
       if (region is! FocusRegion || !_reachable(placement!)) {
         continue;
       }
-      final child = _eligibleOrder(
-        region,
-      ).restore(oldPath[depth + 1].id, previous: oldOrders[depth]!);
+      final child = _eligibleOrder(region)
+          .restore(oldPath[depth + 1].id, previous: oldOrders[depth]!);
       if (child != null) {
         final stop = _entry(_index[child]!.element)!;
         _remember(stop);
@@ -337,7 +423,7 @@ final class FocusGraph {
     }
     _remember(stop);
     _focused = stop;
-    _notify();
+    _advance();
     return ResultCode.changed;
   }
 
@@ -461,20 +547,9 @@ final class FocusGraph {
     return path.reversed.toList();
   }
 
-  void _checkWritable() {
-    if (_changes.isClosed || _notifying) {
-      throw StateError('Focus graph is disposed or notifying observers');
-    }
-  }
-
-  void _notify() {
+  void _advance() {
     _revision++;
-    _notifying = true;
-    try {
-      _changes.add(null);
-    } finally {
-      _notifying = false;
-    }
+    _snapshot = null;
   }
 }
 

@@ -11,7 +11,7 @@ void main() {
     final inspector = InteractionInspector();
     try {
       final target = inspector.watchSelection(list);
-      list.move(size - 1, extend: true);
+      list.apply(MoveActive(by: size - 1, extend: true));
       final full = _measure(list, () => inspector.read(target)!);
       final summary = _measure(list, () => inspector.readSummary(target)!);
       print('$size,$full,$summary');
@@ -28,7 +28,7 @@ int _measure(SelectionController list, InspectionSnapshot Function() read) {
   for (var trial = 0; trial < 6; trial++) {
     final watch = Stopwatch()..start();
     for (var i = 0; i < 20; i++) {
-      list.move(i.isEven ? -1 : 1, extend: true);
+      list.apply(MoveActive(by: i.isEven ? -1 : 1, extend: true));
       final snapshot = read();
       final expected = initial.visibleCount - (i.isEven ? 1 : 0);
       if (snapshot.selectedCount != expected ||

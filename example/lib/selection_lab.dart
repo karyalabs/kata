@@ -4,7 +4,7 @@ import 'package:kata/kata.dart';
 /// Both views run the same local simulation. Only the host sees raw events.
 final class SelectionLab {
   SelectionLab() {
-    controller.events.listen((event) {
+    controller.transitions.listen((event) {
       _history.insert(0, event);
       if (_history.length > 4) {
         _history.removeLast();
@@ -31,7 +31,7 @@ final class SelectionLab {
     writable: ['orbit'],
   );
 
-  final _history = <Transition>[];
+  final _history = <SelectionTransition>[];
 
   /// Public example data comes from the authorized projection alone.
   SelectionSnapshot get agentView => _session.snapshot();
@@ -46,7 +46,7 @@ final class SelectionLab {
     _lastResult = null;
   }
 
-  Iterable<Transition> get history => _history;
+  Iterable<SelectionTransition> get history => _history;
 
   /// Clear the visible event log without resetting selection or permissions.
   void clearHistory() => _history.clear();

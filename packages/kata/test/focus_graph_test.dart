@@ -75,7 +75,7 @@ void main() {
   group('TV catalog', () {
     late FocusGraph graph;
     setUp(() {
-      graph = FocusGraph(catalog())..focus('catalog');
+      graph = FocusGraph(catalog())..apply(FocusOn('catalog'));
     });
     tearDown(() => graph.dispose());
 
@@ -85,7 +85,7 @@ void main() {
       expect(graph.focused, 'Sunward');
       expect(press(FocusDirection.up), 'Sunward');
       expect(press(FocusDirection.right), 'Night Swim');
-      graph.focus('Halcyon');
+      graph.apply(FocusOn('Halcyon'));
 
       expect(press(FocusDirection.down), 'After Rain');
       expect(press(FocusDirection.right), 'Monsoon');
@@ -95,7 +95,7 @@ void main() {
         press(FocusDirection.down);
       }
       expect(graph.focused, 'Blue Hour');
-      expect(graph.path, ['catalog', 'Late night', 'Blue Hour']);
+      expect(graph.state.path, ['catalog', 'Late night', 'Blue Hour']);
     });
 
     test('shelf and catalog edges hold focus', () {
@@ -103,7 +103,7 @@ void main() {
       expect(atStart.outcome, ResultCode.unchanged);
       expect(atStart.handled, isTrue);
 
-      graph.focus('Last Light');
+      graph.apply(FocusOn('Last Light'));
       final atBottom = graph.move(FocusDirection.down);
       expect(atBottom.handled, isTrue);
       expect(atBottom.focused, 'Last Light');
@@ -124,7 +124,7 @@ void main() {
 
     test('removing a title keeps its neighbor in the same shelf', () {
       graph.replace(catalog(myList: ['Sunward', 'Night Swim', 'Halcyon']));
-      graph.focus('Night Swim in My list');
+      graph.apply(FocusOn('Night Swim in My list'));
 
       graph.replace(catalog(myList: ['Sunward', 'Halcyon']));
       expect(graph.focused, 'Halcyon in My list');
@@ -135,7 +135,7 @@ void main() {
 
     test('a vanished title with no survivors in its shelf moves on', () {
       graph.replace(catalog(myList: ['Sunward']));
-      graph.focus('My list');
+      graph.apply(FocusOn('My list'));
       graph.replace(catalog());
       expect(graph.focused, 'After Rain');
     });
@@ -148,7 +148,7 @@ void main() {
 
   group('spatial board', () {
     test('a tall tile returns to the lower card on reversal', () {
-      final graph = FocusGraph(board())..focus('Sunward');
+      final graph = FocusGraph(board())..apply(FocusOn('Sunward'));
       addTearDown(graph.dispose);
 
       expect(graph.move(FocusDirection.down).focused, 'Monsoon');
@@ -159,7 +159,7 @@ void main() {
     });
 
     test('mirroring keeps identity and changes the next physical move', () {
-      final graph = FocusGraph(board())..focus('Sunward');
+      final graph = FocusGraph(board())..apply(FocusOn('Sunward'));
       addTearDown(graph.dispose);
       graph.replace(board(mirrored: true));
       expect(graph.focused, 'Sunward');
@@ -194,26 +194,28 @@ void main() {
         );
 
     test('an inner edge bubbles and re-entry restores the last field', () {
-      final graph = FocusGraph(form())..focus('city');
+      final graph = FocusGraph(form())..apply(FocusOn('city'));
       addTearDown(graph.dispose);
 
       expect(graph.move(FocusDirection.down).focused, 'submit');
       expect(graph.move(FocusDirection.up).focused, 'city');
-      graph.focus('name');
+      graph.apply(FocusOn('name'));
       expect(graph.move(FocusDirection.down).focused, 'city');
     });
 
     test('an inner edge holds without bubbling and the outer edge wraps', () {
-      final graph = FocusGraph(form(bubble: false, wrap: true))..focus('city');
+      final graph = FocusGraph(form(bubble: false, wrap: true))
+        ..apply(FocusOn('city'));
       addTearDown(graph.dispose);
 
       expect(graph.move(FocusDirection.down).focused, 'city');
-      graph.focus('submit');
+      graph.apply(FocusOn('submit'));
       expect(graph.move(FocusDirection.down).focused, 'name');
     });
 
     test('right to left swaps horizontal steps', () {
-      final graph = FocusGraph(catalog(), rightToLeft: true)..focus('Sunward');
+      final graph = FocusGraph(catalog(), rightToLeft: true)
+        ..apply(FocusOn('Sunward'));
       addTearDown(graph.dispose);
       expect(graph.move(FocusDirection.left).focused, 'Night Swim');
     });

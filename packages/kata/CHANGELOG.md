@@ -8,6 +8,12 @@ Unreleased development snapshot.
 - Add `FocusGraph`, a pure Dart tree of linear and spatial focus regions with
   per-region memory, bubbling and recovery. `SpatialDirection` is now
   `FocusDirection`, and focus group IDs are strings.
+- Add the `Interaction<S, I>` contract with typed, JSON-codable intents
+  (`kata.intent`). `SelectionController`, `FocusGraph` and the new grid
+  `Arrangement` implement it. `SelectionController.dispatch`, `move`,
+  `moveByRows` and `setSelection` become `apply` with `Highlight`,
+  `MoveActive`, `SetSelection` and friends. `events` becomes `transitions`,
+  and `Transition.outcome` becomes `result`.
 
 Earlier checkouts with exhaustive switches on `SelectionAction` need a
 `replace` case. Use `replaceItems` for collection updates and review scope

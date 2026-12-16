@@ -18,20 +18,26 @@ void main() {
   test(
     'page distance includes disabled rows and preserves the range anchor',
     () {
-      final events = <Transition>[];
-      c.events.listen(events.add);
-      c.moveByRows(2, extend: true, origin: Origin.keyboard);
-      expect(events.single.action, SelectionAction.extend);
+      final events = <SelectionTransition>[];
+      c.transitions.listen(events.add);
+      c.apply(
+        const MoveActive(by: 2, extend: true, countDisabled: true),
+        origin: Origin.keyboard,
+      );
+      expect(
+        events.single.intent,
+        const MoveActive(by: 2, extend: true, countDisabled: true),
+      );
       expect(events.single.origin, Origin.keyboard);
-      expect(events.single.target, 'c');
+      expect(events.single.after.active, 'c');
       expect(c.state.selected, orderedEquals(['a', 'c']));
-      c.moveByRows(1, extend: true);
+      c.apply(const MoveActive(by: 1, extend: true, countDisabled: true));
       expect(c.state.anchor, 'a');
       expect(c.state.selected, orderedEquals(['a', 'c', 'd']));
-      c.moveByRows(-2, extend: true);
+      c.apply(const MoveActive(by: -2, extend: true, countDisabled: true));
       expect(c.state.active, 'a');
       expect(c.state.selected, ['a']);
-      c.moveByRows(1);
+      c.apply(const MoveActive(by: 1, countDisabled: true));
       expect(c.state.active, 'c');
       expect(c.state.selected, ['a']);
     },
@@ -43,14 +49,26 @@ void main() {
       ...items.reversed,
       const Choice('last', 'Last', enabled: false),
     ]);
-    expect(c.moveByRows(10), ResultCode.unchanged);
-    expect(c.moveByRows(-2), ResultCode.changed);
+    expect(
+      c.apply(const MoveActive(by: 10, countDisabled: true)),
+      ResultCode.unchanged,
+    );
+    expect(
+      c.apply(const MoveActive(by: -2, countDisabled: true)),
+      ResultCode.changed,
+    );
     expect(c.state.active, 'c');
-    expect(c.moveByRows(0), ResultCode.unchanged);
-    c.moveByRows(-10);
+    expect(
+      c.apply(const MoveActive(by: 0, countDisabled: true)),
+      ResultCode.unchanged,
+    );
+    c.apply(const MoveActive(by: -10, countDisabled: true));
     expect(c.state.active, 'd');
     c.replaceItems([items[1]]);
-    expect(c.moveByRows(1), ResultCode.unknown);
+    expect(
+      c.apply(const MoveActive(by: 1, countDisabled: true)),
+      ResultCode.unknown,
+    );
     expect(c.state.active, isNull);
   });
 
@@ -73,30 +91,30 @@ void main() {
   });
 
   test('restored IDs and later toggles follow the displayed rows', () {
-    c.setSelection(['d', 'a', 'd']);
+    c.apply(SetSelection(['d', 'a', 'd']));
     expect(c.state.selected, orderedEquals(['a', 'd']));
 
-    c.dispatch(SelectionAction.toggle, target: 'c');
+    c.apply(const Toggle('c'));
     expect(c.state.selected, orderedEquals(['a', 'c', 'd']));
 
     final restored = c.state;
-    expect(c.setSelection(['d', 'c', 'a']), ResultCode.unchanged);
+    expect(c.apply(SetSelection(['d', 'c', 'a'])), ResultCode.unchanged);
     expect(c.state, same(restored));
   });
 
   test('a form echo preserves the range while a new value resets it', () {
-    c.dispatch(SelectionAction.toggle, target: 'a');
-    c.move(1, extend: true);
+    c.apply(const Toggle('a'));
+    c.apply(const MoveActive(by: 1, extend: true));
     final before = c.state;
-    expect(c.setSelection(['c', 'a', 'c']), ResultCode.unchanged);
+    expect(c.apply(SetSelection(['c', 'a', 'c'])), ResultCode.unchanged);
     expect(c.state, same(before));
     expect(c.state.anchor, 'a');
 
-    final events = <Transition>[];
-    final subscription = c.events.listen(events.add);
+    final events = <SelectionTransition>[];
+    final subscription = c.transitions.listen(events.add);
     addTearDown(subscription.cancel);
-    expect(c.setSelection(['d']), ResultCode.changed);
-    expect(events.single.action, SelectionAction.setSelection);
+    expect(c.apply(SetSelection(['d'])), ResultCode.changed);
+    expect(events.single.intent, isA<SetSelection>());
     expect(events.single.origin, Origin.app);
     expect(events.single.before, same(before));
     expect(c.state.revision, before.revision + 1);
@@ -104,19 +122,18 @@ void main() {
     expect(c.state.anchor, isNull);
     expect(c.state.selected, {'d'});
 
-    c.move(1, extend: true);
+    c.apply(const MoveActive(by: 1, extend: true));
     expect(c.state.selected, {'c', 'd'});
-    expect(c.setSelection([]), ResultCode.changed);
+    expect(c.apply(SetSelection([])), ResultCode.changed);
     expect(c.state.selected, isEmpty);
     expect(c.state.active, 'd');
   });
 
   test('invalid replacements never apply a valid prefix', () {
-    c.setSelection(['c']);
+    c.apply(SetSelection(['c']));
     final before = c.state;
-    expect(c.setSelection(['a', 'b']), ResultCode.disabled);
-    expect(c.setSelection(['d', 'missing']), ResultCode.unknown);
-    expect(c.dispatch(SelectionAction.setSelection), ResultCode.denied);
+    expect(c.apply(SetSelection(['a', 'b'])), ResultCode.disabled);
+    expect(c.apply(SetSelection(['d', 'missing'])), ResultCode.unknown);
     expect(c.state, same(before));
   });
 
@@ -124,7 +141,7 @@ void main() {
     final port = SelectionPort(c, visible: ['a'], writable: ['a']);
     final revision = port.read().revision;
 
-    c.setSelection(['d']);
+    c.apply(SetSelection(['d']));
     expect(
       port.setSelected('a', selected: true, revision: revision),
       ResultCode.stale,
@@ -154,19 +171,19 @@ void main() {
     ]) {
       final empty = SelectionController(choices);
       expect(empty.state.active, isNull);
-      expect(empty.move(1), ResultCode.unknown);
+      expect(empty.apply(const MoveActive(by: 1)), ResultCode.unknown);
       empty.dispose();
     }
   });
   test(
     'shift expands and contracts across disabled rows in either direction',
     () {
-      c.move(2, extend: true);
+      c.apply(const MoveActive(by: 2, extend: true));
       expect(c.state.selected, {'a', 'c', 'd'});
-      c.move(-1, extend: true);
+      c.apply(const MoveActive(by: -1, extend: true));
       expect(c.state.selected, {'a', 'c'});
-      c.dispatch(SelectionAction.toggle, target: 'd');
-      c.move(-2, extend: true);
+      c.apply(const Toggle('d'));
+      c.apply(const MoveActive(by: -2, extend: true));
       expect(c.state.selected, {'a', 'c', 'd'});
       expect(c.state.anchor, 'd');
     },
@@ -174,33 +191,45 @@ void main() {
   test(
     'a range follows the replacement order and drops unrelated selections',
     () {
-      c.dispatch(SelectionAction.toggle, target: 'a');
-      c.dispatch(SelectionAction.select, target: 'd');
+      c.apply(const Toggle('a'));
+      c.apply(const Select('d'));
       c.replaceItems([items[3], items[2], items[1], items[0]]);
       final before = c.state;
 
-      expect(c.move(-1, extend: true), ResultCode.changed);
+      expect(
+        c.apply(const MoveActive(by: -1, extend: true)),
+        ResultCode.changed,
+      );
       expect(c.state.selected, orderedEquals(['c', 'a']));
       expect(c.state.anchor, 'a');
       expect(c.state.active, 'c');
       expect(before.selected, {'a', 'd'});
 
       final range = c.state;
-      expect(c.move(0, extend: true), ResultCode.unchanged);
+      expect(
+        c.apply(const MoveActive(by: 0, extend: true)),
+        ResultCode.unchanged,
+      );
       expect(c.state, same(range));
-      expect(c.move(1, extend: true), ResultCode.changed);
+      expect(
+        c.apply(const MoveActive(by: 1, extend: true)),
+        ResultCode.changed,
+      );
       expect(c.state.selected, {'a'});
       expect(range.selected, orderedEquals(['c', 'a']));
     },
   );
 
   test('moving the highlight reuses the immutable range selection', () {
-    c.move(2, extend: true);
+    c.apply(const MoveActive(by: 2, extend: true));
     final range = c.state;
-    final events = <Transition>[];
-    c.events.listen(events.add);
+    final events = <SelectionTransition>[];
+    c.transitions.listen(events.add);
 
-    expect(c.move(-1, origin: Origin.keyboard), ResultCode.changed);
+    expect(
+      c.apply(const MoveActive(by: -1), origin: Origin.keyboard),
+      ResultCode.changed,
+    );
 
     final moved = c.state;
     expect(moved.active, 'c');
@@ -211,30 +240,24 @@ void main() {
     expect(events.single.after, same(moved));
     expect(events.single.origin, Origin.keyboard);
 
-    c.dispatch(SelectionAction.toggle, target: 'c');
+    c.apply(const Toggle('c'));
     expect(c.state.selected, {'a', 'd'});
     expect(moved.selected, {'a', 'c', 'd'});
     expect(moved.selected.clear, throwsUnsupportedError);
   });
 
   test('repeated and rejected highlights preserve the entire state', () {
-    c.move(2, extend: true);
+    c.apply(const MoveActive(by: 2, extend: true));
     final range = c.state;
-    final events = <Transition>[];
-    c.events.listen(events.add);
+    final events = <SelectionTransition>[];
+    c.transitions.listen(events.add);
 
-    expect(c.move(1), ResultCode.unchanged);
-    expect(
-      c.dispatch(SelectionAction.highlight, target: 'b'),
-      ResultCode.disabled,
-    );
-    expect(
-      c.dispatch(SelectionAction.highlight, target: 'x'),
-      ResultCode.unknown,
-    );
+    expect(c.apply(const MoveActive(by: 1)), ResultCode.unchanged);
+    expect(c.apply(const Highlight('b')), ResultCode.disabled);
+    expect(c.apply(const Highlight('x')), ResultCode.unknown);
 
     expect(c.state, same(range));
-    expect(events.map((event) => event.outcome), [
+    expect(events.map((event) => event.result), [
       ResultCode.unchanged,
       ResultCode.disabled,
       ResultCode.unknown,
@@ -247,13 +270,10 @@ void main() {
 
   test('a retained state stays immutable, including when requests fail', () {
     final old = c.state;
-    expect(
-      c.dispatch(SelectionAction.toggle, target: 'b'),
-      ResultCode.disabled,
-    );
-    expect(c.dispatch(SelectionAction.select, target: 'x'), ResultCode.unknown);
+    expect(c.apply(const Toggle('b')), ResultCode.disabled);
+    expect(c.apply(const Select('x')), ResultCode.unknown);
     expect(c.state, same(old));
-    c.dispatch(SelectionAction.select, target: 'a');
+    c.apply(const Select('a'));
     expect(old.selected, isEmpty);
     expect(() => c.state.selected.clear(), throwsUnsupportedError);
     expect(() => c.state.items.clear(), throwsUnsupportedError);
@@ -261,7 +281,7 @@ void main() {
   test('a stale agent cannot overwrite a newer human edit', () {
     final port = SelectionPort(c, visible: ['c'], writable: ['c']);
     final rev = port.snapshot()['revision']! as int;
-    c.dispatch(SelectionAction.toggle, target: 'd', origin: Origin.pointer);
+    c.apply(const Toggle('d'), origin: Origin.pointer);
     expect(
       port.setSelected('c', selected: true, revision: rev),
       ResultCode.stale,
@@ -298,7 +318,7 @@ void main() {
         throwsArgumentError,
       );
       expect(
-        () => c.dispatch(SelectionAction.clear, origin: Origin.agent),
+        () => c.apply(const ClearSelection(), origin: Origin.agent),
         throwsArgumentError,
       );
       port.revoke();
@@ -325,7 +345,7 @@ void main() {
       final sparseView = sparse.read();
       expect(sparseView.items.map((row) => row.id), ['0', '999']);
       expect(sparseView.items.first.action, isNull);
-      expect(sparseView.items.last.action, SelectionAction.select);
+      expect(sparseView.items.last.action, isA<Select>());
 
       final single = SelectionPort(large, visible: const ['500']);
       expect(single.read().items.map((row) => row.id), ['500']);
@@ -356,11 +376,11 @@ void main() {
   test(
     'renaming a row keeps range storage and revokes grants before notification',
     () {
-      c.move(2, extend: true);
+      c.apply(const MoveActive(by: 2, extend: true));
       final before = c.state;
       final port = SelectionPort(c, visible: ['a', 'd']);
-      final events = <Transition>[];
-      c.events.listen((event) {
+      final events = <SelectionTransition>[];
+      c.transitions.listen((event) {
         expect(port.isClosed, isTrue);
         events.add(event);
       });
@@ -375,14 +395,14 @@ void main() {
       expect(c.state.active, 'd');
       expect(c.state.anchor, 'a');
 
-      c.move(-1, extend: true);
+      c.apply(const MoveActive(by: -1, extend: true));
       expect(c.state.selected, orderedEquals(['a', 'c']));
       expect(before.selected, orderedEquals(['a', 'c', 'd']));
     },
   );
 
   test('an eligibility change after a rename still rebuilds navigation', () {
-    c.dispatch(SelectionAction.toggle, target: 'c');
+    c.apply(const Toggle('c'));
     final before = c.state;
     c.replaceItems([
       const Choice('a', 'Renamed'),
@@ -394,7 +414,7 @@ void main() {
     expect(c.state.anchor, isNull);
     expect(c.state.selected, isEmpty);
     expect(before.selected, {'c'});
-    c.move(-1);
+    c.apply(const MoveActive(by: -1));
     expect(c.state.active, 'a');
   });
 
@@ -410,7 +430,7 @@ void main() {
       c.replaceItems(renamed());
       expect(c.state.indexOf('a'), 0);
       expect(c.state.indexOf('d'), 3);
-      c.move(1);
+      c.apply(const MoveActive(by: 1));
       expect(c.state.active, 'c');
     },
   );
@@ -443,55 +463,52 @@ void main() {
   test(
     'observers see accepted and rejected requests in order without reentry',
     () {
-      final log = <Transition>[];
-      c.events.listen((e) {
+      final log = <SelectionTransition>[];
+      c.transitions.listen((e) {
         log.add(e);
-        expect(() => c.move(1), throwsStateError);
+        expect(() => c.apply(const MoveActive(by: 1)), throwsStateError);
       });
-      c.move(1);
-      c.dispatch(SelectionAction.select, target: 'b');
-      expect(log.map((e) => e.outcome), [
+      c.apply(const MoveActive(by: 1));
+      c.apply(const Select('b'));
+      expect(log.map((e) => e.result), [
         ResultCode.changed,
         ResultCode.disabled,
       ]);
       expect(log.last.before, same(log.last.after));
     },
   );
-  test(
-    '5000 seeded commands preserve identity, revision and membership invariants',
-    () {
-      final random = Random(651);
-      for (var i = 0; i < 5000; i++) {
-        final old = c.state;
-        final action = SelectionAction
-            .values[random.nextInt(SelectionAction.values.length)];
-        final needsTarget = switch (action) {
-          SelectionAction.select ||
-          SelectionAction.deselect ||
-          SelectionAction.toggle ||
-          SelectionAction.highlight ||
-          SelectionAction.extend => true,
-          _ => false,
-        };
-        final outcome = c.dispatch(
-          action,
-          target: needsTarget ? items[random.nextInt(items.length)].id : null,
-        );
-        expect(c.state.selected, isNot(contains('b')));
-        expect(c.state.active, isNot('b'));
-        expect(
-          c.state.revision,
-          old.revision + (outcome == ResultCode.changed ? 1 : 0),
-        );
-        if (outcome != ResultCode.changed) expect(c.state, same(old));
-      }
-    },
-  );
+  test('5000 seeded commands preserve identity, revision and membership invariants', () {
+    final random = Random(651);
+    for (var i = 0; i < 5000; i++) {
+      final old = c.state;
+      final items = c.state.items;
+      final id = items[random.nextInt(items.length)].id;
+      final SelectionIntent intent = switch (random.nextInt(9)) {
+        0 => Select(id),
+        1 => Deselect(id),
+        2 => Toggle(id),
+        3 => Highlight(id),
+        4 => Extend(id),
+        5 => MoveActive(by: random.nextInt(5) - 2),
+        6 => SetSelection([id]),
+        7 => const SelectAll(),
+        _ => const ClearSelection(),
+      };
+      final outcome = c.apply(intent);
+      expect(c.state.selected, isNot(contains('b')));
+      expect(c.state.active, isNot('b'));
+      expect(
+        c.state.revision,
+        old.revision + (outcome == ResultCode.changed ? 1 : 0),
+      );
+      if (outcome != ResultCode.changed) expect(c.state, same(old));
+    }
+  });
 
   test(
     'persistent selection sets stay isolated and unmodifiable across edits',
     () {
-      c.dispatch(SelectionAction.selectAll);
+      c.apply(const SelectAll());
       final all = c.state;
       expect(all.selected, orderedEquals(['a', 'c', 'd']));
       expect(all.selected.lookup('c'), 'c');
@@ -499,26 +516,23 @@ void main() {
       expect(() => all.selected.add('x'), throwsUnsupportedError);
       expect(() => all.selected.remove('a'), throwsUnsupportedError);
 
-      c.dispatch(SelectionAction.toggle, target: 'c');
+      c.apply(const Toggle('c'));
       final toggled = c.state;
       expect(all.selected, orderedEquals(['a', 'c', 'd']));
       expect(toggled.selected, orderedEquals(['a', 'd']));
 
-      c.dispatch(SelectionAction.select, target: 'c');
+      c.apply(const Select('c'));
       final readded = c.state;
       expect(readded.selected, orderedEquals(['a', 'c', 'd']));
       expect(toggled.selected, orderedEquals(['a', 'd']));
 
       // Extending over an already identical bitset with matching endpoints is a no-op.
-      c.dispatch(SelectionAction.clear);
-      c.dispatch(SelectionAction.toggle, target: 'a');
-      c.dispatch(SelectionAction.select, target: 'c');
-      c.dispatch(SelectionAction.highlight, target: 'c');
+      c.apply(const ClearSelection());
+      c.apply(const Toggle('a'));
+      c.apply(const Select('c'));
+      c.apply(const Highlight('c'));
       final beforeExtend = c.state;
-      expect(
-        c.dispatch(SelectionAction.extend, target: 'c'),
-        ResultCode.unchanged,
-      );
+      expect(c.apply(const Extend('c')), ResultCode.unchanged);
       expect(c.state, same(beforeExtend));
     },
   );
@@ -530,7 +544,7 @@ void main() {
     ]);
     addTearDown(large.dispose);
 
-    large.dispatch(SelectionAction.selectAll);
+    large.apply(const SelectAll());
     final all = large.state;
     expect(all.selected.length, count);
     expect(all.selected.contains('id-16383'), isTrue);
@@ -546,10 +560,7 @@ void main() {
       'id-19999',
     ];
     for (final id in boundaryIds) {
-      expect(
-        large.dispatch(SelectionAction.deselect, target: id),
-        ResultCode.changed,
-      );
+      expect(large.apply(Deselect(id)), ResultCode.changed);
     }
     final afterDeselect = large.state;
     expect(afterDeselect.selected.length, count - boundaryIds.length);
@@ -560,11 +571,11 @@ void main() {
     }
 
     // Exercise partial-to-full-to-partial range conversion across mid chunks.
-    large.dispatch(SelectionAction.highlight, target: 'id-500');
-    large.dispatch(SelectionAction.extend, target: 'id-17000');
+    large.apply(const Highlight('id-500'));
+    large.apply(const Extend('id-17000'));
     final range = large.state;
     expect(range.selected.length, 17000 - 500 + 1);
-    large.dispatch(SelectionAction.deselect, target: 'id-16384');
+    large.apply(const Deselect('id-16384'));
     expect(large.state.selected.length, 17000 - 500);
     expect(large.state.selected.contains('id-16384'), isFalse);
     expect(large.state.selected.contains('id-16383'), isTrue);
@@ -587,40 +598,37 @@ void main() {
       final snapshots = <(SelectionState, Set<String>)>[];
 
       for (var step = 0; step < 500; step++) {
-        final action = switch (random.nextInt(6)) {
-          0 => SelectionAction.select,
-          1 => SelectionAction.deselect,
-          2 => SelectionAction.toggle,
-          3 => SelectionAction.extend,
-          4 => SelectionAction.selectAll,
-          _ => SelectionAction.clear,
+        final kind = random.nextInt(6);
+        final target = kind >= 4 ? '' : items[random.nextInt(items.length)].id;
+        final SelectionIntent intent = switch (kind) {
+          0 => Select(target),
+          1 => Deselect(target),
+          2 => Toggle(target),
+          3 => Extend(target),
+          4 => const SelectAll(),
+          _ => const ClearSelection(),
         };
-        final target =
-            action == SelectionAction.selectAll ||
-                action == SelectionAction.clear
-            ? null
-            : items[random.nextInt(items.length)].id;
         final before = large.state;
         final beforeExpected = Set<String>.of(expected);
 
-        final outcome = large.dispatch(action, target: target);
-        if (action == SelectionAction.selectAll) {
+        final outcome = large.apply(intent);
+        if (intent is SelectAll) {
           expected
             ..clear()
             ..addAll(items.where((e) => e.enabled).map((e) => e.id));
-        } else if (action == SelectionAction.clear) {
+        } else if (intent is ClearSelection) {
           expected.clear();
         } else {
           final choice = items.firstWhere((e) => e.id == target);
           if (choice.enabled) {
-            switch (action) {
-              case SelectionAction.select:
+            switch (intent) {
+              case Select():
                 expected.add(choice.id);
-              case SelectionAction.deselect:
+              case Deselect():
                 expected.remove(choice.id);
-              case SelectionAction.toggle:
+              case Toggle():
                 if (!expected.remove(choice.id)) expected.add(choice.id);
-              case SelectionAction.extend:
+              case Extend():
                 final anchorId = before.anchor ?? before.active ?? choice.id;
                 final enabledIds = [
                   for (final item in items)

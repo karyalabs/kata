@@ -24,12 +24,12 @@ void main() {
         writable: ['orbit'],
       );
       addTearDown(agent.revoke);
-      final events = <Transition>[];
-      final subscription = list.events.listen(events.add);
+      final events = <SelectionTransition>[];
+      final subscription = list.transitions.listen(events.add);
       addTearDown(subscription.cancel);
 
       if (origin == Origin.keyboard) {
-        list.move(1, origin: origin);
+        list.apply(const MoveActive(by: 1), origin: origin);
       }
       for (final selected in [true, false]) {
         final revision = list.state.revision;
@@ -41,15 +41,20 @@ void main() {
           final target = origin == Origin.keyboard
               ? list.state.active
               : 'orbit';
-          list.dispatch(SelectionAction.toggle, target: target, origin: origin);
+          list.apply(Toggle(target!), origin: origin);
         }
 
         expect(list.state.revision, revision + 1);
         expect(list.state.selected.contains('orbit'), selected);
         expect(agent.snapshot().items.single.selected, selected);
         expect(events.last.origin, origin);
-        expect(events.last.target, 'orbit');
-        expect(events.last.outcome, ResultCode.changed);
+        expect(
+          events.last.intent,
+          origin == Origin.agent
+              ? (selected ? const Select('orbit') : const Deselect('orbit'))
+              : const Toggle('orbit'),
+        );
+        expect(events.last.result, ResultCode.changed);
       }
       expect(list.state.active, origin == Origin.agent ? 'atlas' : 'orbit');
       expect(list.state.anchor, origin == Origin.agent ? null : 'orbit');

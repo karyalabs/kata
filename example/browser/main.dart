@@ -107,9 +107,8 @@ final class BrowserLab {
       if (choice.enabled) {
         _on<MouseEvent>(row, 'click', (event) {
           projects.focus(FocusOptions(preventScroll: true));
-          lab.controller.dispatch(
-            event.shiftKey ? SelectionAction.extend : SelectionAction.toggle,
-            target: choice.id,
+          lab.controller.apply(
+            event.shiftKey ? Extend(choice.id) : Toggle(choice.id),
             origin: event.detail == 0 ? Origin.accessibility : Origin.pointer,
           );
         });
@@ -134,7 +133,7 @@ final class BrowserLab {
     }
     _on<KeyboardEvent>(projects, 'keydown', _onKey);
     _on<FocusEvent>(projects, 'blur', (_) => _typeahead.reset());
-    lab.controller.events.listen((event) {
+    lab.controller.transitions.listen((event) {
       _render();
       if (event.origin == Origin.keyboard &&
           document.activeElement == projects) {
@@ -236,10 +235,7 @@ final class BrowserLab {
       if (selectAll) {
         event.preventDefault();
         if (!event.repeat) {
-          controller.dispatch(
-            SelectionAction.selectAll,
-            origin: Origin.keyboard,
-          );
+          controller.apply(const SelectAll(), origin: Origin.keyboard);
         }
       }
       return;
@@ -256,15 +252,20 @@ final class BrowserLab {
 
     if (delta != null) {
       event.preventDefault();
-      controller.move(delta, extend: event.shiftKey, origin: Origin.keyboard);
+      controller.apply(
+        MoveActive(by: delta, extend: event.shiftKey),
+        origin: Origin.keyboard,
+      );
     } else if (event.key == ' ' || (event.key == 'Enter' && !event.shiftKey)) {
       event.preventDefault();
       if (!event.repeat) {
-        controller.dispatch(
-          event.shiftKey ? SelectionAction.extend : SelectionAction.toggle,
-          target: controller.state.active,
-          origin: Origin.keyboard,
-        );
+        final active = controller.state.active;
+        if (active != null) {
+          controller.apply(
+            event.shiftKey ? Extend(active) : Toggle(active),
+            origin: Origin.keyboard,
+          );
+        }
       }
     } else if (!event.repeat &&
         _typeahead.handle(
@@ -320,10 +321,10 @@ final class BrowserLab {
     for (final event in lab.history) {
       final row = HTMLDivElement()
         ..textContent =
-            '${event.origin.name}  /  ${event.action.name} ${event.target ?? ''}';
+            '${event.origin.name}  /  ${event.intent?.type ?? 'replace'}';
       row.append(
         HTMLSpanElement()
-          ..textContent = '${event.outcome.name} · rev ${event.after.revision}',
+          ..textContent = '${event.result.name} · rev ${event.after.revision}',
       );
       history.append(row);
     }

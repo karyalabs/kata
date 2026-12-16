@@ -21,13 +21,12 @@ part 'src/picker.dart';
 /// Reusing a [Choice] instance across reorders preserves its mounted content.
 /// A replacement choice or controller gets a fresh tap target and subtree,
 /// even when the choice ID stays the same.
-typedef ChoiceBuilder =
-    Widget Function(
-      BuildContext context,
-      Choice item, {
-      required bool active,
-      required bool selected,
-    });
+typedef ChoiceBuilder = Widget Function(
+  BuildContext context,
+  Choice item, {
+  required bool active,
+  required bool selected,
+});
 
 /// A collection with one keyboard stop.
 ///
@@ -126,7 +125,7 @@ class _KataListState extends State<KataList> with _Inspected<KataList> {
   final _rows = <String, GlobalKey>{};
   int _revision = 0;
   bool _revealPending = false;
-  late StreamSubscription<Transition> _subscription;
+  late StreamSubscription<SelectionTransition> _subscription;
   ListTypeahead? _typeahead;
 
   @override
@@ -136,21 +135,21 @@ class _KataListState extends State<KataList> with _Inspected<KataList> {
   }
 
   void _listen() {
-    _subscription = widget.controller.events.listen((event) {
+    _subscription = widget.controller.transitions.listen((event) {
       final reveal =
           _focus.hasFocus &&
           (event.origin == Origin.keyboard ||
               event.origin == Origin.accessibility);
       // Touch scrolling can evict the active row. Refresh the lazy viewport
       // even when a focus action leaves the controller revision unchanged.
-      if (reveal && event.outcome == ResultCode.unchanged) {
+      if (reveal && event.result == ResultCode.unchanged) {
         if (widget.itemExtent != null) {
           setState(() => _revision++);
         }
         _revealActive();
         return;
       }
-      if (event.outcome != ResultCode.changed) {
+      if (event.result != ResultCode.changed) {
         return;
       }
 
@@ -267,20 +266,12 @@ class _KataListState extends State<KataList> with _Inspected<KataList> {
     _focus.requestFocus();
     final activate = widget.onActivate;
     if (activate != null) {
-      widget.controller.dispatch(
-        SelectionAction.highlight,
-        target: id,
-        origin: origin,
-      );
+      widget.controller.apply(Highlight(id), origin: origin);
       activate(id);
       return;
     }
 
-    widget.controller.dispatch(
-      extend ? SelectionAction.extend : SelectionAction.toggle,
-      target: id,
-      origin: origin,
-    );
+    widget.controller.apply(extend ? Extend(id) : Toggle(id), origin: origin);
   }
 
   @override
@@ -312,11 +303,7 @@ class _KataListState extends State<KataList> with _Inspected<KataList> {
       }
       _focus.requestFocus();
       _typeahead?.reset();
-      controller.dispatch(
-        SelectionAction.highlight,
-        target: id,
-        origin: Origin.accessibility,
-      );
+      controller.apply(Highlight(id), origin: Origin.accessibility);
     }
 
     void activateRow(String id, Origin origin) {
@@ -391,19 +378,20 @@ class _KataListState extends State<KataList> with _Inspected<KataList> {
               includeRepeats: false,
             ),
           ])
-            shortcut: () => controller.dispatch(
-              SelectionAction.selectAll,
-              origin: Origin.keyboard,
-            ),
+            shortcut: () =>
+                controller.apply(const SelectAll(), origin: Origin.keyboard),
         if (widget.itemExtent case final extent?)
           for (final (key, direction) in const [
             (LogicalKeyboardKey.pageUp, -1),
             (LogicalKeyboardKey.pageDown, 1),
           ])
             for (final shift in [false, if (!opensItem) true])
-              SingleActivator(key, shift: shift): () => controller.moveByRows(
-                direction * _pageSize(context, widget.axis, extent),
-                extend: shift,
+              SingleActivator(key, shift: shift): () => controller.apply(
+                MoveActive(
+                  by: direction * _pageSize(context, widget.axis, extent),
+                  extend: shift,
+                  countDisabled: true,
+                ),
                 origin: Origin.keyboard,
               ),
         for (final (key, delta) in [
@@ -422,9 +410,11 @@ class _KataListState extends State<KataList> with _Inspected<KataList> {
               final edge =
                   key == LogicalKeyboardKey.home ||
                   key == LogicalKeyboardKey.end;
-              controller.move(
-                edge ? delta * controller.state.items.length : delta,
-                extend: shift && !opensItem,
+              controller.apply(
+                MoveActive(
+                  by: edge ? delta * controller.state.items.length : delta,
+                  extend: shift && !opensItem,
+                ),
                 origin: Origin.keyboard,
               );
             },

@@ -29,7 +29,7 @@ void main() {
     final first = port.readPage(limit: 2)!;
     expect(first.total, 4);
     expect(first.items.map((row) => row.id), ['a', 'off']);
-    expect(first.items.first.action, SelectionAction.select);
+    expect(first.items.first.action, const Select('a'));
     expect(first.items.last.action, isNull);
     expect(first.items.clear, throwsUnsupportedError);
     final second = port.readPage(
@@ -38,7 +38,7 @@ void main() {
       revision: first.revision,
     )!;
     expect(second.items.map((row) => row.id), ['b', 'c']);
-    expect(second.items.first.action, SelectionAction.deselect);
+    expect(second.items.first.action, const Deselect('b'));
     expect(second.items.last.action, isNull);
     expect([...first.items, ...second.items], port.read().items);
     expect(list.state.revision, 0);
@@ -46,7 +46,7 @@ void main() {
 
   test('stale continuations never mix revisions or expose changed grants', () {
     final first = port.readPage(limit: 1)!;
-    list.dispatch(SelectionAction.toggle, target: 'hidden');
+    list.apply(const Toggle('hidden'));
     expect(
       port.readPage(limit: 1, offset: 1, revision: first.revision),
       isNull,

@@ -8,8 +8,8 @@ void main() {
       for (var i = 0; i < size; i++) Choice('$i', 'Row $i'),
     ]);
     try {
-      controller.move(size - 1);
-      controller.move(0, extend: true);
+      controller.apply(MoveActive(by: size - 1));
+      controller.apply(const MoveActive(by: 0, extend: true));
       _measure(controller);
       final samples = List.generate(5, (_) => _measure(controller))..sort();
       print('$size rows, ${samples[2]} µs per 100 extensions (median)');
@@ -22,9 +22,8 @@ void main() {
 int _measure(SelectionController controller) {
   final timer = Stopwatch()..start();
   for (var i = 0; i < 100; i++) {
-    final outcome = controller.move(
-      i.isEven ? -1 : 1,
-      extend: true,
+    final outcome = controller.apply(
+      MoveActive(by: i.isEven ? -1 : 1, extend: true),
       origin: Origin.keyboard,
     );
     if (outcome != ResultCode.changed) {

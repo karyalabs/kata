@@ -126,11 +126,11 @@ Future<Map<String, Object?>> _measureList(
   ]);
   final id = inspector.watchSelection(list);
   try {
-    list.move(4999, extend: true);
+    list.apply(const MoveActive(by: 4999, extend: true));
     final params = {'session': session, 'target': '$id'};
     final preview = {...params, 'summary': 'true'};
     final compact = await vm.invoke(_method, preview);
-    list.move(-1, extend: true);
+    list.apply(const MoveActive(by: -1, extend: true));
     final edited = await vm.invoke(_method, preview);
     final full = await vm.invoke(_method, params);
     final result = full['result'] as Map<String, dynamic>;

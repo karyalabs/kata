@@ -21,7 +21,7 @@ void main() {
     addTearDown(list.dispose);
     var focused = false;
     final id = inspector.watchSelection(list, readFocus: () => focused);
-    list.move(9, extend: true);
+    list.apply(const MoveActive(by: 9, extend: true));
     final first = inspector.readSummary(id)!;
     expect(first.isSummary, isTrue);
     expect(first.visible, isEmpty);
@@ -44,7 +44,7 @@ void main() {
     expect(first.toJson().containsKey('visible'), isFalse);
 
     focused = true;
-    list.move(-1, extend: true);
+    list.apply(const MoveActive(by: -1, extend: true));
     final next = inspector.readSummary(id)!;
     expect(next.hasFocus, isTrue);
     expect(next.selectedCount, 9);

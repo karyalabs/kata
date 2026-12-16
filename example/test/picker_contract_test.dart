@@ -206,9 +206,8 @@ void main() {
           expect(picker.state.query.text, isEmpty);
           expect(commands, isEmpty);
           expect(
-            Focus.of(
-              tester.element(find.text(example.trigger)),
-            ).hasPrimaryFocus,
+            Focus.of(tester.element(find.text(example.trigger)))
+                .hasPrimaryFocus,
             isTrue,
           );
         },

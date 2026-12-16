@@ -19,7 +19,7 @@ void main() {
         if (items.length != 2 ||
             items.first.id != '0' ||
             items.last.id != last ||
-            items.last.action != SelectionAction.select) {
+            items.last.action is! Select) {
           throw StateError('Unexpected scope or display order');
         }
       });

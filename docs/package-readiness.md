@@ -14,8 +14,9 @@ while choosing their own layout and dismissal policy. Small fixed collections
 provide limited evidence for async results or large datasets. Keep the API
 experimental pending those trials and platform screen-reader checks.
 
-For existing checkouts, handle `SelectionAction.replace` in exhaustive
-switches and review grants after changing a collection. Flutter hosts need
+For existing checkouts, move from `dispatch` to `apply` with typed
+intents (a `Transition` with a null intent is a host collection change),
+and review grants after changing a collection. Flutter hosts need
 Flutter 3.50.0 or newer. The eager list remains available for variable-size
 rows. See the [core](../packages/kata/CHANGELOG.md) and
 [binding](../packages/kata_flutter/CHANGELOG.md) migration notes.

@@ -38,8 +38,8 @@ void main() {
   });
 
   test('one JSON array applies opposite offers once and retries go stale', () {
-    controller.dispatch(SelectionAction.toggle, target: 'private');
-    controller.dispatch(SelectionAction.toggle, target: 'mesa');
+    controller.apply(const Toggle('private'));
+    controller.apply(const Toggle('mesa'));
     final editor = SelectionSession(
       controller,
       visible: ['orbit', 'mesa'],
@@ -50,8 +50,8 @@ void main() {
     final batch = jsonDecode(
       jsonEncode([for (final item in snapshot.items) item.request!]),
     );
-    final events = <Transition>[];
-    controller.events.listen(events.add);
+    final events = <SelectionTransition>[];
+    controller.transitions.listen(events.add);
 
     expect(editor.applyBatch(batch), ResultCode.changed);
     expect(events.single.after.revision, snapshot.revision + 1);
@@ -62,8 +62,8 @@ void main() {
   });
 
   test('invalid arrays never reach the controller', () {
-    final events = <Transition>[];
-    controller.events.listen(events.add);
+    final events = <SelectionTransition>[];
+    controller.transitions.listen(events.add);
     final other = {...request, 'id': 'mesa'};
     for (final invalid in <Object?>[
       request,
@@ -187,7 +187,7 @@ void main() {
     addTearDown(empty.revoke);
     expect(empty.snapshot().items, isEmpty);
 
-    controller.move(1);
+    controller.apply(const MoveActive(by: 1));
     final view = empty.snapshot();
     expect(view.revision, 1);
     expect(view.items, isEmpty);
@@ -224,7 +224,7 @@ void main() {
       expect(session.apply({...request, 'revision': 1}), ResultCode.unchanged);
 
       final remove = session.snapshot().items.first.request!;
-      controller.move(1, origin: Origin.keyboard);
+      controller.apply(const MoveActive(by: 1), origin: Origin.keyboard);
       expect(session.apply(remove.toJson()), ResultCode.stale);
       expect(controller.state.selected, {'orbit'});
     },
@@ -251,8 +251,8 @@ void main() {
     final peer = connect(controller);
     final pending = peer.snapshot().items.first.request!.toJson();
     final original = controller.state.items;
-    final events = <Transition>[];
-    final subscription = controller.events.listen((event) {
+    final events = <SelectionTransition>[];
+    final subscription = controller.transitions.listen((event) {
       events.add(event);
       expect(session.snapshot, throwsStateError);
       expect(peer.snapshot, throwsStateError);
@@ -269,17 +269,14 @@ void main() {
       peer.apply({...pending, 'revision': controller.state.revision}),
       ResultCode.revoked,
     );
-    expect(events.map((event) => event.action), [
-      SelectionAction.replace,
-      SelectionAction.replace,
-    ]);
+    expect(events.map((event) => event.intent), [null, null]);
     expect(controller.state.selected, isEmpty);
     final fresh = connect(controller);
     expect(fresh.apply(request), ResultCode.wrongSession);
   });
 
   test('a peer write invalidates a retry without moving the user anchor', () {
-    controller.dispatch(SelectionAction.toggle, target: 'mesa');
+    controller.apply(const Toggle('mesa'));
     final peer = connect(controller);
     final queued = session.snapshot().items.first.request!.toJson();
     final current = peer.snapshot().items.first.request!.toJson();
@@ -302,8 +299,8 @@ void main() {
   });
 
   test('invalid envelopes never enter the interaction stream', () {
-    final events = <Transition>[];
-    final subscription = controller.events.listen(events.add);
+    final events = <SelectionTransition>[];
+    final subscription = controller.transitions.listen(events.add);
     addTearDown(subscription.cancel);
     for (final value in <Object?>[
       null,

@@ -72,8 +72,8 @@ void main() {
     tester,
   ) async {
     inspector.watchSelection(list);
-    list.dispatch(SelectionAction.toggle, target: 'secret');
-    list.move(1);
+    list.apply(const Toggle('secret'));
+    list.apply(const MoveActive(by: 1));
     await _show(tester, request);
 
     expect(find.text('Range anchor'), findsOneWidget);
@@ -81,7 +81,7 @@ void main() {
     expect(find.text('#2 · unselected'), findsOneWidget);
     expect(find.textContaining('secret'), findsNothing);
 
-    list.dispatch(SelectionAction.selectAll);
+    list.apply(const SelectAll());
     await tester.pump(const Duration(seconds: 2));
     await tester.pumpAndSettle();
 
@@ -94,8 +94,8 @@ void main() {
     tester,
   ) async {
     inspector.watchSelection(list);
-    list.dispatch(SelectionAction.toggle, target: 'secret');
-    list.move(1);
+    list.apply(const Toggle('secret'));
+    list.apply(const MoveActive(by: 1));
     list.replaceItems(_items.reversed);
     await _show(tester, request);
     final active = find
@@ -323,7 +323,7 @@ void main() {
   ) async {
     var focused = false;
     inspector.watchSelection(list, readFocus: () => focused);
-    list.dispatch(SelectionAction.select, target: 'secret');
+    list.apply(const Select('secret'));
     await _show(tester, request);
     expect(find.text('Outside'), findsOneWidget);
     expect(find.text('Follow focus'), findsNothing);

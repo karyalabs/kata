@@ -88,29 +88,26 @@ void main() {
     expect(cursor.revision, emptyRevision);
   });
 
-  test(
-    'synchronous movement skips unavailable rows and remembers the last item in each group',
-    () {
-      final visits = <GroupedLocation?>[];
-      cursor.changes.listen((_) => visits.add(cursor.active));
-      cursor
-        ..moveItem(1)
-        ..moveGroup(1)
-        ..moveItem(1)
-        ..moveGroup(1)
-        ..moveGroup(-1)
-        ..moveGroup(1);
-      expect(visits, [
-        (groupId: 'a', itemId: '3'),
-        (groupId: 'b', itemId: '1'),
-        (groupId: 'b', itemId: '2'),
-        (groupId: 'a', itemId: '3'),
-        (groupId: 'b', itemId: '2'),
-      ]);
-      expect(cursor.indexOf('b'), 3);
-      expect(cursor.groups.first.indexOf('3'), 2);
-    },
-  );
+  test('synchronous movement skips unavailable rows and remembers the last item in each group', () {
+    final visits = <GroupedLocation?>[];
+    cursor.changes.listen((_) => visits.add(cursor.active));
+    cursor
+      ..moveItem(1)
+      ..moveGroup(1)
+      ..moveItem(1)
+      ..moveGroup(1)
+      ..moveGroup(-1)
+      ..moveGroup(1);
+    expect(visits, [
+      (groupId: 'a', itemId: '3'),
+      (groupId: 'b', itemId: '1'),
+      (groupId: 'b', itemId: '2'),
+      (groupId: 'a', itemId: '3'),
+      (groupId: 'b', itemId: '2'),
+    ]);
+    expect(cursor.indexOf('b'), 3);
+    expect(cursor.groups.first.indexOf('3'), 2);
+  });
 
   test('moving groups and replacing items repairs inactive memory by ID', () {
     cursor

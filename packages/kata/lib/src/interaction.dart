@@ -1,0 +1,266 @@
+part of '../kata.dart';
+
+/// A typed request to change one interaction's state.
+///
+/// Intents are plain data: IDs, numbers and flags, never callbacks. Each
+/// family is a sealed class, so the compiler checks that a target is given
+/// where one is needed, and every intent round-trips through [toJson] and
+/// [kataIntentFormat] for agents, recording and replay.
+sealed class KataIntent {
+  const KataIntent();
+
+  /// The namespaced wire type, such as `selection.toggle`.
+  String get type;
+
+  /// Fields other than [type]. Empty for intents without arguments.
+  JsonMap get _fields => const {};
+
+  /// The JSON body: `{"type": ..., ...fields}`.
+  JsonMap toJson() => {'type': type, ..._fields};
+
+  /// Decodes a body written by [toJson]. Strict: an unknown type, a missing
+  /// field or an extra field throws [DecodeException].
+  static KataIntent fromJson(Object? json) {
+    final type = json is Map ? json['type'] : null;
+    if (json is! JsonMap || type is! String) {
+      throw DecodeException(
+        'Expected an intent object with a type.',
+        source: json,
+      );
+    }
+    final decoder = _intentDecoders[type];
+    if (decoder == null) {
+      throw DecodeException(
+        'Unknown intent type "$type".',
+        path: '/type',
+        source: json,
+      );
+    }
+    return decoder(_IntentReader(json));
+  }
+
+  @override
+  bool operator ==(Object other) =>
+      other is KataIntent &&
+      other.type == type &&
+      _jsonEquals(other._fields, _fields);
+
+  @override
+  int get hashCode => Object.hash(type, _fields.length);
+
+  @override
+  String toString() => 'KataIntent(${toJson()})';
+}
+
+/// The shared envelope format for intents, `kata.intent` version 1.
+///
+/// ```json
+/// {"format": "kata.intent", "version": 1,
+///  "body": {"type": "selection.toggle", "id": "orbit"}}
+/// ```
+final kataIntentFormat = JsonFormat<KataIntent>(
+  'kata.intent',
+  version: 1,
+  decode: KataIntent.fromJson,
+  encode: (intent) => intent.toJson(),
+);
+
+/// One controller's state machine, in the shape every kata controller
+/// shares, so inspection, agent grants and bridges work with any of them.
+///
+/// [apply] is synchronous. Every attempt, accepted or not, emits exactly
+/// one [Transition] before [apply] returns. An accepted change advances
+/// [revision] once; a rejection or no-op leaves state and revision alone.
+/// Observers are read-only: writing from one throws [StateError]. The owner
+/// calls [dispose].
+abstract interface class Interaction<S, I extends KataIntent> {
+  S get state;
+  int get revision;
+  Stream<Transition<S, I>> get transitions;
+  ResultCode apply(I intent, {Origin origin = Origin.app});
+  void dispose();
+}
+
+/// An attempted change. Rejections and no-ops reuse the old state.
+final class Transition<S, I extends KataIntent> {
+  const Transition({
+    required this.before,
+    required this.after,
+    this.intent,
+    required this.origin,
+    required this.result,
+  });
+
+  final S before;
+  final S after;
+
+  /// Null for a host data change, such as new items or a new focus tree.
+  final I? intent;
+  final Origin origin;
+  final ResultCode result;
+}
+
+/// Shared bookkeeping for [Interaction]s: revision, synchronous transitions,
+/// the observer write guard and disposal.
+mixin _Transitions<S, I extends KataIntent> {
+  final _transitions = StreamController<Transition<S, I>>.broadcast(sync: true);
+  bool _notifying = false;
+
+  S get state;
+
+  Stream<Transition<S, I>> get transitions => _transitions.stream;
+
+  bool get isDisposed => _transitions.isClosed;
+
+  void _checkWritable() {
+    if (_transitions.isClosed) {
+      throw StateError('$runtimeType is disposed');
+    }
+    if (_notifying) {
+      throw StateError('Cannot write to $runtimeType from an observer');
+    }
+  }
+
+  ResultCode _emit(S before, I? intent, Origin origin, ResultCode result) {
+    _notifying = true;
+    try {
+      _transitions.add(
+        Transition(
+          before: before,
+          after: state,
+          intent: intent,
+          origin: origin,
+          result: result,
+        ),
+      );
+    } finally {
+      _notifying = false;
+    }
+    return result;
+  }
+
+  void dispose() {
+    _checkWritable();
+    unawaited(_transitions.close());
+  }
+}
+
+typedef _IntentDecoder = KataIntent Function(_IntentReader body);
+
+// Each family registers its wire types here. Keep in step with the sealed
+// classes: the intent tests round-trip every entry.
+final _intentDecoders = <String, _IntentDecoder>{
+  ..._focusIntentDecoders,
+  ..._selectionIntentDecoders,
+  ..._arrangementIntentDecoders,
+};
+
+/// Strict field access for one intent body. Every field must be read
+/// exactly once; [done] rejects the rest.
+final class _IntentReader {
+  _IntentReader(this._body) : _unread = {..._body.keys}..remove('type');
+
+  final JsonMap _body;
+  final Set<String> _unread;
+
+  T _read<T>(String key, {T? fallback, bool optional = false}) {
+    _unread.remove(key);
+    final value = _body[key];
+    if (value == null && optional) {
+      return fallback as T;
+    }
+    if (value is! T) {
+      throw DecodeException('Expected $T.', path: '/$key', source: _body);
+    }
+    return value;
+  }
+
+  String id([String key = 'id']) {
+    final value = _read<String>(key);
+    if (value.trim().isEmpty) {
+      throw DecodeException('Expected an ID.', path: '/$key', source: _body);
+    }
+    return value;
+  }
+
+  int integer(String key, {int? fallback}) =>
+      _read<int>(key, fallback: fallback, optional: fallback != null);
+
+  bool flag(String key) => _read<bool>(key, fallback: false, optional: true);
+
+  List<String> ids(String key) {
+    final values = _read<List<Object?>>(key);
+    return [
+      for (final (index, value) in values.indexed)
+        if (value is String && value.trim().isNotEmpty)
+          value
+        else
+          throw DecodeException(
+            'Expected an ID.',
+            path: '/$key/$index',
+            source: _body,
+          ),
+    ];
+  }
+
+  Map<String, bool> flags(String key) {
+    final values = _read<Map<String, Object?>>(key);
+    return {
+      for (final MapEntry(:key, :value) in values.entries)
+        if (key.trim().isNotEmpty && value is bool)
+          key: value
+        else
+          key: throw DecodeException(
+            'Expected an ID with a boolean.',
+            path: '/$key',
+            source: _body,
+          ),
+    };
+  }
+
+  T value<T extends Enum>(String key, List<T> values) {
+    final name = _read<String>(key);
+    for (final value in values) {
+      if (value.name == name) {
+        return value;
+      }
+    }
+    throw DecodeException(
+      'Unknown value "$name".',
+      path: '/$key',
+      source: _body,
+    );
+  }
+
+  K done<K extends KataIntent>(K intent) {
+    if (_unread.isNotEmpty) {
+      throw DecodeException(
+        'Unexpected field "${_unread.first}".',
+        path: '/${_unread.first}',
+        source: _body,
+      );
+    }
+    return intent;
+  }
+}
+
+bool _jsonEquals(Object? a, Object? b) {
+  if (a is Map && b is Map) {
+    return a.length == b.length &&
+        a.keys.every(
+          (key) => b.containsKey(key) && _jsonEquals(a[key], b[key]),
+        );
+  }
+  if (a is List && b is List) {
+    if (a.length != b.length) {
+      return false;
+    }
+    for (var i = 0; i < a.length; i++) {
+      if (!_jsonEquals(a[i], b[i])) {
+        return false;
+      }
+    }
+    return true;
+  }
+  return a == b;
+}
