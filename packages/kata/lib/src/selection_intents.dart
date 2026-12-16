@@ -138,6 +138,19 @@ final class UpdateMembership extends SelectionIntent {
   JsonMap get _fields => {'values': values};
 }
 
+const _selectionIntentTypes = <Type, String>{
+  Highlight: 'selection.highlight',
+  Select: 'selection.select',
+  Deselect: 'selection.deselect',
+  Toggle: 'selection.toggle',
+  Extend: 'selection.extend',
+  MoveActive: 'selection.move',
+  ClearSelection: 'selection.clear',
+  SelectAll: 'selection.select_all',
+  SetSelection: 'selection.set',
+  UpdateMembership: 'selection.update',
+};
+
 final _selectionIntentDecoders = <String, _IntentDecoder>{
   'selection.highlight': (body) => body.done(Highlight(body.id())),
   'selection.select': (body) => body.done(Select(body.id())),
