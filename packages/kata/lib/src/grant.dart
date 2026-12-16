@@ -135,6 +135,7 @@ final class _ControllerGrant<S, I extends KataIntent> extends Grant {
 JsonMap _choiceJson(Choice item, Set<String> selected) => {
   'id': item.id,
   'label': item.label,
+  'description': ?item.description,
   if (!item.enabled) 'enabled': false,
   if (selected.contains(item.id)) 'selected': true,
 };

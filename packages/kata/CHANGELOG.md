@@ -26,6 +26,9 @@ Unreleased development snapshot.
   it comes through a grant.
 - Add `Commands`: named actions with availability, a palette built on
   the picker, and an agent grant.
+- Add the `Item` contract (id, label, enabled, description), implemented
+  by `Choice`, `Command` and `ArrangementTile`. `Choice` gains an optional
+  `description`.
 
 Earlier checkouts with exhaustive switches on `SelectionAction` need a
 `replace` case. Use `replaceItems` for collection updates and review scope

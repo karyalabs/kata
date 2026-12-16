@@ -4,7 +4,7 @@ part of '../kata.dart';
 ///
 /// [shortcut] is display text such as `Ctrl+R`; bindings decide which keys
 /// trigger it. A disabled command stays listed but cannot run.
-final class Command {
+final class Command implements Item {
   const Command(
     this.id,
     this.label, {
@@ -13,13 +13,18 @@ final class Command {
     this.enabled = true,
   });
 
+  @override
   final String id;
+  @override
   final String label;
+  @override
   final String? description;
   final String? shortcut;
+  @override
   final bool enabled;
 
-  Choice get _choice => Choice(id, label, enabled: enabled);
+  Choice get _choice =>
+      Choice(id, label, enabled: enabled, description: description);
 
   JsonMap _toJson() => {
     'id': id,

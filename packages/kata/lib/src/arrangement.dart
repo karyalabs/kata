@@ -68,7 +68,7 @@ final class GridPlacement {
 ///
 /// The [label] names the tile in announcements. A disabled tile keeps its
 /// place and can be pushed by other tiles, but cannot be grabbed.
-final class ArrangementTile {
+final class ArrangementTile implements Item {
   const ArrangementTile({
     required this.id,
     required this.label,
@@ -76,10 +76,16 @@ final class ArrangementTile {
     this.enabled = true,
   });
 
+  @override
   final String id;
+  @override
   final String label;
   final GridPlacement placement;
+  @override
   final bool enabled;
+
+  @override
+  String? get description => null;
 
   JsonMap _toJson() => {
     'id': id,

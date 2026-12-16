@@ -18,13 +18,37 @@ part 'src/selection_intents.dart';
 part 'src/selection_set.dart';
 part 'src/spatial_focus.dart';
 
-/// A stable identity and its display label. Labels may repeat.
-final class Choice {
-  const Choice(this.id, this.label, {this.enabled = true});
+/// What every collection controller reads from an item: a stable ID, a
+/// display label, availability and an optional description.
+///
+/// [Choice], [Command] and [ArrangementTile] implement it, so typeahead,
+/// pickers, selection and arrangement agree on what an item is.
+abstract interface class Item {
+  /// Unique within its collection and stable across updates.
+  String get id;
 
+  /// What people read and screen readers announce. Labels may repeat.
+  String get label;
+
+  /// A disabled item stays in place but cannot be chosen or changed.
+  bool get enabled;
+
+  /// Secondary text, such as a hint under the label.
+  String? get description;
+}
+
+/// A stable identity and its display label. Labels may repeat.
+final class Choice implements Item {
+  const Choice(this.id, this.label, {this.enabled = true, this.description});
+
+  @override
   final String id;
+  @override
   final String label;
+  @override
   final bool enabled;
+  @override
+  final String? description;
 }
 
 Map<String, Choice> _indexChoices(Iterable<Choice> items) {
@@ -91,7 +115,8 @@ bool _sameRows(List<Choice> before, List<Choice> after) {
     final other = after[index];
     if (row.id != other.id ||
         row.label != other.label ||
-        row.enabled != other.enabled) {
+        row.enabled != other.enabled ||
+        row.description != other.description) {
       return false;
     }
   }
