@@ -29,6 +29,8 @@ Unreleased development snapshot.
 - Add the `Item` contract (id, label, enabled, description), implemented
   by `Choice`, `Command` and `ArrangementTile`. `Choice` gains an optional
   `description`.
+- Add `KataIntent.schemas`: a named kiso `ObjectSchema` for each intent
+  wire type, for models with guided generation.
 
 Earlier checkouts with exhaustive switches on `SelectionAction` need a
 `replace` case. Use `replaceItems` for collection updates and review scope

@@ -4,7 +4,7 @@ import 'dart:collection';
 import 'package:kiso/kiso.dart';
 
 export 'package:kiso/kiso.dart'
-    show DecodeException, Envelope, JsonMap, ResultCode;
+    show DecodeException, Envelope, JsonMap, ObjectSchema, ResultCode, Schema;
 
 part 'src/arrangement.dart';
 part 'src/commands.dart';

@@ -44,7 +44,9 @@ data and round-trip as JSON in one envelope format:
 ```
 
 Decoding is strict: an unknown type, a missing field, an extra field or a
-blank ID throws `DecodeException`. This is what agents, recording and
+blank ID throws `DecodeException`. `KataIntent.schemas` gives a named kiso
+`ObjectSchema` for each wire type's fields, so a model with guided
+generation can fill them. This is what agents, recording and
 replay (Shiken) build on.
 
 ## Announcements live in state

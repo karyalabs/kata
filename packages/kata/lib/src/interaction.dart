@@ -39,6 +39,15 @@ sealed class KataIntent {
     return decoder(_IntentReader(json));
   }
 
+  /// A kiso schema for the fields of each wire type, without `type`
+  /// itself. Every object is named and every field typed, so a model with
+  /// guided generation can fill them, for example as variants of
+  /// `Schema.tagged('type', ...)`. Only `selection.update` takes an open
+  /// map, of IDs to booleans.
+  static final Map<String, ObjectSchema> schemas = Map.unmodifiable(
+    _intentSchemas,
+  );
+
   @override
   bool operator ==(Object other) =>
       other is KataIntent &&
@@ -298,3 +307,89 @@ bool _jsonEquals(Object? a, Object? b) {
   }
   return a == b;
 }
+
+const _idSchema = StringSchema(pattern: r'\S', description: 'An item ID');
+const _stepSchema = IntegerSchema(description: 'Signed number of steps');
+
+ObjectSchema _intent(
+  String name, {
+  Map<String, Schema> required = const {},
+  Map<String, Schema> optional = const {},
+  bool allowUnknown = false,
+}) => ObjectSchema(
+  name: name,
+  required: required,
+  optional: optional,
+  allowUnknown: allowUnknown,
+);
+
+final _intentSchemas = <String, ObjectSchema>{
+  'focus.move': _intent(
+    'MoveFocus',
+    required: {
+      'direction': StringSchema(
+        oneOf: [for (final direction in FocusDirection.values) direction.name],
+      ),
+    },
+  ),
+  'focus.on': _intent('FocusOn', required: {'id': _idSchema}),
+  'focus.blur': _intent('Blur'),
+  for (final (type, name) in const [
+    ('selection.highlight', 'Highlight'),
+    ('selection.select', 'Select'),
+    ('selection.deselect', 'Deselect'),
+    ('selection.toggle', 'Toggle'),
+    ('selection.extend', 'Extend'),
+  ])
+    type: _intent(name, required: {'id': _idSchema}),
+  'selection.move': _intent(
+    'MoveActive',
+    required: {'by': _stepSchema},
+    optional: {
+      'extend': const BooleanSchema(),
+      'countDisabled': const BooleanSchema(),
+    },
+  ),
+  'selection.clear': _intent('ClearSelection'),
+  'selection.select_all': _intent('SelectAll'),
+  'selection.set': _intent(
+    'SetSelection',
+    required: {'ids': const ListSchema(_idSchema)},
+  ),
+  'selection.update': _intent(
+    'UpdateMembership',
+    required: {
+      'values': const ObjectSchema(
+        name: 'Membership',
+        allowUnknown: true,
+        description: 'Item IDs mapped to whether they are selected',
+      ),
+    },
+  ),
+  'picker.open': _intent('OpenPicker'),
+  'picker.dismiss': _intent('DismissPicker'),
+  'picker.search': _intent('Search', required: {'text': const StringSchema()}),
+  'picker.commit': _intent('Commit', optional: {'id': _idSchema}),
+  'picker.remove': _intent('RemoveTag', required: {'id': _idSchema}),
+  'grouped.move_group': _intent(
+    'MoveGroup',
+    required: {'by': _stepSchema},
+    optional: {'countEmpty': const BooleanSchema()},
+  ),
+  'grouped.highlight': _intent(
+    'HighlightChoice',
+    required: {'groupId': _idSchema, 'itemId': _idSchema},
+  ),
+  'arrangement.grab': _intent('Grab', required: {'id': _idSchema}),
+  'arrangement.nudge': _intent(
+    'Nudge',
+    optional: {'dx': _stepSchema, 'dy': _stepSchema},
+  ),
+  'arrangement.resize': _intent(
+    'Resize',
+    optional: {'dw': _stepSchema, 'dh': _stepSchema},
+  ),
+  'arrangement.drop': _intent('Drop'),
+  'arrangement.cancel': _intent('Cancel'),
+  'commands.run': _intent('RunCommand', required: {'id': _idSchema}),
+};
