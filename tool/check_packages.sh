@@ -13,5 +13,9 @@ fi
 for package in packages/kata packages/kata_flutter; do
   cmp LICENSE "$package/LICENSE"
 done
-(cd packages/kata && dart pub publish --dry-run)
-(cd packages/kata_flutter && flutter pub publish --dry-run)
+# pub rejects git dependencies when publishing, and kiso is a git dependency
+# during development. Set KATA_RELEASE=1 at release time to run the dry runs.
+if [[ "${KATA_RELEASE:-}" == 1 ]]; then
+  (cd packages/kata && dart pub publish --dry-run)
+  (cd packages/kata_flutter && flutter pub publish --dry-run)
+fi

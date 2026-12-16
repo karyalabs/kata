@@ -19,6 +19,7 @@ Unreleased development snapshot.
   `RemoveTag`; `PickerAction` is gone and `event.command` is
   `event.committed`. The cursor takes `MoveGroup`, `MoveActive` and
   `HighlightChoice`, and `changes` becomes `transitions`.
+- Depend on kiso's `main` branch through git during development.
 
 Earlier checkouts with exhaustive switches on `SelectionAction` need a
 `replace` case. Use `replaceItems` for collection updates and review scope
