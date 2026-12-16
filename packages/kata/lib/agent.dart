@@ -8,23 +8,6 @@ import 'dart:math';
 
 import 'package:kata/kata.dart';
 
-/// Stable results for version 1. Validation failures never enter the controller.
-enum SelectionResult {
-  changed('changed'),
-  unchanged('unchanged'),
-  denied('denied'),
-  disabled('disabled'),
-  stale('stale'),
-  expired('expired'),
-  revoked('revoked'),
-  wrongSession('wrong_session'),
-  invalidRequest('invalid_request'),
-  unsupportedVersion('unsupported_version');
-
-  const SelectionResult(this.code);
-  final String code;
-}
-
 /// A complete absolute operation. Send [toJson] and retain the original
 /// session and revision on retries. A changed revision needs a new offer.
 final class SelectionRequest {
@@ -159,13 +142,13 @@ final class SelectionSession {
     ).join();
   }
 
-  SelectionResult? get _closed {
+  ResultCode? get _closed {
     if (_port.isClosed) {
-      return SelectionResult.revoked;
+      return ResultCode.revoked;
     }
     final limit = lifetime;
     if (limit != null && _age.elapsed >= limit) {
-      return SelectionResult.expired;
+      return ResultCode.expired;
     }
     return null;
   }
@@ -234,7 +217,7 @@ final class SelectionSession {
 
   /// Validate a decoded JSON value before delegating permission and revision
   /// checks to the port. The host must never route requests by the supplied ID.
-  SelectionResult apply(Object? value) {
+  ResultCode apply(Object? value) {
     if (_closed case final reason?) {
       return reason;
     }
@@ -253,12 +236,12 @@ final class SelectionSession {
   /// Apply a nonempty JSON array of distinct requests from one snapshot.
   /// A duplicate ID or mixed revision invalidates the entire array.
   /// Refresh the snapshot after a successful change, even for a retry.
-  SelectionResult applyBatch(Object? value) {
+  ResultCode applyBatch(Object? value) {
     if (_closed case final reason?) {
       return reason;
     }
     if (value is! List<Object?> || value.isEmpty) {
-      return SelectionResult.invalidRequest;
+      return ResultCode.invalid;
     }
     final edits = <String, bool>{};
     int? revision;
@@ -269,7 +252,7 @@ final class SelectionSession {
       }
       revision ??= request.revision;
       if (revision != request.revision || edits.containsKey(request.id)) {
-        return SelectionResult.invalidRequest;
+        return ResultCode.invalid;
       }
       edits[request.id] = request.selected;
     }
@@ -279,32 +262,27 @@ final class SelectionSession {
     return _result(_port.setSelectedBatch(edits, revision: revision!));
   }
 
-  (SelectionRequest?, SelectionResult?) _decode(Object? value) {
+  (SelectionRequest?, ResultCode?) _decode(Object? value) {
     if (value is! Map<String, Object?> || value['version'] is! int) {
-      return (null, SelectionResult.invalidRequest);
+      return (null, ResultCode.invalid);
     }
     if (value['version'] != version) {
-      return (null, SelectionResult.unsupportedVersion);
+      return (null, ResultCode.unsupportedVersion);
     }
     final request = SelectionRequest._parse(value);
     if (request == null) {
-      return (null, SelectionResult.invalidRequest);
+      return (null, ResultCode.invalid);
     }
     if (request.session != _id) {
-      return (null, SelectionResult.wrongSession);
+      return (null, ResultCode.wrongSession);
     }
     return (request, null);
   }
 
-  SelectionResult _result(Outcome outcome) {
-    return switch (outcome) {
-      Outcome.changed => SelectionResult.changed,
-      Outcome.unchanged => SelectionResult.unchanged,
-      Outcome.stale => SelectionResult.stale,
-      Outcome.disabled => SelectionResult.disabled,
-      Outcome.revoked => SelectionResult.revoked,
-      Outcome.denied || Outcome.unknown => SelectionResult.denied,
-    };
+  // An agent cannot tell an ID outside its scope from one that does not
+  // exist, so both read as denied.
+  ResultCode _result(ResultCode outcome) {
+    return outcome == ResultCode.unknown ? ResultCode.denied : outcome;
   }
 
   void revoke() {

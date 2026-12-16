@@ -89,7 +89,7 @@ class _SinglePickerState extends State<SinglePicker> {
   }
 
   void _onTransition(PickerTransition event) {
-    if (event.outcome != Outcome.changed) {
+    if (event.outcome != ResultCode.changed) {
       return;
     }
     // Reconcile each refresh, even when Jaspr batches several into one render.
@@ -191,7 +191,7 @@ class _SinglePickerState extends State<SinglePicker> {
             origin: Origin.keyboard,
           ),
         };
-        if (outcome != Outcome.changed) {
+        if (outcome != ResultCode.changed) {
           // A clamped move has no render to wait for.
           _revealActive();
         }

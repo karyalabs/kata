@@ -23,7 +23,7 @@ final class SelectionLab {
   late SelectionSession _session = _connect();
   int _generation = 1;
   SelectionRequest? _pending;
-  SelectionResult? _lastResult;
+  ResultCode? _lastResult;
 
   SelectionSession _connect() => SelectionSession(
     controller,
@@ -66,11 +66,11 @@ final class SelectionLab {
           'Change a row before applying to test a stale request.';
     }
     return switch (_lastResult) {
-      SelectionResult.stale =>
+      ResultCode.stale =>
         'Rejected. The list changed after the snapshot. Queue a new request.',
-      SelectionResult.wrongSession =>
+      ResultCode.wrongSession =>
         'Rejected. This request belongs to a previous session.',
-      SelectionResult.changed => 'Applied. The list cursor stayed in place.',
+      ResultCode.changed => 'Applied. The list cursor stayed in place.',
       null => 'Queue a request, then change a row or start a new session.',
       final result => 'Request result · ${result.code}',
     };

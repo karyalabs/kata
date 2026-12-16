@@ -32,12 +32,12 @@ final class ChoiceGroup {
   /// List index, including disabled choices.
   int? indexOf(String itemId) => _positions[itemId];
 
-  Outcome? _rejectionFor(String itemId) {
+  ResultCode? _rejectionFor(String itemId) {
     final index = indexOf(itemId);
     if (index == null) {
-      return Outcome.unknown;
+      return ResultCode.unknown;
     }
-    return items[index].enabled ? null : Outcome.disabled;
+    return items[index].enabled ? null : ResultCode.disabled;
   }
 }
 
@@ -220,10 +220,10 @@ final class GroupedCursor {
   }
 
   /// Highlight a specific eligible choice. Unknown or disabled IDs are ignored.
-  Outcome highlight(GroupedLocation location) {
+  ResultCode highlight(GroupedLocation location) {
     _checkWritable();
     if (!_positions.containsKey(location.groupId)) {
-      return Outcome.unknown;
+      return ResultCode.unknown;
     }
     final rejection = _group(location.groupId)._rejectionFor(location.itemId);
     if (rejection != null) {
@@ -232,14 +232,14 @@ final class GroupedCursor {
     return _commit(location);
   }
 
-  Outcome _commit(GroupedLocation location) {
+  ResultCode _commit(GroupedLocation location) {
     if (location == _active) {
-      return Outcome.unchanged;
+      return ResultCode.unchanged;
     }
     _remembered[location.groupId] = location.itemId;
     _active = location;
     _notify();
-    return Outcome.changed;
+    return ResultCode.changed;
   }
 
   void dispose() {

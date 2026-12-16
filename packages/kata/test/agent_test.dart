@@ -53,11 +53,11 @@ void main() {
     final events = <Transition>[];
     controller.events.listen(events.add);
 
-    expect(editor.applyBatch(batch), SelectionResult.changed);
+    expect(editor.applyBatch(batch), ResultCode.changed);
     expect(events.single.after.revision, snapshot.revision + 1);
     expect(controller.state.selected, {'private', 'orbit'});
     expect(controller.state.active, 'mesa');
-    expect(editor.applyBatch(batch), SelectionResult.stale);
+    expect(editor.applyBatch(batch), ResultCode.stale);
     expect(controller.state.selected, {'private', 'orbit'});
   });
 
@@ -83,21 +83,21 @@ void main() {
         {...other, 'extra': true},
       ],
     ]) {
-      expect(session.applyBatch(invalid), SelectionResult.invalidRequest);
+      expect(session.applyBatch(invalid), ResultCode.invalid);
     }
     expect(
       session.applyBatch([
         request,
         {...other, 'version': 2},
       ]),
-      SelectionResult.unsupportedVersion,
+      ResultCode.unsupportedVersion,
     );
     expect(
       session.applyBatch([
         request,
         {...other, 'session': 'other'},
       ]),
-      SelectionResult.wrongSession,
+      ResultCode.wrongSession,
     );
     expect(events, isEmpty);
     expect(controller.state.selected, isEmpty);
@@ -110,7 +110,7 @@ void main() {
           request,
           {...request, 'id': id},
         ]),
-        SelectionResult.denied,
+        ResultCode.denied,
       );
     }
     expect(
@@ -118,18 +118,18 @@ void main() {
         request,
         {...request, 'id': 'lumen'},
       ]),
-      SelectionResult.disabled,
+      ResultCode.disabled,
     );
     expect(
       session.applyBatch([
         {...request, 'action': 'deselect'},
       ]),
-      SelectionResult.unchanged,
+      ResultCode.unchanged,
     );
     final expired = connect(controller, lifetime: Duration.zero);
-    expect(expired.applyBatch([request]), SelectionResult.expired);
+    expect(expired.applyBatch([request]), ResultCode.expired);
     session.revoke();
-    expect(session.applyBatch([request]), SelectionResult.revoked);
+    expect(session.applyBatch([request]), ResultCode.revoked);
     expect(controller.state.selected, isEmpty);
   });
 
@@ -143,10 +143,7 @@ void main() {
     expect(encoded, isNot(contains('Hidden project')));
     expect(encoded, isNot(contains('active')));
 
-    expect(
-      session.apply(jsonDecode(jsonEncode(request))),
-      SelectionResult.changed,
-    );
+    expect(session.apply(jsonDecode(jsonEncode(request))), ResultCode.changed);
     expect(controller.state.selected, {'orbit'});
     expect(controller.state.active, 'private');
     expect(controller.state.anchor, isNull);
@@ -170,7 +167,7 @@ void main() {
     expect(before.items.map((row) => row.id), ['orbit', 'lumen']);
     expect(before.items.last.request, isNull);
     expect(before.items.first.request!.selected, isTrue);
-    expect(session.apply(request), SelectionResult.changed);
+    expect(session.apply(request), ResultCode.changed);
 
     final after = peer.snapshot();
     expect(after.revision, before.revision + 1);
@@ -181,7 +178,7 @@ void main() {
     expect(jsonEncode(after), isNot(contains('private')));
 
     final hidden = {...after.items.first.request!.toJson(), 'id': 'private'};
-    expect(peer.apply(hidden), SelectionResult.denied);
+    expect(peer.apply(hidden), ResultCode.denied);
     expect(controller.state.selected, {'orbit'});
   });
 
@@ -207,31 +204,28 @@ void main() {
     final fresh = projects();
     final replacement = connect(fresh);
     expect(replacement.snapshot().revision, request['revision']);
-    expect(replacement.apply(request), SelectionResult.wrongSession);
+    expect(replacement.apply(request), ResultCode.wrongSession);
     expect(fresh.state.selected, isEmpty);
     expect(fresh.state.revision, 0);
   });
 
   test('sessions over one controller cannot exchange offers', () {
     final second = connect(controller);
-    expect(second.apply(request), SelectionResult.wrongSession);
+    expect(second.apply(request), ResultCode.wrongSession);
     second.revoke();
-    expect(session.apply(request), SelectionResult.changed);
+    expect(session.apply(request), ResultCode.changed);
   });
 
   test(
     'duplicate submission cannot toggle and navigation invalidates a retry',
     () {
-      expect(session.apply(request), SelectionResult.changed);
-      expect(session.apply(request), SelectionResult.stale);
-      expect(
-        session.apply({...request, 'revision': 1}),
-        SelectionResult.unchanged,
-      );
+      expect(session.apply(request), ResultCode.changed);
+      expect(session.apply(request), ResultCode.stale);
+      expect(session.apply({...request, 'revision': 1}), ResultCode.unchanged);
 
       final remove = session.snapshot().items.first.request!;
       controller.move(1, origin: Origin.keyboard);
-      expect(session.apply(remove.toJson()), SelectionResult.stale);
+      expect(session.apply(remove.toJson()), ResultCode.stale);
       expect(controller.state.selected, {'orbit'});
     },
   );
@@ -241,14 +235,14 @@ void main() {
       for (final row in controller.state.items)
         Choice(row.id, row.label, enabled: row.enabled),
     ];
-    expect(controller.replaceItems(rows), Outcome.unchanged);
-    expect(session.apply(request), SelectionResult.changed);
+    expect(controller.replaceItems(rows), ResultCode.unchanged);
+    expect(session.apply(request), ResultCode.changed);
     final remove = session.snapshot().items.first.request!.toJson();
 
-    expect(controller.replaceItems(rows), Outcome.unchanged);
-    expect(session.apply(request), SelectionResult.stale);
-    expect(session.apply(remove), SelectionResult.changed);
-    expect(session.apply(remove), SelectionResult.stale);
+    expect(controller.replaceItems(rows), ResultCode.unchanged);
+    expect(session.apply(request), ResultCode.stale);
+    expect(session.apply(remove), ResultCode.changed);
+    expect(session.apply(remove), ResultCode.stale);
     expect(controller.state.selected, isEmpty);
     expect(controller.state.revision, 2);
   });
@@ -270,10 +264,10 @@ void main() {
       ...original.skip(1),
     ]);
     controller.replaceItems(original);
-    expect(session.apply(request), SelectionResult.revoked);
+    expect(session.apply(request), ResultCode.revoked);
     expect(
       peer.apply({...pending, 'revision': controller.state.revision}),
-      SelectionResult.revoked,
+      ResultCode.revoked,
     );
     expect(events.map((event) => event.action), [
       SelectionAction.replace,
@@ -281,7 +275,7 @@ void main() {
     ]);
     expect(controller.state.selected, isEmpty);
     final fresh = connect(controller);
-    expect(fresh.apply(request), SelectionResult.wrongSession);
+    expect(fresh.apply(request), ResultCode.wrongSession);
   });
 
   test('a peer write invalidates a retry without moving the user anchor', () {
@@ -289,11 +283,11 @@ void main() {
     final peer = connect(controller);
     final queued = session.snapshot().items.first.request!.toJson();
     final current = peer.snapshot().items.first.request!.toJson();
-    expect(peer.apply(current), SelectionResult.changed);
-    expect(session.apply(queued), SelectionResult.stale);
+    expect(peer.apply(current), ResultCode.changed);
+    expect(session.apply(queued), ResultCode.stale);
     peer.revoke();
     final remove = session.snapshot().items.first.request!.toJson();
-    expect(session.apply(remove), SelectionResult.changed);
+    expect(session.apply(remove), ResultCode.changed);
     expect(controller.state.active, 'mesa');
     expect(controller.state.anchor, 'mesa');
     expect(controller.state.selected, {'mesa'});
@@ -301,12 +295,9 @@ void main() {
 
   test('unknown, hidden and read-only IDs receive the same denial', () {
     for (final id in ['unlisted', 'private', 'mesa']) {
-      expect(session.apply({...request, 'id': id}), SelectionResult.denied);
+      expect(session.apply({...request, 'id': id}), ResultCode.denied);
     }
-    expect(
-      session.apply({...request, 'id': 'lumen'}),
-      SelectionResult.disabled,
-    );
+    expect(session.apply({...request, 'id': 'lumen'}), ResultCode.disabled);
     expect(controller.state.revision, 0);
   });
 
@@ -327,11 +318,11 @@ void main() {
       {...request, 'authority': 'owner'},
       {...request}..remove('session'),
     ]) {
-      expect(session.apply(value), SelectionResult.invalidRequest);
+      expect(session.apply(value), ResultCode.invalid);
     }
     expect(
       session.apply({...request, 'version': 2}),
-      SelectionResult.unsupportedVersion,
+      ResultCode.unsupportedVersion,
     );
     expect(events, isEmpty);
     expect(controller.state.revision, 0);
@@ -340,13 +331,13 @@ void main() {
   test('expired sessions reject reads and writes before dispatch', () {
     final expired = connect(controller, lifetime: Duration.zero);
     expect(expired.snapshot, throwsStateError);
-    expect(expired.apply(request), SelectionResult.expired);
+    expect(expired.apply(request), ResultCode.expired);
     expect(controller.state.revision, 0);
   });
 
   test('revocation and owner disposal invalidate outstanding offers', () {
     session.revoke();
-    expect(session.apply(request), SelectionResult.revoked);
+    expect(session.apply(request), ResultCode.revoked);
     expect(session.snapshot, throwsStateError);
 
     final owner = SelectionController(const [Choice('a', 'A')]);
@@ -354,6 +345,6 @@ void main() {
     final action = live.snapshot().items.single.request!;
     owner.dispose();
     expect(live.snapshot, throwsStateError);
-    expect(live.apply(action.toJson()), SelectionResult.revoked);
+    expect(live.apply(action.toJson()), ResultCode.revoked);
   });
 }

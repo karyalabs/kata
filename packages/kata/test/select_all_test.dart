@@ -31,7 +31,7 @@ void main() {
         origin: Origin.keyboard,
       );
 
-      expect(outcome, Outcome.changed);
+      expect(outcome, ResultCode.changed);
       expect(events.single.action, SelectionAction.selectAll);
       expect(events.single.origin, Origin.keyboard);
       expect(events.single.target, isNull);
@@ -42,7 +42,7 @@ void main() {
       expect(list.state.anchor, isNull);
 
       final selected = list.state;
-      expect(list.dispatch(SelectionAction.selectAll), Outcome.unchanged);
+      expect(list.dispatch(SelectionAction.selectAll), ResultCode.unchanged);
       expect(list.state, same(selected));
       list.move(1, extend: true);
       expect(list.state.selected, {'orbit', 'mesa'});
@@ -57,15 +57,15 @@ void main() {
     final subscription = list.events.listen(events.add);
     addTearDown(subscription.cancel);
 
-    expect(list.dispatch(SelectionAction.selectAll), Outcome.changed);
+    expect(list.dispatch(SelectionAction.selectAll), ResultCode.changed);
     final cleared = list.state;
     expect(cleared.anchor, isNull);
     expect(cleared.active, 'mesa');
-    expect(list.dispatch(SelectionAction.selectAll), Outcome.unchanged);
+    expect(list.dispatch(SelectionAction.selectAll), ResultCode.unchanged);
     expect(list.state, same(cleared));
     expect(events.map((event) => event.outcome), [
-      Outcome.changed,
-      Outcome.unchanged,
+      ResultCode.changed,
+      ResultCode.unchanged,
     ]);
     expect(events.last.before, same(events.last.after));
   });
@@ -85,7 +85,7 @@ void main() {
     for (final (id, selected) in [('atlas', true), ('mesa', false)]) {
       expect(
         port.setSelected(id, selected: selected, revision: before.revision),
-        Outcome.unchanged,
+        ResultCode.unchanged,
       );
     }
     expect(list.state, same(before));
@@ -95,18 +95,18 @@ void main() {
     ]);
     for (final event in events) {
       expect(event.origin, Origin.agent);
-      expect(event.outcome, Outcome.unchanged);
+      expect(event.outcome, ResultCode.unchanged);
       expect(event.before, same(before));
       expect(event.after, same(before));
     }
 
     expect(
       port.setSelected('atlas', selected: true, revision: before.revision - 1),
-      Outcome.stale,
+      ResultCode.stale,
     );
     expect(
       port.setSelected('orbit', selected: true, revision: before.revision),
-      Outcome.denied,
+      ResultCode.denied,
     );
   });
 
@@ -116,7 +116,7 @@ void main() {
     expect(list.state.selected, {'atlas', 'orbit', 'mesa'});
 
     list.replaceItems(const [_archived]);
-    expect(list.dispatch(SelectionAction.selectAll), Outcome.unchanged);
+    expect(list.dispatch(SelectionAction.selectAll), ResultCode.unchanged);
     expect(list.state.selected, isEmpty);
     expect(list.state.active, isNull);
   });
@@ -138,7 +138,7 @@ void main() {
     list.dispatch(SelectionAction.selectAll);
     expect(
       port.setSelected('atlas', selected: false, revision: offer.revision),
-      Outcome.stale,
+      ResultCode.stale,
     );
     expect(port.read().items.single.action, SelectionAction.deselect);
   });

@@ -15,7 +15,7 @@ void main() {
     lab.controller.move(1, origin: Origin.keyboard);
     lab.request();
 
-    expect(lab.history.first.outcome, Outcome.stale);
+    expect(lab.history.first.outcome, ResultCode.stale);
     expect(lab.controller.state.selected, isEmpty);
     expect(lab.status, contains('Rejected'));
     expect(lab.requestLabel, 'Queue Orbit request');

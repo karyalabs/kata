@@ -25,10 +25,10 @@ void main() {
 
     expect(
       await picker.refreshItems(Future.value([atlas, orbit])),
-      Outcome.unchanged,
+      ResultCode.unchanged,
     );
     older.complete([mesa]);
-    expect(await first, Outcome.stale);
+    expect(await first, ResultCode.stale);
     expect(picker.state, same(before));
     expect(events.single.action, PickerAction.replace);
   });
@@ -39,11 +39,11 @@ void main() {
       final newer = Completer<List<Choice>>();
       final first = picker.refreshItems(Future.value([mesa]));
       final second = picker.refreshItems(newer.future);
-      expect(await first, Outcome.stale);
+      expect(await first, ResultCode.stale);
       expect(picker.items, [atlas, orbit]);
 
       newer.complete([orbit]);
-      expect(await second, Outcome.changed);
+      expect(await second, ResultCode.changed);
       expect(picker.items, [orbit]);
     },
   );
@@ -54,7 +54,7 @@ void main() {
       final pending = picker.refreshItems(Future.value([mesa, orbit, atlas]));
       picker.move(1);
       picker.commit();
-      expect(await pending, Outcome.changed);
+      expect(await pending, ResultCode.changed);
       expect(picker.state.active, 'orbit');
       expect(picker.selectedItems, [orbit]);
     },
@@ -66,12 +66,12 @@ void main() {
       final oldQuery = picker.refreshItems(Future.value([mesa]));
       picker.search('or');
       picker.search('');
-      expect(await oldQuery, Outcome.stale);
+      expect(await oldQuery, ResultCode.stale);
 
       final oldSession = picker.refreshItems(Future.value([mesa]));
       picker.dismiss();
       picker.open();
-      expect(await oldSession, Outcome.stale);
+      expect(await oldSession, ResultCode.stale);
       expect(picker.items, [atlas, orbit]);
     },
   );
@@ -81,7 +81,7 @@ void main() {
     () async {
       final pending = picker.refreshItems(Future.value([mesa]));
       picker.replaceItems([atlas, orbit]);
-      expect(await pending, Outcome.stale);
+      expect(await pending, ResultCode.stale);
     },
   );
 
@@ -89,7 +89,7 @@ void main() {
     final older = picker.refreshItems(Future.value([mesa]));
     final failed = picker.refreshItems(Future.error(StateError('offline')));
     await expectLater(failed, throwsStateError);
-    expect(await older, Outcome.stale);
+    expect(await older, ResultCode.stale);
     expect(picker.items, [atlas, orbit]);
     await expectLater(
       picker.refreshItems(Future.value([mesa, mesa])),
@@ -104,7 +104,7 @@ void main() {
       yield mesa;
     }
 
-    expect(await picker.refreshItems(Future.value(rows())), Outcome.stale);
+    expect(await picker.refreshItems(Future.value(rows())), ResultCode.stale);
     expect(picker.items, [orbit]);
   });
 
@@ -112,7 +112,7 @@ void main() {
     'a search observer can schedule a refresh without nested delivery',
     () async {
       final actions = <PickerAction>[];
-      late Future<Outcome> response;
+      late Future<ResultCode> response;
       picker.events.listen((event) {
         actions.add(event.action);
         if (event.action == PickerAction.search) {
@@ -122,7 +122,7 @@ void main() {
 
       picker.search('mes');
       expect(actions, [PickerAction.search]);
-      expect(await response, Outcome.changed);
+      expect(await response, ResultCode.changed);
       expect(actions, [PickerAction.search, PickerAction.replace]);
       expect(picker.state.visible, [mesa]);
     },
@@ -139,7 +139,7 @@ void main() {
 
       final pending = commands.refreshItems(Future.value([orbit]));
       commands.commit();
-      expect(await pending, Outcome.stale);
+      expect(await pending, ResultCode.stale);
       expect(events.single.command, 'atlas');
       expect(commands.state.isOpen, isFalse);
     },
@@ -149,6 +149,6 @@ void main() {
     final owner = PickerController([atlas]);
     final lateData = owner.refreshItems(Future.value([mesa, mesa]));
     owner.dispose();
-    expect(await lateData, Outcome.stale);
+    expect(await lateData, ResultCode.stale);
   });
 }

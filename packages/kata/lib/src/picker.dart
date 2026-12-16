@@ -227,7 +227,7 @@ final class PickerTransition {
   final PickerState after;
   final PickerAction action;
   final Origin origin;
-  final Outcome outcome;
+  final ResultCode outcome;
   final String? target;
 
   /// Only populated for a successful command activation.
@@ -287,10 +287,10 @@ final class PickerController {
   /// Apply a complete snapshot when it arrives, using the latest cursor and
   /// selection. The host owns fetching, cancellation and error handling.
   ///
-  /// Returns [Outcome.stale] without emitting a transition if a newer request,
+  /// Returns [ResultCode.stale] without emitting a transition if a newer request,
   /// direct replacement, query change, open, dismissal or disposal intervenes.
   /// Loading errors propagate to the caller even for superseded requests.
-  Future<Outcome> refreshItems(Future<Iterable<Choice>> snapshot) async {
+  Future<ResultCode> refreshItems(Future<Iterable<Choice>> snapshot) async {
     if (_matching) {
       snapshot.ignore();
       throw StateError('Cannot start a refresh from a picker matcher');
@@ -302,7 +302,7 @@ final class PickerController {
     try {
       final choices = await snapshot;
       if (!isCurrent()) {
-        return Outcome.stale;
+        return ResultCode.stale;
       }
       final indexed = _indexChoicePositions(
         choices,
@@ -310,7 +310,7 @@ final class PickerController {
       );
       // Iterating a lazy collection can itself run host code.
       if (!isCurrent()) {
-        return Outcome.stale;
+        return ResultCode.stale;
       }
       return _replaceItems(indexed);
     } finally {
@@ -325,14 +325,14 @@ final class PickerController {
   /// Keep selected IDs that are still enabled, even outside the filter. When
   /// the cursor disappears, prefer its next surviving visible neighbor, then
   /// the previous one, then the first available result. Never invoke a command.
-  Outcome replaceItems(Iterable<Choice> choices) {
+  ResultCode replaceItems(Iterable<Choice> choices) {
     _checkWrite(Origin.app);
     return _replaceItems(
       _indexChoicePositions(choices, previous: state._collection),
     );
   }
 
-  Outcome _replaceItems(_IndexedChoices indexed) {
+  ResultCode _replaceItems(_IndexedChoices indexed) {
     final rows = indexed.rows;
     if (_sameRows(items, rows)) {
       return _publish(PickerAction.replace, Origin.app);
@@ -389,7 +389,7 @@ final class PickerController {
   }
 
   /// Reopen at the first selected choice in display order.
-  Outcome open({Origin origin = Origin.app}) {
+  ResultCode open({Origin origin = Origin.app}) {
     if (state.isOpen) {
       return _publish(PickerAction.open, origin);
     }
@@ -411,13 +411,13 @@ final class PickerController {
   }
 
   /// Discard the query and cursor without changing the selection.
-  Outcome dismiss({Origin origin = Origin.app}) {
+  ResultCode dismiss({Origin origin = Origin.app}) {
     final next = state.isOpen ? state._close() : null;
     return _publish(PickerAction.dismiss, origin, next: next);
   }
 
   /// Keep the cursor on the same ID while it still matches the query.
-  Outcome search(String text, {Origin origin = Origin.app}) {
+  ResultCode search(String text, {Origin origin = Origin.app}) {
     if (!state.isOpen || text == state.query.text) {
       return _publish(PickerAction.search, origin);
     }
@@ -535,7 +535,7 @@ final class PickerController {
   }
 
   /// Move by enabled rows, stopping at either end of the filtered list.
-  Outcome move(int delta, {Origin origin = Origin.app}) {
+  ResultCode move(int delta, {Origin origin = Origin.app}) {
     final current = state.activeIndex;
     if (current == null) {
       return _publish(PickerAction.move, origin);
@@ -567,7 +567,7 @@ final class PickerController {
   /// If the landing row is disabled, continue in the same direction to an
   /// enabled result. Stop at the first or last enabled result without wrapping.
   /// Like [move], this leaves the query and committed choices untouched.
-  Outcome moveByRows(int delta, {Origin origin = Origin.app}) {
+  ResultCode moveByRows(int delta, {Origin origin = Origin.app}) {
     final current = state.activeIndex;
     if (current == null) {
       return _publish(PickerAction.move, origin);
@@ -593,7 +593,7 @@ final class PickerController {
     return _moveTo(index, origin);
   }
 
-  Outcome _moveTo(int destination, Origin origin) {
+  ResultCode _moveTo(int destination, Origin origin) {
     final target = state.visible[destination].id;
     final next = destination == state.activeIndex
         ? null
@@ -603,7 +603,7 @@ final class PickerController {
   }
 
   /// Commit a visible row, defaulting to the current cursor.
-  Outcome commit({String? target, Origin origin = Origin.app}) {
+  ResultCode commit({String? target, Origin origin = Origin.app}) {
     final id = target ?? state.active;
     const action = PickerAction.commit;
     if (!state.isOpen || id == null) {
@@ -614,10 +614,20 @@ final class PickerController {
         ? state.activeIndex
         : state.visibleIndexOf(id);
     if (index == null) {
-      return _publish(action, origin, target: id, rejection: Outcome.unknown);
+      return _publish(
+        action,
+        origin,
+        target: id,
+        rejection: ResultCode.unknown,
+      );
     }
     if (!state.visible[index].enabled) {
-      return _publish(action, origin, target: id, rejection: Outcome.disabled);
+      return _publish(
+        action,
+        origin,
+        target: id,
+        rejection: ResultCode.disabled,
+      );
     }
 
     final next = switch (mode) {
@@ -648,10 +658,10 @@ final class PickerController {
   /// The first occurrence of each ID defines tag order. Pass an empty iterable
   /// to clear a single or multiple picker. Command pickers reject all writes.
   /// Invalid values leave the entire selection intact.
-  Outcome setSelection(Iterable<String> ids) {
+  ResultCode setSelection(Iterable<String> ids) {
     const action = PickerAction.setSelection;
     if (mode == PickerMode.command) {
-      return _publish(action, Origin.app, rejection: Outcome.denied);
+      return _publish(action, Origin.app, rejection: ResultCode.denied);
     }
 
     final selected = _immutableSet(ids);
@@ -669,20 +679,20 @@ final class PickerController {
     return _publish(action, Origin.app, next: next);
   }
 
-  Outcome? _validateSelection(Set<String> ids, _IndexedChoices indexed) {
+  ResultCode? _validateSelection(Set<String> ids, _IndexedChoices indexed) {
     if (ids.isNotEmpty && mode == PickerMode.command) {
-      return Outcome.denied;
+      return ResultCode.denied;
     }
     if (ids.length > 1 && mode == PickerMode.single) {
-      return Outcome.denied;
+      return ResultCode.denied;
     }
     for (final id in ids) {
       final position = indexed.positions[id];
       if (position == null) {
-        return Outcome.unknown;
+        return ResultCode.unknown;
       }
       if (!indexed.rows[position].enabled) {
-        return Outcome.disabled;
+        return ResultCode.disabled;
       }
     }
     return null;
@@ -702,13 +712,18 @@ final class PickerController {
   }
 
   /// A tag can be removed even when its row is hidden or the picker is closed.
-  Outcome remove(String id, {Origin origin = Origin.app}) {
+  ResultCode remove(String id, {Origin origin = Origin.app}) {
     const action = PickerAction.remove;
     if (mode != PickerMode.multiple) {
-      return _publish(action, origin, target: id, rejection: Outcome.denied);
+      return _publish(action, origin, target: id, rejection: ResultCode.denied);
     }
     if (!state._collection.positions.containsKey(id)) {
-      return _publish(action, origin, target: id, rejection: Outcome.unknown);
+      return _publish(
+        action,
+        origin,
+        target: id,
+        rejection: ResultCode.unknown,
+      );
     }
     if (!state.selected.contains(id)) {
       return _publish(action, origin, target: id);
@@ -738,20 +753,20 @@ final class PickerController {
   }
 
   /// Publish exactly once per intent. Only a new snapshot advances the revision.
-  Outcome _publish(
+  ResultCode _publish(
     PickerAction action,
     Origin origin, {
     String? target,
     PickerState? next,
     String? command,
-    Outcome? rejection,
+    ResultCode? rejection,
   }) {
     _checkWrite(origin);
     assert(next == null || rejection == null);
     final before = state;
     final outcome = next == null
-        ? rejection ?? Outcome.unchanged
-        : Outcome.changed;
+        ? rejection ?? ResultCode.unchanged
+        : ResultCode.changed;
 
     _state = next ?? before;
     // Closed selection edits create a fresh empty query but do not supersede

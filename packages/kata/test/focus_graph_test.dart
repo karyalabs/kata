@@ -100,7 +100,7 @@ void main() {
 
     test('shelf and catalog edges hold focus', () {
       final atStart = graph.move(FocusDirection.left);
-      expect(atStart.outcome, Outcome.unchanged);
+      expect(atStart.outcome, ResultCode.unchanged);
       expect(atStart.handled, isTrue);
 
       graph.focus('Last Light');
@@ -165,7 +165,7 @@ void main() {
       expect(graph.focused, 'Sunward');
 
       final edge = graph.move(FocusDirection.right);
-      expect(edge.outcome, Outcome.unchanged);
+      expect(edge.outcome, ResultCode.unchanged);
       expect(edge.decision!.destination, 'Sunward');
       expect(graph.move(FocusDirection.left).focused, 'Night Swim');
       expect(graph.move(FocusDirection.left).focused, 'Alpine');

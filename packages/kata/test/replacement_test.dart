@@ -98,9 +98,9 @@ void main() {
     expect(() => list.replaceItems([a, a]), throwsArgumentError);
     expect(
       list.replaceItems([const Choice('a', 'First'), b, c]),
-      Outcome.unchanged,
+      ResultCode.unchanged,
     );
-    expect(list.dispatch(SelectionAction.replace), Outcome.denied);
+    expect(list.dispatch(SelectionAction.replace), ResultCode.denied);
     expect(list.state, same(before));
     expect(port.isClosed, isFalse);
   });
@@ -112,7 +112,7 @@ void main() {
     expect(port.read, throwsStateError);
     expect(
       port.setSelected('b', selected: true, revision: list.state.revision),
-      Outcome.revoked,
+      ResultCode.revoked,
     );
     expect(list.state.selected, isEmpty);
   });

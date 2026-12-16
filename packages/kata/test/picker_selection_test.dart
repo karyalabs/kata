@@ -80,7 +80,7 @@ void main() {
       final picker = PickerController(items, mode: PickerMode.multiple);
       addTearDown(picker.dispose);
       final saved = savedIds(['b', 'a']);
-      expect(picker.setSelection(saved), Outcome.changed);
+      expect(picker.setSelection(saved), ResultCode.changed);
       final restored = picker.state.selected;
       saved.clear();
 
@@ -113,13 +113,13 @@ void main() {
 
   test('a single picker accepts a saved ID and clears without opening', () {
     final picker = create(mode: PickerMode.single);
-    expect(picker.setSelection(['second', 'second']), Outcome.changed);
+    expect(picker.setSelection(['second', 'second']), ResultCode.changed);
     expect(picker.state.isOpen, isFalse);
-    expect(picker.setSelection(['first', 'second']), Outcome.denied);
+    expect(picker.setSelection(['first', 'second']), ResultCode.denied);
     picker.open();
     expect(picker.state.active, 'second');
     picker.dismiss();
-    expect(picker.setSelection([]), Outcome.changed);
+    expect(picker.setSelection([]), ResultCode.changed);
     expect(picker.state.isOpen, isFalse);
     expect(picker.state.selected, isEmpty);
   });
@@ -134,7 +134,7 @@ void main() {
       final events = <PickerTransition>[];
       picker.events.listen(events.add);
 
-      expect(picker.setSelection(['first', 'second']), Outcome.changed);
+      expect(picker.setSelection(['first', 'second']), ResultCode.changed);
       final after = picker.state;
       expect(after.query, same(before.query));
       expect(after.visible, same(before.visible));
@@ -143,11 +143,11 @@ void main() {
       expect(events.single.origin, Origin.app);
       expect(events.single.command, isNull);
 
-      expect(picker.setSelection(['first', 'second']), Outcome.unchanged);
-      expect(picker.setSelection(['other', 'missing']), Outcome.unknown);
-      expect(picker.setSelection(['other', 'archived']), Outcome.disabled);
+      expect(picker.setSelection(['first', 'second']), ResultCode.unchanged);
+      expect(picker.setSelection(['other', 'missing']), ResultCode.unknown);
+      expect(picker.setSelection(['other', 'archived']), ResultCode.disabled);
       expect(picker.state, same(after));
-      expect(picker.setSelection(['second', 'first']), Outcome.changed);
+      expect(picker.setSelection(['second', 'first']), ResultCode.changed);
       expect(picker.selectedItems, [choices[2], choices[0]]);
       expect(picker.state.revision, before.revision + 2);
       expect(events, hasLength(5));
@@ -159,8 +159,8 @@ void main() {
     picker.open();
     final events = <PickerTransition>[];
     picker.events.listen(events.add);
-    expect(picker.setSelection(['first']), Outcome.denied);
-    expect(picker.setSelection([]), Outcome.denied);
+    expect(picker.setSelection(['first']), ResultCode.denied);
+    expect(picker.setSelection([]), ResultCode.denied);
     expect(events.map((event) => event.command), [null, null]);
     expect(picker.state.isOpen, isTrue);
     expect(picker.state.selected, isEmpty);
@@ -172,7 +172,7 @@ void main() {
       final picker = create();
       final loading = picker.refreshItems(Future.value([choices[2]]));
       picker.setSelection(['second', 'first']);
-      expect(await loading, Outcome.changed);
+      expect(await loading, ResultCode.changed);
       expect(picker.state.selected, {'second'});
       expect(picker.state.isOpen, isFalse);
     },

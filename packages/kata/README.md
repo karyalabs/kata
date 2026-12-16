@@ -1,7 +1,9 @@
 # kata
 
 Pure Dart controllers for list selection, searchable pickers and focus
-navigation. The package has no runtime dependencies. Its API is experimental.
+navigation. Its only dependency is the pure Dart
+[kiso](https://github.com/karyalabs/kiso) base package, which supplies the
+shared `ResultCode`s. Its API is experimental.
 
 ## Use a local checkout
 

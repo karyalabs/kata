@@ -25,7 +25,8 @@ void _measure(SelectionController controller) {
     final timer = Stopwatch()..start();
     for (var i = 0; i < moves; i++) {
       final delta = i.isEven ? direction : -direction;
-      if (controller.move(delta, origin: Origin.keyboard) != Outcome.changed) {
+      if (controller.move(delta, origin: Origin.keyboard) !=
+          ResultCode.changed) {
         throw StateError('Expected a different highlighted row');
       }
     }

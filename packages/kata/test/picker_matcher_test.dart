@@ -57,8 +57,8 @@ void main() {
     expect(picker.state.query.text, '  mA  ');
     expect(picker.state.visible, [closed, east]);
     expect(picker.state.active, east.id);
-    expect(picker.commit(target: closed.id), Outcome.disabled);
-    expect(picker.commit(), Outcome.changed);
+    expect(picker.commit(target: closed.id), ResultCode.disabled);
+    expect(picker.commit(), ResultCode.changed);
     expect(picker.selectedItems, [west, east]);
   });
 
@@ -91,7 +91,7 @@ void main() {
     final pending = picker.refreshItems(Future.value([closed]));
     picker.search('oregon');
 
-    expect(await pending, Outcome.stale);
+    expect(await pending, ResultCode.stale);
     expect(picker.state.visible, [west]);
   });
 
@@ -140,15 +140,15 @@ void main() {
 
     expect(picker.state, same(before));
     expect(events, isEmpty);
-    expect(picker.commit(target: closed.id), Outcome.unknown);
-    expect(picker.search('field'), Outcome.changed);
-    expect(picker.commit(), Outcome.changed);
+    expect(picker.commit(target: closed.id), ResultCode.unknown);
+    expect(picker.search('field'), ResultCode.changed);
+    expect(picker.commit(), ResultCode.changed);
     expect(picker.selectedItems, [west]);
   });
 
   test('matching cannot mutate or dispose the controller', () async {
     late final PickerController picker;
-    late final Future<Outcome> nested;
+    late final Future<ResultCode> nested;
     picker = PickerController(
       [west],
       matcher: (query, city) {
@@ -163,10 +163,10 @@ void main() {
     addTearDown(picker.dispose);
     picker.open();
 
-    expect(picker.search('spring'), Outcome.changed);
+    expect(picker.search('spring'), ResultCode.changed);
     await expectLater(nested, throwsStateError);
     expect(picker.state.visible, [west]);
-    expect(picker.dismiss(), Outcome.changed);
+    expect(picker.dismiss(), ResultCode.changed);
   });
 
   test('rejected origins never reach application matching code', () {

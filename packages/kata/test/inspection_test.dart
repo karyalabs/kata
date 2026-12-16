@@ -330,7 +330,7 @@ void main() {
       final snapshot = inspector.read(id)!;
 
       expect(snapshot.history.last.target, isNull);
-      expect(snapshot.history.last.outcome, Outcome.unknown);
+      expect(snapshot.history.last.outcome, ResultCode.unknown);
       final data = jsonEncode(snapshot);
       for (final secret in [
         'private-',
@@ -355,10 +355,10 @@ void main() {
       final last = inspector.read(id)!;
 
       expect(first.anchor, 1);
-      expect(first.history.single.outcome, Outcome.changed);
+      expect(first.history.single.outcome, ResultCode.changed);
       expect(last.history.map((event) => event.outcome), [
-        Outcome.unchanged,
-        Outcome.disabled,
+        ResultCode.unchanged,
+        ResultCode.disabled,
       ]);
       expect(last.history.last.before, 1);
       expect(last.history.last.after, 1);
@@ -411,8 +411,8 @@ void main() {
     inspector.dispose();
     expect(inspector.targets, isEmpty);
     expect(() => inspector.watchPicker(picker), throwsStateError);
-    expect(picker.open(), Outcome.changed);
-    expect(list.move(1), Outcome.changed);
+    expect(picker.open(), ResultCode.changed);
+    expect(list.move(1), ResultCode.changed);
   });
 
   test('zero retains only current state and negative limits are rejected', () {
@@ -447,7 +447,7 @@ void main() {
     final frame = inspector.read(id)!;
 
     expect(frame.history.single.origin, Origin.agent);
-    expect(frame.history.single.outcome, Outcome.denied);
+    expect(frame.history.single.outcome, ResultCode.denied);
     expect(jsonEncode(frame), isNot(contains('private-three')));
     expect(port.snapshot(), before);
   });

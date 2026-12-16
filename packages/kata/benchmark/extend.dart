@@ -27,7 +27,7 @@ int _measure(SelectionController controller) {
       extend: true,
       origin: Origin.keyboard,
     );
-    if (outcome != Outcome.changed) {
+    if (outcome != ResultCode.changed) {
       throw StateError('Expected the range to grow or shrink');
     }
   }

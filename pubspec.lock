@@ -179,6 +179,15 @@ packages:
       url: "https://pub.dev"
     source: hosted
     version: "1.1.0"
+  kiso:
+    dependency: transitive
+    description:
+      path: "."
+      ref: fbe2a549b0494ef7d975185d1055b1e9fa4a43de
+      resolved-ref: fbe2a549b0494ef7d975185d1055b1e9fa4a43de
+      url: "https://github.com/karyalabs/kiso.git"
+    source: git
+    version: "0.1.0-dev.0"
   leak_tracker:
     dependency: transitive
     description:

@@ -85,9 +85,9 @@ final class FocusMove {
     this.decision,
   });
 
-  /// [Outcome.changed] when focus moved, [Outcome.unchanged] at an edge or
-  /// off axis, and [Outcome.unknown] when nothing had focus.
-  final Outcome outcome;
+  /// [ResultCode.changed] when focus moved, [ResultCode.unchanged] at an edge or
+  /// off axis, and [ResultCode.unknown] when nothing had focus.
+  final ResultCode outcome;
 
   /// Whether a region on the focused path consumed the direction, either by
   /// moving or by holding focus at its edge. A binding lets an unhandled
@@ -162,31 +162,31 @@ final class FocusGraph {
   ///
   /// Use this for pointer, accessibility and app requests. It always starts
   /// a fresh spatial path, so a later reversal cannot jump back.
-  Outcome focus(String id) {
+  ResultCode focus(String id) {
     _checkWritable();
     _returnPaths.clear();
     final placement = _index[id];
     if (placement == null) {
-      return Outcome.unknown;
+      return ResultCode.unknown;
     }
     final stop = _reachable(placement) ? _entry(placement.element) : null;
     if (stop == null) {
-      return Outcome.disabled;
+      return ResultCode.disabled;
     }
     return _commit(stop);
   }
 
   /// Drop focus, for example when platform focus leaves the tree.
   /// Regions keep their remembered children for the next entry.
-  Outcome blur() {
+  ResultCode blur() {
     _checkWritable();
     _returnPaths.clear();
     if (_focused == null) {
-      return Outcome.unchanged;
+      return ResultCode.unchanged;
     }
     _focused = null;
     _notify();
-    return Outcome.changed;
+    return ResultCode.changed;
   }
 
   /// Move from the focused stop in a physical [direction].
@@ -200,7 +200,7 @@ final class FocusGraph {
     final path = _pathTo(_focused);
     if (path.isEmpty) {
       return const FocusMove._(
-        outcome: Outcome.unknown,
+        outcome: ResultCode.unknown,
         handled: false,
         focused: null,
       );
@@ -232,7 +232,7 @@ final class FocusGraph {
           continue;
         }
         return FocusMove._(
-          outcome: Outcome.unchanged,
+          outcome: ResultCode.unchanged,
           handled: true,
           focused: _focused,
           decision: decision,
@@ -245,7 +245,7 @@ final class FocusGraph {
       }
       _commit(_entry(_index[target]!.element)!);
       return FocusMove._(
-        outcome: Outcome.changed,
+        outcome: ResultCode.changed,
         handled: true,
         focused: _focused,
         decision: decision,
@@ -253,7 +253,7 @@ final class FocusGraph {
     }
 
     return FocusMove._(
-      outcome: Outcome.unchanged,
+      outcome: ResultCode.unchanged,
       handled: false,
       focused: _focused,
       decision: decision,
@@ -331,14 +331,14 @@ final class FocusGraph {
     return null;
   }
 
-  Outcome _commit(String stop) {
+  ResultCode _commit(String stop) {
     if (stop == _focused) {
-      return Outcome.unchanged;
+      return ResultCode.unchanged;
     }
     _remember(stop);
     _focused = stop;
     _notify();
-    return Outcome.changed;
+    return ResultCode.changed;
   }
 
   void _remember(String stop) {

@@ -202,7 +202,7 @@ class _KataPickerState extends State<KataPicker> with _Inspected<KataPicker> {
   }
 
   void _onTransition(PickerTransition event) {
-    if (event.outcome != Outcome.changed) {
+    if (event.outcome != ResultCode.changed) {
       return;
     }
     if (!event.after.isOpen || event.before.query != event.after.query) {
@@ -323,7 +323,7 @@ class _KataPickerState extends State<KataPicker> with _Inspected<KataPicker> {
     };
     if (movement != null) {
       // A pointer may have scrolled the active boundary row out of view.
-      if (movement == Outcome.unchanged && _picker.state.active != null) {
+      if (movement == ResultCode.unchanged && _picker.state.active != null) {
         if (widget.itemExtent == null) {
           _revealActive(focusInput: false);
           // An unchanged cursor does not otherwise schedule a frame.

@@ -89,7 +89,7 @@ int _measureReplaceOpen(
     final timer = Stopwatch()..start();
     final outcome = picker.replaceItems(next);
     timer.stop();
-    if (outcome != Outcome.changed || picker.state.active != '1') {
+    if (outcome != ResultCode.changed || picker.state.active != '1') {
       throw StateError(
         'Unexpected replace outcome=$outcome active=${picker.state.active}',
       );

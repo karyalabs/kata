@@ -292,7 +292,7 @@ Pass the future as soon as the request starts. Awaiting the data before
 calling the controller loses the order in which requests started.
 
 ```dart
-Future<Outcome> refreshProjects(
+Future<ResultCode> refreshProjects(
   PickerController picker,
   Future<List<Choice>> Function() loadProjects,
 ) {
@@ -302,7 +302,7 @@ Future<Outcome> refreshProjects(
 
 Only the latest request may replace choices. A direct replacement, a changed
 query or a new open or closed session also invalidates earlier work. A late
-response returns `Outcome.stale` without publishing an interaction, even
+response returns `ResultCode.stale` without publishing an interaction, even
 after disposal. Movement and tag edits remain live during loading. Eligible
 selections and the current cursor are reconciled when the snapshot arrives.
 
@@ -367,7 +367,7 @@ Command pickers deny every write, including a reset.
 Each write emits one `PickerAction.setSelection` transition from `Origin.app`.
 Include this case in exhaustive switches. A duplicate ID keeps its first
 position. Reordering tags advances the revision, while replaying the same
-order returns `Outcome.unchanged`. The open editor retains its query and
+order returns `ResultCode.unchanged`. The open editor retains its query and
 cursor. A pending collection refresh reconciles the latest value when it
 arrives. On the next open, the first selected row in display order is active.
 

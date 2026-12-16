@@ -199,7 +199,7 @@ range anchor, so the next Shift+Arrow starts from the current row. Replaying
 the same IDs in any order preserves the range and revision.
 
 The constructor rejects invalid defaults with an ArgumentError. Later writes
-return Outcome.unknown or Outcome.disabled for the first invalid ID and leave
+return ResultCode.unknown or ResultCode.disabled for the first invalid ID and leave
 the entire value intact. A successful change advances the revision once.
 Scoped ports remain open and must read again before writing.
 

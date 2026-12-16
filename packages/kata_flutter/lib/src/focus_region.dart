@@ -341,7 +341,7 @@ class _KataFocusRegionState extends State<KataFocusRegion> {
     final move = _graph.move(direction);
     final target = _anchors[move.focused]?.entry;
     _expected = target;
-    if (move.outcome == Outcome.changed) {
+    if (move.outcome == ResultCode.changed) {
       _requestEntry(target);
     }
     if (widget.spatial && move.decision != null) {
