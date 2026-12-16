@@ -18,6 +18,13 @@ final class GridPlacement {
   final int width;
   final int height;
 
+  JsonMap _toJson() => {
+    'column': column,
+    'row': row,
+    'width': width,
+    'height': height,
+  };
+
   /// The first column to the right of this placement.
   int get end => column + width;
 
@@ -73,6 +80,13 @@ final class ArrangementTile {
   final String label;
   final GridPlacement placement;
   final bool enabled;
+
+  JsonMap _toJson() => {
+    'id': id,
+    'label': label,
+    if (!enabled) 'enabled': false,
+    ...placement._toJson(),
+  };
 
   ArrangementTile _placedAt(GridPlacement placement) => ArrangementTile(
     id: id,
@@ -161,6 +175,14 @@ final class Cancel extends ArrangementIntent {
   @override
   String get type => 'arrangement.cancel';
 }
+
+const _arrangementIntentTypes = <Type, String>{
+  Grab: 'arrangement.grab',
+  Nudge: 'arrangement.nudge',
+  Resize: 'arrangement.resize',
+  Drop: 'arrangement.drop',
+  Cancel: 'arrangement.cancel',
+};
 
 final _arrangementIntentDecoders = <String, _IntentDecoder>{
   'arrangement.grab': (body) => body.done(Grab(body.id())),
@@ -272,9 +294,66 @@ final class Arrangement
   @override
   int get revision => _state.revision;
 
+  /// Lets an agent see the [visible] tiles and apply [intents], moving or
+  /// resizing only [writable] ones, which must also be visible. See [Grant].
+  ///
+  /// A [Drop] also counts the tiles it would push down, so an agent cannot
+  /// displace a tile it may not move.
+  Grant grant({
+    required Iterable<String> visible,
+    Iterable<String> writable = const [],
+    Set<Type> intents = const {Grab, Nudge, Resize, Drop, Cancel},
+  }) {
+    return _ControllerGrant<ArrangementState, ArrangementIntent>(
+      this,
+      kind: 'arrangement',
+      family: _arrangementIntentTypes,
+      intents: intents,
+      visible: visible,
+      writable: writable,
+      targets: (state, intent) => switch (intent) {
+        Grab(:final id) => [id],
+        Nudge() || Resize() || Cancel() => [?state.grabbed],
+        Drop() => _dropTargets(),
+      },
+      view: (state, visible) {
+        final grabbed = _visibleId(state.grabbed, visible);
+        return {
+          'columns': state.columns,
+          'tiles': [
+            for (final tile in state.tiles)
+              if (visible.contains(tile.id)) tile._toJson(),
+          ],
+          'grabbed': grabbed,
+          if (grabbed != null && state.proposal != null)
+            'proposal': state.proposal!._toJson(),
+          // An announcement can name a hidden tile that was grabbed.
+          if (grabbed != null || state.grabbed == null)
+            'announcement': state.announcement,
+        };
+      },
+    );
+  }
+
+  // The grabbed tile plus every tile a drop would push.
+  List<String> _dropTargets() {
+    final proposal = state.proposal;
+    if (proposal == null) {
+      return const [];
+    }
+    final tiles = _settleBelow(_grabbedTile._placedAt(proposal));
+    return [
+      for (final (index, tile) in tiles.indexed)
+        if (tile.id == state.grabbed ||
+            tile.placement != state.tiles[index].placement)
+          tile.id,
+    ];
+  }
+
   @override
   ResultCode apply(ArrangementIntent intent, {Origin origin = Origin.app}) {
     _checkWritable();
+    _checkOrigin(origin);
     final before = state;
     final result = switch (intent) {
       Grab(:final id) => _grab(id),

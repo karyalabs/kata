@@ -10,6 +10,7 @@ part 'src/arrangement.dart';
 part 'src/focus_graph.dart';
 part 'src/interaction.dart';
 part 'src/focus_order.dart';
+part 'src/grant.dart';
 part 'src/grouped_cursor.dart';
 part 'src/picker.dart';
 part 'src/selection_intents.dart';
@@ -294,13 +295,51 @@ final class SelectionController
     _order = order;
   }
 
+  /// Lets an agent see the [visible] items and apply [intents] to the
+  /// [writable] ones, which must also be visible. See [Grant].
+  ///
+  /// An intent may change only writable items: [Extend], [SelectAll] and an
+  /// extending [MoveActive] count every item they could reach.
+  Grant grant({
+    required Iterable<String> visible,
+    Iterable<String> writable = const [],
+    Set<Type> intents = const {Select, Deselect, Toggle},
+  }) {
+    return _ControllerGrant<SelectionState, SelectionIntent>(
+      this,
+      kind: 'selection',
+      family: _selectionIntentTypes,
+      intents: intents,
+      visible: visible,
+      writable: writable,
+      targets: (state, intent) => switch (intent) {
+        Extend() ||
+        MoveActive(extend: true) => [for (final item in state.items) item.id],
+        TargetedSelectionIntent(:final id) => [id],
+        MoveActive() => const [],
+        ClearSelection() => state.selected,
+        SelectAll() => [
+          for (final item in state.items)
+            if (item.enabled) item.id,
+        ],
+        SetSelection(:final ids) => {...ids, ...state.selected},
+        UpdateMembership(:final values) => values.keys,
+      },
+      view: (state, visible) => {
+        'active': _visibleId(state.active, visible),
+        'items': [
+          for (final item in state.items)
+            if (visible.contains(item.id)) _choiceJson(item, state.selected),
+        ],
+      },
+    );
+  }
+
   /// Apply one local intent. Use [replaceItems] for host collection changes
-  /// and a scoped [SelectionPort] for agents.
+  /// and a [grant] for agents.
   @override
   ResultCode apply(SelectionIntent intent, {Origin origin = Origin.app}) {
-    if (origin == Origin.agent) {
-      throw ArgumentError('Use a scoped SelectionPort for agent requests.');
-    }
+    _checkOrigin(origin);
     return switch (intent) {
       Highlight(:final id) => _apply(
         _SelectionAction.highlight,

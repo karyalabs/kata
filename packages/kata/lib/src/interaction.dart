@@ -107,6 +107,26 @@ mixin _Transitions<S, I extends KataIntent> {
   bool _notifying = false;
 
   S get state;
+  int get revision;
+  ResultCode apply(I intent, {Origin origin});
+
+  // Set only while a [Grant] applies an intent it has already scoped.
+  bool _agentScoped = false;
+
+  ResultCode _applyAsAgent(I intent) {
+    _agentScoped = true;
+    try {
+      return apply(intent, origin: Origin.agent);
+    } finally {
+      _agentScoped = false;
+    }
+  }
+
+  void _checkOrigin(Origin origin) {
+    if (origin == Origin.agent && !_agentScoped) {
+      throw ArgumentError('Use a grant for agent requests');
+    }
+  }
 
   Stream<Transition<S, I>> get transitions => _transitions.stream;
 

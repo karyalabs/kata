@@ -277,6 +277,16 @@ final class RemoveTag extends PickerIntent {
   JsonMap get _fields => {'id': id};
 }
 
+const _pickerIntentTypes = <Type, String>{
+  OpenPicker: 'picker.open',
+  DismissPicker: 'picker.dismiss',
+  Search: 'picker.search',
+  MoveActive: 'selection.move',
+  Commit: 'picker.commit',
+  RemoveTag: 'picker.remove',
+  SetSelection: 'selection.set',
+};
+
 final _pickerIntentDecoders = <String, _IntentDecoder>{
   'picker.open': (body) => body.done(const OpenPicker()),
   'picker.dismiss': (body) => body.done(const DismissPicker()),
@@ -439,8 +449,48 @@ final class PickerController
     ]);
   }
 
+  /// Lets an agent see the [visible] choices and apply [intents], changing
+  /// only [writable] ones, which must also be visible. See [Grant].
+  ///
+  /// [OpenPicker], [DismissPicker], [Search] and [MoveActive] change no
+  /// choice. A [Commit] without an ID targets the active choice.
+  Grant grant({
+    required Iterable<String> visible,
+    Iterable<String> writable = const [],
+    Set<Type> intents = const {OpenPicker, Search, Commit, DismissPicker},
+  }) {
+    return _ControllerGrant<PickerState, PickerIntent>(
+      this,
+      kind: 'picker',
+      family: _pickerIntentTypes,
+      intents: intents,
+      visible: visible,
+      writable: writable,
+      targets: (state, intent) => switch (intent) {
+        OpenPicker() || DismissPicker() || Search() || MoveActive() => const [],
+        Commit(:final id) => [?(id ?? state.active)],
+        RemoveTag(:final id) => [id],
+        SetSelection(:final ids) => {...ids, ...state.selected},
+      },
+      view: (state, visible) => {
+        'mode': mode.name,
+        'open': state.isOpen,
+        'query': state.query.text,
+        'active': _visibleId(state.active, visible),
+        'results': [
+          for (final item in state.visible)
+            if (visible.contains(item.id)) _choiceJson(item, state.selected),
+        ],
+        'selected': [
+          for (final id in state.selected)
+            if (visible.contains(id)) id,
+        ],
+      },
+    );
+  }
+
   /// Apply one local intent. Use [replaceItems] or [refreshItems] for host
-  /// collection changes. Pickers have no agent port.
+  /// collection changes. Use a [grant] for agents.
   @override
   ResultCode apply(PickerIntent intent, {Origin origin = Origin.app}) {
     return switch (intent) {
@@ -788,9 +838,7 @@ final class PickerController
 
   void _checkWrite(Origin origin) {
     _checkWritable();
-    if (origin == Origin.agent) {
-      throw ArgumentError('No agent port is available for pickers');
-    }
+    _checkOrigin(origin);
     if (_matching) {
       throw StateError('Cannot write from a picker matcher');
     }

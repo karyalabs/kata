@@ -53,3 +53,33 @@ replay (Shiken) build on.
 same rule that decides the move, so the text cannot drift from behavior and
 is testable in pure Dart. A move refused at an edge changes only the
 announcement and keeps the revision.
+
+## Agent grants
+
+A controller's `grant(visible:, writable:, intents:)` returns a `Grant`: a
+scoped view of its state plus the intent types an agent may apply. An intent
+may change only writable IDs, and the grant counts every ID it would touch,
+so a `Drop` that would push a read-only tile is denied. Hidden IDs read as
+`denied`, never `unknown`, so an agent cannot probe for them. A grant closes
+when the host replaces the controller's data or disposes it.
+
+`AgentSession` (in `package:kata/agent.dart`) names grants behind one
+session ID and a lifetime. `describe()` returns a `kata.session` envelope;
+`apply(request)` takes a `kata.agent` envelope whose revision is the grant's
+and returns a kiso `Result` carrying that grant's fresh description:
+
+```dart
+final session = AgentSession(
+  grants: {'board': board.grant(visible: ids, writable: ids)},
+  lifetime: const Duration(minutes: 15),
+);
+```
+
+```json
+{"format": "kata.agent", "version": 1, "revision": 4,
+ "body": {"session": "…", "grant": "board",
+          "intent": {"type": "arrangement.grab", "id": "weather"}}}
+```
+
+Selection, picker and arrangement offer grants today. `SelectionSession`
+remains for paging and batch edits until `AgentSession` covers them.

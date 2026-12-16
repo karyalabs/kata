@@ -20,6 +20,10 @@ Unreleased development snapshot.
   `event.committed`. The cursor takes `MoveGroup`, `MoveActive` and
   `HighlightChoice`, and `changes` becomes `transitions`.
 - Depend on kiso's `main` branch through git during development.
+- Add `Grant`s for selection, picker and arrangement, and `AgentSession`,
+  which combines named grants behind one session and speaks `kata.session`
+  and `kata.agent` envelopes. `apply` with `Origin.agent` now throws unless
+  it comes through a grant.
 
 Earlier checkouts with exhaustive switches on `SelectionAction` need a
 `replace` case. Use `replaceItems` for collection updates and review scope

@@ -1,4 +1,8 @@
-/// Versioned selection requests for a trusted host and its scoped agent view.
+/// Scoped, revocable agent access to kata controllers.
+///
+/// [AgentSession] combines [Grant]s from any controllers and speaks one
+/// versioned JSON protocol. [SelectionSession] is the older selection-only
+/// surface with paging and batches.
 ///
 /// The session ID prevents accidental replay across controller lifetimes.
 /// Host code still chooses the session and authorizes the caller.
@@ -7,6 +11,189 @@ library;
 import 'dart:math';
 
 import 'package:kata/kata.dart';
+import 'package:kiso/kiso.dart' show Result;
+
+export 'package:kiso/kiso.dart' show Result;
+
+String _newSessionId() {
+  final random = Random.secure();
+  return List.generate(
+    16,
+    (_) => random.nextInt(256).toRadixString(16).padLeft(2, '0'),
+  ).join();
+}
+
+/// Named grants behind one session ID, described and driven as JSON.
+///
+/// ```dart
+/// final session = AgentSession(
+///   grants: {'board': board.grant(visible: ids, writable: ids)},
+///   lifetime: const Duration(minutes: 15),
+/// );
+/// send(session.describe());
+/// final result = session.apply(request);
+/// ```
+///
+/// [describe] returns a `kata.session` envelope listing each grant's kind,
+/// revision, allowed intent types, writable IDs and visible state. A request
+/// is a `kata.agent` envelope whose revision is the grant's revision:
+///
+/// ```json
+/// {"format": "kata.agent", "version": 1, "revision": 4,
+///  "body": {"session": "…", "grant": "board",
+///           "intent": {"type": "arrangement.grab", "id": "weather"}}}
+/// ```
+final class AgentSession {
+  AgentSession({required Map<String, Grant> grants, this.lifetime})
+    : _grants = Map.unmodifiable(grants) {
+    if (lifetime?.isNegative ?? false) {
+      throw ArgumentError.value(
+        lifetime,
+        'lifetime',
+        'Expected a nonnegative duration',
+      );
+    }
+    for (final name in _grants.keys) {
+      if (name.trim().isEmpty) {
+        throw ArgumentError.value(
+          name,
+          'grants',
+          'Grant names must not be blank',
+        );
+      }
+    }
+  }
+
+  static const version = 1;
+  static const descriptionFormat = 'kata.session';
+  static const requestFormat = 'kata.agent';
+
+  final Map<String, Grant> _grants;
+  final String _id = _newSessionId();
+  final Stopwatch _age = Stopwatch()..start();
+  bool _revoked = false;
+
+  /// Measured with elapsed time. Null keeps the session until revocation.
+  final Duration? lifetime;
+
+  /// The session ID that every request must carry.
+  String get id => _id;
+
+  ResultCode? get _closed {
+    if (_revoked) {
+      return ResultCode.revoked;
+    }
+    final limit = lifetime;
+    if (limit != null && _age.elapsed >= limit) {
+      return ResultCode.expired;
+    }
+    return null;
+  }
+
+  /// What the agent can see and do now, as a `kata.session` envelope.
+  /// Closed grants are listed with `"closed": true` and nothing else.
+  /// Throws [StateError] once the session expires or is revoked.
+  JsonMap describe() {
+    if (_closed case final reason?) {
+      throw StateError(reason.code);
+    }
+    return Envelope<JsonMap>(
+      format: descriptionFormat,
+      version: version,
+      body: {
+        'session': _id,
+        'grants': {
+          for (final MapEntry(:key, :value) in _grants.entries)
+            key: _describe(value),
+        },
+      },
+    ).toJson();
+  }
+
+  JsonMap _describe(Grant grant) {
+    if (grant.isClosed) {
+      return {'closed': true};
+    }
+    return {
+      'kind': grant.kind,
+      'revision': grant.revision,
+      'intents': grant.intents,
+      'writable': grant.writable,
+      'state': grant.view(),
+    };
+  }
+
+  /// Checks a decoded `kata.agent` request and applies its intent through
+  /// the named grant. An accepted result carries that grant's fresh
+  /// description, so the agent can continue at the new revision.
+  ///
+  /// Rejections: [ResultCode.invalid] for a malformed request or unknown
+  /// intent, [ResultCode.unsupportedVersion], [ResultCode.wrongSession],
+  /// [ResultCode.expired], [ResultCode.revoked], [ResultCode.denied] for an
+  /// unknown grant or an intent outside its scope, and [ResultCode.stale]
+  /// for an old revision. The host must never route by fields in [request].
+  Result<JsonMap> apply(Object? request) {
+    if (_closed case final reason?) {
+      return Result.rejected(reason);
+    }
+
+    final Envelope<Object?> envelope;
+    try {
+      envelope = Envelope.fromJson(request);
+    } on DecodeException catch (error) {
+      return Result.rejected(ResultCode.invalid, error.message);
+    }
+    if (envelope.format != requestFormat) {
+      return Result.rejected(ResultCode.invalid, 'Expected $requestFormat');
+    }
+    if (envelope.version != version) {
+      return Result.rejected(ResultCode.unsupportedVersion);
+    }
+    final body = envelope.body;
+    final revision = envelope.revision;
+    if (revision == null ||
+        body is! Map<String, Object?> ||
+        body.length != 3 ||
+        body['session'] is! String ||
+        body['grant'] is! String ||
+        !body.containsKey('intent')) {
+      return Result.rejected(
+        ResultCode.invalid,
+        'Expected a revision and a body with session, grant and intent',
+      );
+    }
+    if (body['session'] != _id) {
+      return Result.rejected(ResultCode.wrongSession);
+    }
+
+    final grant = _grants[body['grant']];
+    if (grant == null) {
+      return Result.rejected(ResultCode.denied);
+    }
+    final KataIntent intent;
+    try {
+      intent = KataIntent.fromJson(body['intent']);
+    } on DecodeException catch (error) {
+      return Result.rejected(ResultCode.invalid, error.message);
+    }
+
+    final code = grant.apply(intent, revision: revision);
+    return switch (code) {
+      ResultCode.changed => Result.changed(_describe(grant)),
+      ResultCode.unchanged => Result.unchanged(_describe(grant)),
+      _ => Result.rejected(code),
+    };
+  }
+
+  /// Ends the session and revokes every grant in it. Safe to call again.
+  void revoke() {
+    _revoked = true;
+    _age.stop();
+    for (final grant in _grants.values) {
+      grant.revoke();
+    }
+  }
+}
 
 /// A complete absolute operation. Send [toJson] and retain the original
 /// session and revision on retries. A changed revision needs a new offer.
@@ -128,19 +315,11 @@ final class SelectionSession {
 
   static const version = 1;
   final SelectionPort _port;
-  final String _id = _newId();
+  final String _id = _newSessionId();
   final Stopwatch _age = Stopwatch()..start();
 
   /// Measured with elapsed time. Null keeps the session until revocation.
   final Duration? lifetime;
-
-  static String _newId() {
-    final random = Random.secure();
-    return List.generate(
-      16,
-      (_) => random.nextInt(256).toRadixString(16).padLeft(2, '0'),
-    ).join();
-  }
 
   ResultCode? get _closed {
     if (_port.isClosed) {
