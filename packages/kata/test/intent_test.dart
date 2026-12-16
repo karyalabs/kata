@@ -25,6 +25,7 @@ void main() {
       const RemoveTag('a'),
       const MoveGroup(by: 2, countEmpty: true),
       const HighlightChoice(groupId: 'draft', itemId: 'a'),
+      const RunCommand('tile.refresh'),
     ];
     for (final intent in intents) {
       final json = kataIntentFormat.encode(intent);

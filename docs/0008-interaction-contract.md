@@ -81,5 +81,15 @@ final session = AgentSession(
           "intent": {"type": "arrangement.grab", "id": "weather"}}}
 ```
 
-Selection, picker and arrangement offer grants today. `SelectionSession`
+Selection, picker, arrangement and commands offer grants today. `SelectionSession`
 remains for paging and batch edits until `AgentSession` covers them.
+
+## Commands
+
+`Commands` is a registry of named actions (`Command(id, label,
+description:, shortcut:, enabled:)`). `apply(RunCommand(id))` returns
+`unknown` or `disabled`, or records `lastRun` and advances the revision; the
+host performs the effect when it sees the accepted transition. `palette()`
+returns a command-mode `PickerController` whose commits run commands, and
+`grant(allowed:)` lets an agent run a named subset. Changing availability
+goes through `replaceCommands`, which updates palettes and closes grants.

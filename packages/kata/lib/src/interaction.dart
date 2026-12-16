@@ -175,6 +175,7 @@ final _intentDecoders = <String, _IntentDecoder>{
   ..._pickerIntentDecoders,
   ..._groupedIntentDecoders,
   ..._arrangementIntentDecoders,
+  ..._commandsIntentDecoders,
 };
 
 /// Strict field access for one intent body. Every field must be read
