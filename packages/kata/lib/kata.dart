@@ -3,12 +3,16 @@ import 'dart:collection';
 
 import 'package:kiso/kiso.dart';
 
-export 'package:kiso/kiso.dart' show ResultCode;
+export 'package:kiso/kiso.dart'
+    show DecodeException, Envelope, JsonMap, ResultCode;
 
+part 'src/arrangement.dart';
 part 'src/focus_graph.dart';
+part 'src/interaction.dart';
 part 'src/focus_order.dart';
 part 'src/grouped_cursor.dart';
 part 'src/picker.dart';
+part 'src/selection_intents.dart';
 part 'src/selection_set.dart';
 part 'src/spatial_focus.dart';
 
@@ -95,8 +99,8 @@ bool _sameRows(List<Choice> before, List<Choice> after) {
 /// The origin is diagnostic metadata, never an authorization credential.
 enum Origin { app, pointer, keyboard, accessibility, agent }
 
-/// Absolute writes are safe to retry. Toggle is reserved for local callers.
-enum SelectionAction {
+// The rule each intent resolves to. Relative moves resolve to a target first.
+enum _SelectionAction {
   select,
   deselect,
   toggle,
@@ -105,9 +109,6 @@ enum SelectionAction {
   clear,
   replace,
   setSelection,
-
-  /// Select every currently enabled choice in one local transition.
-  /// Preserve the cursor and clear the range anchor. Takes no target.
   selectAll,
 }
 
@@ -152,29 +153,15 @@ final class SelectionState {
   final Set<String> selected;
 }
 
-/// An attempted interaction. Rejections and no-ops reuse the old state.
-final class Transition {
-  const Transition._(
-    this.before,
-    this.after,
-    this.action,
-    this.target,
-    this.origin,
-    this.outcome,
-  );
-
-  final SelectionState before;
-  final SelectionState after;
-  final SelectionAction action;
-  final String? target;
-  final Origin origin;
-  final ResultCode outcome;
-}
+/// An attempted selection change. Rejections and no-ops reuse the old state.
+typedef SelectionTransition = Transition<SelectionState, SelectionIntent>;
 
 /// Multiple selection with independent keyboard highlight and range anchor.
 ///
 /// The owner disposes the controller. Observers are synchronous and read-only.
-final class SelectionController {
+final class SelectionController
+    with _Transitions<SelectionState, SelectionIntent>
+    implements Interaction<SelectionState, SelectionIntent> {
   /// Start at the first enabled row, independent of saved membership.
   /// Unknown or disabled initial IDs throw [ArgumentError].
   SelectionController(
@@ -204,29 +191,16 @@ final class SelectionController {
   int _generation = 0;
   late KataFocusOrder<String> _order;
   late SelectionState _state;
-  final _events = StreamController<Transition>.broadcast(sync: true);
-  bool _dispatching = false;
 
+  @override
   SelectionState get state => _state;
-  Stream<Transition> get events => _events.stream;
+
+  @override
+  int get revision => _state.revision;
 
   Choice? _choiceById(String? id) {
     final index = state.indexOf(id);
     return index == null ? null : _state.items[index];
-  }
-
-  /// Restore membership in one transition without moving the active row.
-  ///
-  /// Duplicate IDs collapse. Unknown or disabled IDs reject the entire write.
-  /// A changed value resets the range anchor. Replaying the same membership
-  /// in any order preserves an in-progress range.
-  ResultCode setSelection(Iterable<String> ids) {
-    return _apply(
-      SelectionAction.setSelection,
-      null,
-      Origin.app,
-      selection: ids.toSet(),
-    );
   }
 
   ResultCode? _invalidSelection(Set<String> ids, _IndexedChoices collection) {
@@ -251,9 +225,10 @@ final class SelectionController {
   ResultCode replaceItems(Iterable<Choice> items) {
     final indexed = _indexChoicePositions(items, previous: state._collection);
     return _apply(
-      SelectionAction.replace,
+      _SelectionAction.replace,
       null,
       Origin.app,
+      intent: null,
       replacement: indexed,
     );
   }
@@ -319,81 +294,98 @@ final class SelectionController {
     _order = order;
   }
 
-  /// Move by enabled positions, stopping at either end.
-  ResultCode move(
-    int delta, {
-    bool extend = false,
-    Origin origin = Origin.app,
-  }) {
-    final id = _order.move(state.active, delta);
-    return dispatch(
-      extend ? SelectionAction.extend : SelectionAction.highlight,
-      target: id,
-      origin: origin,
-    );
-  }
-
-  /// Move by [delta] displayed rows, counting disabled rows in the distance.
-  ///
-  /// If the destination is disabled, continue in the same direction to an
-  /// enabled row. Stop at the first or last enabled row without wrapping.
-  /// As with [move], [extend] selects only enabled rows from the anchor.
-  ResultCode moveByRows(
-    int delta, {
-    bool extend = false,
-    Origin origin = Origin.app,
-  }) {
-    return dispatch(
-      extend ? SelectionAction.extend : SelectionAction.highlight,
-      target: _order._moveByPosition(
-        state.active,
-        delta,
-        state._collection.positions,
-      ),
-      origin: origin,
-    );
-  }
-
-  /// Apply one local intent. Use [replaceItems] for host collection changes.
-  ResultCode dispatch(
-    SelectionAction action, {
-    String? target,
-    Origin origin = Origin.app,
-  }) {
+  /// Apply one local intent. Use [replaceItems] for host collection changes
+  /// and a scoped [SelectionPort] for agents.
+  @override
+  ResultCode apply(SelectionIntent intent, {Origin origin = Origin.app}) {
     if (origin == Origin.agent) {
       throw ArgumentError('Use a scoped SelectionPort for agent requests.');
     }
-    return _apply(action, target, origin);
+    return switch (intent) {
+      Highlight(:final id) => _apply(
+        _SelectionAction.highlight,
+        id,
+        origin,
+        intent: intent,
+      ),
+      Select(:final id) => _apply(
+        _SelectionAction.select,
+        id,
+        origin,
+        intent: intent,
+      ),
+      Deselect(:final id) => _apply(
+        _SelectionAction.deselect,
+        id,
+        origin,
+        intent: intent,
+      ),
+      Toggle(:final id) => _apply(
+        _SelectionAction.toggle,
+        id,
+        origin,
+        intent: intent,
+      ),
+      Extend(:final id) => _apply(
+        _SelectionAction.extend,
+        id,
+        origin,
+        intent: intent,
+      ),
+      MoveActive() => _apply(
+        intent.extend ? _SelectionAction.extend : _SelectionAction.highlight,
+        intent.countDisabled
+            ? _order._moveByPosition(
+                state.active,
+                intent.by,
+                state._collection.positions,
+              )
+            : _order.move(state.active, intent.by),
+        origin,
+        intent: intent,
+      ),
+      ClearSelection() => _apply(
+        _SelectionAction.clear,
+        null,
+        origin,
+        intent: intent,
+      ),
+      SelectAll() => _apply(
+        _SelectionAction.selectAll,
+        null,
+        origin,
+        intent: intent,
+      ),
+      SetSelection(:final ids) => _apply(
+        _SelectionAction.setSelection,
+        null,
+        origin,
+        intent: intent,
+        selection: ids,
+      ),
+      UpdateMembership() => throw ArgumentError(
+        'Use a scoped SelectionPort to update membership.',
+      ),
+    };
   }
 
   ResultCode _apply(
-    SelectionAction action,
+    _SelectionAction action,
     String? target,
     Origin origin, {
+    required SelectionIntent? intent,
     ResultCode? rejection,
     _IndexedChoices? replacement,
     Set<String>? selection,
     Map<String, bool>? membership,
   }) {
-    if (_events.isClosed) throw StateError('SelectionController disposed');
-    if (_dispatching) {
-      throw StateError('Cannot write from a selection observer');
-    }
+    _checkWritable();
     final before = state;
-    ResultCode finish(ResultCode result) {
-      _dispatching = true;
-      try {
-        _events.add(
-          Transition._(before, state, action, target, origin, result),
-        );
-      } finally {
-        _dispatching = false;
-      }
-      return result;
-    }
+    ResultCode finish(ResultCode result) =>
+        _emit(before, intent, origin, result);
 
     if (rejection != null) return finish(rejection);
-    if (action == SelectionAction.replace) {
+    if (action == _SelectionAction.replace) {
       return finish(
         replacement == null ? ResultCode.denied : _replace(replacement),
       );
@@ -404,7 +396,7 @@ final class SelectionController {
     if (membership != null) {
       return finish(_updateMembership(membership));
     }
-    if (action == SelectionAction.setSelection) {
+    if (action == _SelectionAction.setSelection) {
       if (selection == null) {
         return finish(ResultCode.denied);
       }
@@ -426,12 +418,12 @@ final class SelectionController {
             : _BitSetSelectionSet.fromIds(_order, selection),
       );
       return finish(ResultCode.changed);
-    } else if (action == SelectionAction.clear ||
-        action == SelectionAction.selectAll) {
+    } else if (action == _SelectionAction.clear ||
+        action == _SelectionAction.selectAll) {
       if (target != null) {
         throw ArgumentError('${action.name} takes no target');
       }
-      if (action == SelectionAction.clear) {
+      if (action == _SelectionAction.clear) {
         if (before.selected.isEmpty && anchor == null) {
           return finish(ResultCode.unchanged);
         }
@@ -454,18 +446,18 @@ final class SelectionController {
       if (!item.enabled) return finish(ResultCode.disabled);
       final id = item.id;
       switch (action) {
-        case SelectionAction.highlight:
+        case _SelectionAction.highlight:
           if (active == id) {
             return finish(ResultCode.unchanged);
           }
           _state = SelectionState._highlight(before, id);
           return finish(ResultCode.changed);
-        case SelectionAction.extend:
+        case _SelectionAction.extend:
           anchor ??= active ?? id;
           final (start, end) = _order._rangeBounds(anchor, id);
           next = _RangeSelectionSet(_order, start, end);
           active = id;
-        case SelectionAction.toggle:
+        case _SelectionAction.toggle:
           final index = _order._indices[id]!;
           final base = _asBitSet(before.selected);
           _state = SelectionState._(
@@ -476,7 +468,7 @@ final class SelectionController {
             base.withBit(index, add: !base.containsIndex(index)),
           );
           return finish(ResultCode.changed);
-        case SelectionAction.select:
+        case _SelectionAction.select:
           if (before.selected.contains(id)) {
             return finish(ResultCode.unchanged);
           }
@@ -489,7 +481,7 @@ final class SelectionController {
             _asBitSet(before.selected).withBit(index, add: true),
           );
           return finish(ResultCode.changed);
-        case SelectionAction.deselect:
+        case _SelectionAction.deselect:
           if (!before.selected.contains(id)) {
             return finish(ResultCode.unchanged);
           }
@@ -502,10 +494,10 @@ final class SelectionController {
             _asBitSet(before.selected).withBit(index, add: false),
           );
           return finish(ResultCode.changed);
-        case SelectionAction.clear:
-        case SelectionAction.selectAll:
-        case SelectionAction.setSelection:
-        case SelectionAction.replace:
+        case _SelectionAction.clear:
+        case _SelectionAction.selectAll:
+        case _SelectionAction.setSelection:
+        case _SelectionAction.replace:
           throw StateError('Collection actions were handled above');
       }
     }
@@ -561,11 +553,6 @@ final class SelectionController {
     }
     return _BitSetSelectionSet.empty(_order);
   }
-
-  void dispose() {
-    if (_dispatching) throw StateError('Cannot dispose from an observer');
-    unawaited(_events.close());
-  }
 }
 
 /// A visible choice and its next absolute write, if authorized.
@@ -573,7 +560,7 @@ typedef PortItem = ({
   String id,
   String label,
   bool selected,
-  SelectionAction? action,
+  TargetedSelectionIntent? action,
 });
 
 /// Host-owned capability. Only explicitly exposed items can be read or written.
@@ -632,7 +619,7 @@ final class SelectionPort {
   /// A revoked port, replaced collection or disposed owner closes access.
   bool get isClosed =>
       _revoked ||
-      _controller._events.isClosed ||
+      _controller.isDisposed ||
       _generation != _controller._generation;
 
   void revoke() => _revoked = true;
@@ -688,9 +675,9 @@ final class SelectionPort {
     for (var i = start; i < end; i++) {
       final item = state.items[_visibleIndices[i]];
       final selected = state.selected.contains(item.id);
-      SelectionAction? action;
+      TargetedSelectionIntent? action;
       if (item.enabled && _writable.contains(item.id)) {
-        action = selected ? SelectionAction.deselect : SelectionAction.select;
+        action = selected ? Deselect(item.id) : Select(item.id);
       }
       items.add((
         id: item.id,
@@ -714,7 +701,8 @@ final class SelectionPort {
             'label': item.label,
             'selected': item.selected,
             'actions': <String>[
-              if (item.action case final action?) action.name,
+              if (item.action case final action?)
+                action is Select ? 'select' : 'deselect',
             ],
           },
       ],
@@ -726,7 +714,7 @@ final class SelectionPort {
   /// Every ID must be writable and enabled. A rejection leaves the entire
   /// selection intact. Omitted rows, highlight and range anchor are preserved.
   /// An empty map at the current revision is unchanged. A live port emits
-  /// one [SelectionAction.setSelection] transition without a target ID.
+  /// one [UpdateMembership] transition.
   ResultCode setSelectedBatch(
     Map<String, bool> values, {
     required int revision,
@@ -745,9 +733,10 @@ final class SelectionPort {
         ? ResultCode.stale
         : null;
     return _controller._apply(
-      SelectionAction.setSelection,
+      _SelectionAction.setSelection,
       null,
       Origin.agent,
+      intent: UpdateMembership(membership),
       membership: membership,
       rejection: rejection,
     );
@@ -766,9 +755,10 @@ final class SelectionPort {
         ? ResultCode.stale
         : null;
     return _controller._apply(
-      selected ? SelectionAction.select : SelectionAction.deselect,
+      selected ? _SelectionAction.select : _SelectionAction.deselect,
       id,
       Origin.agent,
+      intent: selected ? Select(id) : Deselect(id),
       rejection: rejection,
     );
   }

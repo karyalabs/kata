@@ -123,7 +123,7 @@ void main() {
     );
     expect(tester.getSemantics(second), isSemantics(isSelected: false));
 
-    controller.setSelection(['b']);
+    controller.apply(SetSelection(['b']));
     await tester.pump();
 
     expect(node.hasPrimaryFocus, isTrue);
@@ -161,7 +161,7 @@ void main() {
     final c = make();
     addTearDown(c.dispose);
     final origins = <Origin>[];
-    c.events.listen((e) => origins.add(e.origin));
+    c.transitions.listen((e) => origins.add(e.origin));
     await tester.pumpWidget(host(c));
     await tester.pumpAndSettle();
     await tester.tap(find.textContaining('Locked'));
@@ -191,12 +191,12 @@ void main() {
   testWidgets('semantic focus preserves selection and the range anchor', (
     tester,
   ) async {
-    final controller = make()..dispatch(SelectionAction.toggle, target: 'a');
+    final controller = make()..apply(const Toggle('a'));
     addTearDown(controller.dispose);
     final node = FocusNode();
     addTearDown(node.dispose);
-    final events = <Transition>[];
-    controller.events.listen(events.add);
+    final events = <SelectionTransition>[];
+    controller.transitions.listen(events.add);
     await tester.pumpWidget(host(controller, node: node));
     await tester.pumpAndSettle();
     expect(
@@ -212,7 +212,7 @@ void main() {
     expect(controller.state.anchor, 'a');
     expect(controller.state.selected, {'a'});
     expect(events.single.origin, Origin.accessibility);
-    expect(events.single.action, SelectionAction.highlight);
+    expect(events.single.intent, const Highlight('c'));
   });
 
   testWidgets(
@@ -252,8 +252,8 @@ void main() {
   testWidgets('a semantic tap yields one accessibility event', (tester) async {
     final c = make();
     addTearDown(c.dispose);
-    final events = <Transition>[];
-    c.events.listen(events.add);
+    final events = <SelectionTransition>[];
+    c.transitions.listen(events.add);
     await tester.pumpWidget(host(c));
     await tester.pumpAndSettle();
     final node = tester.getSemantics(find.bySemanticsLabel('Last'));
@@ -271,7 +271,7 @@ void main() {
     await tester.pumpWidget(host(a));
     await tester.pumpWidget(host(b));
     await tester.pumpAndSettle();
-    a.move(1);
+    a.apply(const MoveActive(by: 1));
     expect(tester.binding.hasScheduledFrame, isFalse);
     SelectionPort(
       b,

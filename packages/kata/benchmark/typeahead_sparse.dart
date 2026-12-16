@@ -28,7 +28,7 @@ void _measureCold(int size, int? match) {
   ]);
   try {
     int run() {
-      controller.dispatch(SelectionAction.highlight, target: '0');
+      controller.apply(const Highlight('0'));
       // reset() intentionally keeps the index. A new instance starts cold.
       final search = ListTypeahead(controller);
       final timer = Stopwatch()..start();
@@ -56,7 +56,7 @@ void _measureSparse(SelectionController controller, int size) {
   final search = ListTypeahead(controller);
 
   int run() {
-    controller.dispatch(SelectionAction.highlight, target: '0');
+    controller.apply(const Highlight('0'));
     search.reset();
     final timer = Stopwatch()..start();
     for (var i = 0; i < count; i++) {
@@ -85,7 +85,7 @@ void _measureUnmatched(
   final search = ListTypeahead(controller);
 
   int run() {
-    controller.dispatch(SelectionAction.highlight, target: '$start');
+    controller.apply(Highlight('$start'));
     search.reset();
     final timer = Stopwatch()..start();
     for (var i = 0; i < count; i++) {

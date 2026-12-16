@@ -2,13 +2,12 @@ part of '../kata_flutter.dart';
 
 /// Supply these objects to a single-line [EditableText]. The binding owns
 /// both objects and handles submission from the software keyboard.
-typedef PickerInputBuilder =
-    Widget Function(
-      BuildContext context,
-      TextEditingController text,
-      FocusNode focus,
-      VoidCallback onEditingComplete,
-    );
+typedef PickerInputBuilder = Widget Function(
+  BuildContext context,
+  TextEditingController text,
+  FocusNode focus,
+  VoidCallback onEditingComplete,
+);
 
 /// The host draws the tag and localizes its removal action. The binding
 /// supplies focus, keyboard shortcuts, pointer and semantics activation.

@@ -25,11 +25,7 @@ void main() {
   test(
     'cycling wraps past disabled rows without disturbing the range anchor',
     () {
-      controller.dispatch(
-        SelectionAction.toggle,
-        target: 'a',
-        origin: Origin.keyboard,
-      );
+      controller.apply(const Toggle('a'), origin: Origin.keyboard);
       final anchor = controller.state.anchor;
 
       expect(type('M', 0), isTrue);
@@ -66,7 +62,7 @@ void main() {
     expect(controller.state.active, 'o');
 
     type('m', 200);
-    controller.move(-1, origin: Origin.keyboard);
+    controller.apply(const MoveActive(by: -1), origin: Origin.keyboard);
     type('o', 300);
     expect(controller.state.active, 'o');
   });
@@ -112,7 +108,7 @@ void main() {
       Choice('izmir', 'İzmir'),
       Choice('igdir', ' Iğdır'),
     ]);
-    controller.dispatch(SelectionAction.toggle, target: 'a');
+    controller.apply(const Toggle('a'));
     search = ListTypeahead(
       controller,
       normalize: (text) =>
@@ -151,7 +147,7 @@ void main() {
   });
 
   test('a replacement during normalization cannot redirect a match', () {
-    controller.dispatch(SelectionAction.highlight, target: 'o');
+    controller.apply(const Highlight('o'));
     search = ListTypeahead(
       controller,
       normalize: (text) {
@@ -218,7 +214,7 @@ void main() {
             _ => 'Atlas',
           }, enabled: i != 600),
       ]);
-      controller.dispatch(SelectionAction.highlight, target: '300');
+      controller.apply(const Highlight('300'));
       expect(type('z', 0), isTrue);
       expect(controller.state.active, '557');
       expect(type('z', 100), isTrue);
@@ -253,7 +249,7 @@ void main() {
     ]);
     expect(type('z', 0), isTrue);
     expect(controller.state.active, '300');
-    controller.dispatch(SelectionAction.highlight, target: '600');
+    controller.apply(const Highlight('600'));
     expect(type('z', 100), isTrue);
     expect(controller.state.active, '1000');
     expect(type('z', 200), isTrue);
@@ -269,7 +265,7 @@ void main() {
     ]);
 
     expect(type('z', 0), isTrue);
-    controller.dispatch(SelectionAction.highlight, target: '${size - 1}');
+    controller.apply(const Highlight('${size - 1}'));
 
     expect(type('z', 100), isTrue);
     expect(controller.state.active, '0');
@@ -292,13 +288,13 @@ void main() {
     expect(controller.state.active, 'tabs');
 
     // Start each search far enough away to exercise its own index.
-    controller.dispatch(SelectionAction.highlight, target: '0');
+    controller.apply(const Highlight('0'));
     expect(type('f', 2400), isTrue);
     expect(controller.state.active, 'nbsp');
-    controller.dispatch(SelectionAction.highlight, target: '0');
+    controller.apply(const Highlight('0'));
     expect(type('d', 3200), isTrue);
     expect(controller.state.active, 'spaces');
-    controller.dispatch(SelectionAction.highlight, target: '0');
+    controller.apply(const Highlight('0'));
     expect(type('e', 4000), isTrue);
     expect(controller.state.active, 'tabs');
   });
@@ -320,14 +316,14 @@ void main() {
     expect(controller.state.active, 'kelvin');
 
     // Wrap through the long run of ASCII rows before matching again.
-    controller.dispatch(SelectionAction.highlight, target: '0');
+    controller.apply(const Highlight('0'));
 
     expect(type('é', 3200), isTrue);
     expect(controller.state.active, 'etoile');
-    controller.dispatch(SelectionAction.highlight, target: '0');
+    controller.apply(const Highlight('0'));
     expect(type('i', 4000), isTrue);
     expect(controller.state.active, 'istanbul');
-    controller.dispatch(SelectionAction.highlight, target: '0');
+    controller.apply(const Highlight('0'));
     expect(type('k', 4800), isTrue);
     expect(controller.state.active, 'kelvin');
   });

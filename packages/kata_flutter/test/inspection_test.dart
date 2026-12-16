@@ -91,7 +91,7 @@ void main() {
     await mount(inner, first);
     final id = inner.targets.single;
     expect(outer.targets, isEmpty);
-    first.dispatch(SelectionAction.toggle, target: 'a');
+    first.apply(const Toggle('a'));
     await mount(inner, first);
     expect(inner.read(id)!.history, hasLength(1));
 
@@ -108,9 +108,6 @@ void main() {
     await tester.pumpWidget(const SizedBox());
     expect(inner.targets, isEmpty);
     expect(outer.targets, isEmpty);
-    expect(
-      second.dispatch(SelectionAction.toggle, target: 'b'),
-      ResultCode.changed,
-    );
+    expect(second.apply(const Toggle('b')), ResultCode.changed);
   });
 }

@@ -13,10 +13,10 @@ void main() {
   test('a label change shares ordinals even during event delivery', () {
     final list = SelectionController(_original);
     addTearDown(list.dispose);
-    list.dispatch(SelectionAction.selectAll);
+    list.apply(const SelectAll());
     late InspectionSnapshot during;
     late int id;
-    final subscription = list.events.listen(
+    final subscription = list.transitions.listen(
       (_) => during = inspector.read(id)!,
     );
     addTearDown(subscription.cancel);

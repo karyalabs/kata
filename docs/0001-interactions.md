@@ -127,9 +127,9 @@ Kata compares the normalized prefix with normalized, left-trimmed labels.
 A key mapped to an empty string is ignored. Keep the callback stable across
 builds. Changing it starts a fresh prefix without moving the cursor.
 
-For a page of fixed-height rows, pass the signed number of whole rows to
-`SelectionController.moveByRows`. In a list with A, disabled B, C and D,
-`moveByRows(2)` from A lands on C. The arrow-style `move(2)` lands on D.
+For a page of fixed-height rows, apply `MoveActive(by: rows,
+countDisabled: true)`. In a list with A, disabled B, C and D, that lands on
+C from A with `by: 2`. The arrow-style `MoveActive(by: 2)` lands on D.
 A disabled destination advances to the next enabled row in the direction
 of travel. Both operations stop at the edges and support `extend: true`.
 
@@ -180,7 +180,7 @@ final projects = SelectionController(
   const [Choice('atlas', 'Atlas'), Choice('orbit', 'Orbit')],
   initialSelection: ['orbit'],
 );
-projects.setSelection(['orbit', 'atlas']);
+projects.apply(SetSelection(['orbit', 'atlas']));
 final saved = projects.state;
 print(saved.selected.toList()); // [atlas, orbit]
 
@@ -205,7 +205,7 @@ Scoped ports remain open and must read again before writing.
 
 ## Selecting a finite collection
 
-Dispatch `SelectionAction.selectAll` without a target to select every
+Apply `SelectAll()` to select every
 enabled choice in the current collection. The active row stays put, and
 the next Shift gesture starts a new range there. Later additions remain
 unselected. The action has no effect on rows that the controller has never

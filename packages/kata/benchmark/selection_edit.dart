@@ -13,13 +13,13 @@ void main() {
 void _measureSelectionToggle(List<Choice> items, int size) {
   final controller = SelectionController(items);
   try {
-    controller.dispatch(SelectionAction.selectAll);
+    controller.apply(const SelectAll());
     final last = '${size - 1}';
 
     int run() {
       final timer = Stopwatch()..start();
       for (var i = 0; i < 20; i++) {
-        controller.dispatch(SelectionAction.toggle, target: last);
+        controller.apply(Toggle(last));
       }
       timer.stop();
       return timer.elapsedMicroseconds;
@@ -39,12 +39,12 @@ void _measureSelectAllAndExtend(List<Choice> items, int size) {
   final controller = SelectionController(items);
   try {
     int run() {
-      controller.dispatch(SelectionAction.clear);
-      controller.move(-(size - 1));
+      controller.apply(const ClearSelection());
+      controller.apply(MoveActive(by: -(size - 1)));
       final timer = Stopwatch()..start();
       for (var i = 0; i < 10; i++) {
-        controller.move(size - 1, extend: true);
-        controller.dispatch(SelectionAction.selectAll);
+        controller.apply(MoveActive(by: size - 1, extend: true));
+        controller.apply(const SelectAll());
       }
       timer.stop();
       return timer.elapsedMicroseconds;

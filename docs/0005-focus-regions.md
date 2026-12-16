@@ -133,7 +133,7 @@ void main() {
         ),
       ],
     ),
-  )..focus('catalog');
+  )..apply(const FocusOn('catalog'));
 
   catalog.move(FocusDirection.right); // Night Swim
   catalog.move(FocusDirection.down); // After Rain

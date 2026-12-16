@@ -25,7 +25,7 @@ void main() {
   );
   final offer = session.snapshot().items.first.request!;
   final queued = jsonEncode(offer);
-  list.move(1, origin: Origin.keyboard);
+  list.apply(const MoveActive(by: 1), origin: Origin.keyboard);
   final result = session.apply(jsonDecode(queued));
   assert(result == ResultCode.stale);
   session.revoke();

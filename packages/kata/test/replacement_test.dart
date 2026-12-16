@@ -12,7 +12,7 @@ void main() {
   setUp(() {
     list = SelectionController([a, b, c]);
     addTearDown(list.dispose);
-    list.dispatch(SelectionAction.toggle, target: 'b');
+    list.apply(const Toggle('b'));
   });
 
   test(
@@ -23,7 +23,7 @@ void main() {
       expect(original.indexOf(null), isNull);
       expect(original.indexOf('absent'), isNull);
 
-      list.move(1);
+      list.apply(const MoveActive(by: 1));
       final moved = list.state;
       expect(moved.indexOf(moved.active), 2);
       list.replaceItems([locked, c]);
@@ -38,8 +38,8 @@ void main() {
 
   test('reordering keeps the active ID, anchor and enabled selections', () {
     final before = list.state;
-    final events = <Transition>[];
-    list.events.listen(events.add);
+    final events = <SelectionTransition>[];
+    list.transitions.listen(events.add);
     list.replaceItems([c, a, b]);
     expect(list.state.active, 'b');
     expect(list.state.anchor, 'b');
@@ -47,13 +47,13 @@ void main() {
     expect(events.single.before, same(before));
     expect(events.single.after.revision, before.revision + 1);
     expect(before.items, [a, b, c]);
-    list.move(-1, extend: true);
+    list.apply(const MoveActive(by: -1, extend: true));
     expect(list.state.selected, {'a', 'b'});
   });
 
   test('each snapshot iterates selections in its own display order', () {
-    list.dispatch(SelectionAction.select, target: 'c');
-    list.dispatch(SelectionAction.select, target: 'a');
+    list.apply(const Select('c'));
+    list.apply(const Select('a'));
     final original = list.state;
 
     list.replaceItems([c, a, b]);
@@ -72,7 +72,7 @@ void main() {
       expect(list.state.active, 'c');
       expect(list.state.anchor, isNull);
       expect(list.state.selected, isEmpty);
-      list.move(1);
+      list.apply(const MoveActive(by: 1));
       list.replaceItems([c, locked]);
       expect(list.state.active, 'c');
     },
@@ -100,7 +100,6 @@ void main() {
       list.replaceItems([const Choice('a', 'First'), b, c]),
       ResultCode.unchanged,
     );
-    expect(list.dispatch(SelectionAction.replace), ResultCode.denied);
     expect(list.state, same(before));
     expect(port.isClosed, isFalse);
   });
@@ -122,7 +121,7 @@ void main() {
     addTearDown(inspector.dispose);
     late int id;
     InspectionSnapshot? during;
-    list.events.listen((_) {
+    list.transitions.listen((_) {
       during = inspector.read(id);
     });
     id = inspector.watchSelection(list);

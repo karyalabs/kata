@@ -9,7 +9,7 @@ void main() {
     ]);
     try {
       _measure(controller);
-      controller.move(size - 1, extend: true);
+      controller.apply(MoveActive(by: size - 1, extend: true));
       _measure(controller);
     } finally {
       controller.dispose();
@@ -25,7 +25,7 @@ void _measure(SelectionController controller) {
     final timer = Stopwatch()..start();
     for (var i = 0; i < moves; i++) {
       final delta = i.isEven ? direction : -direction;
-      if (controller.move(delta, origin: Origin.keyboard) !=
+      if (controller.apply(MoveActive(by: delta), origin: Origin.keyboard) !=
           ResultCode.changed) {
         throw StateError('Expected a different highlighted row');
       }

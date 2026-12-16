@@ -264,15 +264,16 @@ final class InteractionInspector {
     final target = _register(controller.state.items, readFocus);
     target.snapshot = ({required summary}) =>
         target.selection(controller.state, summary: summary);
-    target.subscription = controller.events.listen((event) {
+    target.subscription = controller.transitions.listen((event) {
       if (event.before.items != event.after.items) {
         target.index(event.after.items);
       }
+      final (action, id) = _describe(event);
       target.record(
-        action: event.action.name,
+        action: action,
         origin: event.origin,
-        outcome: event.outcome,
-        id: event.target,
+        outcome: event.result,
+        id: id,
         before: event.before.revision,
         after: event.after.revision,
       );
@@ -504,16 +505,11 @@ class _Target {
       visible: _visible,
       selected: _selected,
       actions: [
-        for (final action in SelectionAction.values.where(
-          (action) =>
-              action != SelectionAction.replace &&
-              action != SelectionAction.setSelection,
-        ))
-          if (action == SelectionAction.clear ||
-              (action == SelectionAction.selectAll && _enabled.isNotEmpty))
-            InspectionAction._(action.name, const [])
-          else if (_enabled.isNotEmpty)
-            InspectionAction._(action.name, _enabled, _enabledCount),
+        if (_enabled.isNotEmpty)
+          for (final action in _targetedActions)
+            InspectionAction._(action, _enabled, _enabledCount),
+        const InspectionAction._('clear', []),
+        if (_enabled.isNotEmpty) const InspectionAction._('selectAll', []),
       ],
       history: _history,
     );
@@ -565,4 +561,32 @@ class _Target {
       history: _history,
     );
   }
+}
+
+const _targetedActions = [
+  'select',
+  'deselect',
+  'toggle',
+  'extend',
+  'highlight',
+];
+
+// Inspection keeps its own short action names, independent of the intent
+// wire types. A relative move records the row it reached.
+(String, String?) _describe(SelectionTransition event) {
+  return switch (event.intent) {
+    null => ('replace', null),
+    Highlight(:final id) => ('highlight', id),
+    Select(:final id) => ('select', id),
+    Deselect(:final id) => ('deselect', id),
+    Toggle(:final id) => ('toggle', id),
+    Extend(:final id) => ('extend', id),
+    MoveActive(:final extend) => (
+      extend ? 'extend' : 'highlight',
+      event.result.isAccepted ? event.after.active : null,
+    ),
+    ClearSelection() => ('clear', null),
+    SelectAll() => ('selectAll', null),
+    SetSelection() || UpdateMembership() => ('setSelection', null),
+  };
 }

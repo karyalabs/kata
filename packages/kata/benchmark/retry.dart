@@ -8,18 +8,14 @@ void main() {
     ]);
     final port = SelectionPort(list, visible: [last], writable: [last]);
     try {
-      list.dispatch(SelectionAction.selectAll);
+      list.apply(const SelectAll());
       final revision = list.state.revision;
       _measure(
         size,
         'select',
         () => port.setSelected(last, selected: true, revision: revision),
       );
-      _measure(
-        size,
-        'selectAll',
-        () => list.dispatch(SelectionAction.selectAll),
-      );
+      _measure(size, 'selectAll', () => list.apply(const SelectAll()));
 
       port.setSelected(last, selected: false, revision: revision);
       final nextRevision = list.state.revision;

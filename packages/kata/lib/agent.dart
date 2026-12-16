@@ -211,7 +211,7 @@ final class SelectionSession {
     if (item.action == null) {
       return null;
     }
-    final selected = item.action == SelectionAction.select;
+    final selected = item.action is Select;
     return SelectionRequest._(_id, revision, item.id, selected);
   }
 

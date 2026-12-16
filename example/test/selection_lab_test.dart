@@ -12,10 +12,10 @@ void main() {
 
   test('a navigation change invalidates the queued revision', () {
     lab.request();
-    lab.controller.move(1, origin: Origin.keyboard);
+    lab.controller.apply(const MoveActive(by: 1), origin: Origin.keyboard);
     lab.request();
 
-    expect(lab.history.first.outcome, ResultCode.stale);
+    expect(lab.history.first.result, ResultCode.stale);
     expect(lab.controller.state.selected, isEmpty);
     expect(lab.status, contains('Rejected'));
     expect(lab.requestLabel, 'Queue Orbit request');
@@ -36,7 +36,7 @@ void main() {
 
   test('both views see the four most recent transitions in reverse order', () {
     for (var step = 0; step < 5; step++) {
-      lab.controller.dispatch(SelectionAction.toggle, target: 'atlas');
+      lab.controller.apply(const Toggle('atlas'));
     }
 
     expect(lab.history.map((event) => event.after.revision), [5, 4, 3, 2]);

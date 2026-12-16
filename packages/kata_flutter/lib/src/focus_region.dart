@@ -136,9 +136,9 @@ class _KataFocusRegionState extends State<KataFocusRegion> {
     if (current != _expected) {
       _expected = null;
       if (anchor == null) {
-        _graph.blur();
+        _graph.apply(const Blur(), origin: Origin.keyboard);
       } else {
-        _graph.focus(anchor.id);
+        _graph.apply(FocusOn(anchor.id), origin: Origin.keyboard);
       }
     }
   }
@@ -228,7 +228,7 @@ class _KataFocusRegionState extends State<KataFocusRegion> {
       // Record the old order while its groups are still mounted.
       _sync(oldWidget);
       if (_graph.focused != source) {
-        _graph.focus(source);
+        _graph.apply(FocusOn(source));
       }
     }
     _updateGroups();
@@ -336,9 +336,9 @@ class _KataFocusRegionState extends State<KataFocusRegion> {
 
     _sync(widget);
     if (_graph.focused != id) {
-      _graph.focus(id);
+      _graph.apply(FocusOn(id));
     }
-    final move = _graph.move(direction);
+    final move = _graph.move(direction, origin: Origin.keyboard);
     final target = _anchors[move.focused]?.entry;
     _expected = target;
     if (move.outcome == ResultCode.changed) {

@@ -4,7 +4,7 @@ import 'package:test/test.dart';
 void main() {
   late SelectionController list;
   late SelectionPort port;
-  late List<Transition> events;
+  late List<SelectionTransition> events;
 
   setUp(() {
     list = SelectionController(const [
@@ -15,15 +15,15 @@ void main() {
       Choice('b', 'Last'),
     ]);
     addTearDown(list.dispose);
-    list.dispatch(SelectionAction.toggle, target: 'hidden');
-    list.move(2, extend: true);
+    list.apply(const Toggle('hidden'));
+    list.apply(const MoveActive(by: 2, extend: true));
     port = SelectionPort(
       list,
       visible: ['a', 'b', 'read', 'off'],
       writable: ['a', 'b', 'off'],
     );
     events = [];
-    list.events.listen(events.add);
+    list.transitions.listen(events.add);
   });
 
   test('a mixed write preserves hidden and read-only rows and range state', () {
@@ -36,14 +36,13 @@ void main() {
     edits.clear();
     final change = events.single;
     expect(change.origin, Origin.agent);
-    expect(change.action, SelectionAction.setSelection);
-    expect(change.target, isNull);
+    expect(change.intent, isA<UpdateMembership>());
     expect(change.after.revision, before.revision + 1);
     expect(list.state.active, 'b');
     expect(list.state.anchor, 'hidden');
     expect(list.state.selected, orderedEquals(['a', 'hidden', 'read']));
     expect(before.selected, orderedEquals(['hidden', 'read', 'b']));
-    list.move(-1, extend: true);
+    list.apply(const MoveActive(by: -1, extend: true));
     expect(list.state.selected, orderedEquals(['hidden', 'read']));
   });
 
@@ -100,7 +99,7 @@ void main() {
     }, revision: empty.revision);
     expect(large.state.selected, orderedEquals(ids));
     expect(empty.selected, isEmpty);
-    large.dispatch(SelectionAction.selectAll);
+    large.apply(const SelectAll());
     final full = large.state;
     grant.setSelectedBatch({
       for (final id in ids) id: false,

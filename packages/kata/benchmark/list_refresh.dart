@@ -12,7 +12,7 @@ void main() {
     final list = SelectionController(rows);
     final inspector = InteractionInspector();
     try {
-      list.dispatch(SelectionAction.selectAll);
+      list.apply(const SelectAll());
       final direct = _measure(list, rows, renamed);
       final target = inspector.watchSelection(list);
       final watched = _measure(

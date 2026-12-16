@@ -29,8 +29,8 @@ void main() {
 
   test('cursor and anchor positions follow rows while numbers stay stable', () {
     final id = inspector.watchSelection(list);
-    list.dispatch(SelectionAction.toggle, target: 'private-one');
-    list.move(1);
+    list.apply(const Toggle('private-one'));
+    list.apply(const MoveActive(by: 1));
     final before = inspector.read(id)!;
     expect(before.activePosition, 3);
     expect(before.anchorPosition, 1);
@@ -203,7 +203,7 @@ void main() {
 
     final id = inspector.watchSelection(list, readFocus: readFocus);
     final other = inspector.watchPicker(picker, readFocus: readFocus);
-    list.move(1);
+    list.apply(const MoveActive(by: 1));
     picker.open();
     expect(reads, 0);
 
@@ -219,11 +219,11 @@ void main() {
   test('cursor movement reuses ordinals but samples focus and history', () {
     var focused = false;
     final id = inspector.watchSelection(list, readFocus: () => focused);
-    list.dispatch(SelectionAction.selectAll);
+    list.apply(const SelectAll());
     final before = inspector.read(id)!;
 
     focused = true;
-    list.move(1);
+    list.apply(const MoveActive(by: 1));
     final after = inspector.read(id)!;
     expect(after.active, 3);
     expect(after.hasFocus, isTrue);
@@ -234,7 +234,7 @@ void main() {
     expect(after.actions.first.targets, same(before.actions.first.targets));
     expect(after.visible.clear, throwsUnsupportedError);
 
-    list.dispatch(SelectionAction.toggle, target: 'private-one');
+    list.apply(const Toggle('private-one'));
     final toggled = inspector.read(id)!;
     expect(toggled.visible, same(after.visible));
     expect(toggled.selected, [3]);
@@ -272,14 +272,14 @@ void main() {
   test('replacement refreshes ordinals even during earlier event delivery', () {
     late int id;
     late InspectionSnapshot during;
-    final subscription = list.events.listen((event) {
-      if (event.action == SelectionAction.replace) {
+    final subscription = list.transitions.listen((event) {
+      if (event.intent == null) {
         during = inspector.read(id)!;
       }
     });
     addTearDown(subscription.cancel);
     id = inspector.watchSelection(list);
-    list.dispatch(SelectionAction.selectAll);
+    list.apply(const SelectAll());
     final before = inspector.read(id)!;
 
     list.replaceItems(const [
@@ -348,10 +348,10 @@ void main() {
     'bounded history includes no-ops and rejections without advancing state',
     () {
       final id = inspector.watchSelection(list);
-      list.dispatch(SelectionAction.toggle, target: 'private-one');
+      list.apply(const Toggle('private-one'));
       final first = inspector.read(id)!;
-      list.dispatch(SelectionAction.select, target: 'private-one');
-      list.dispatch(SelectionAction.toggle, target: 'private-two');
+      list.apply(const Select('private-one'));
+      list.apply(const Toggle('private-two'));
       final last = inspector.read(id)!;
 
       expect(first.anchor, 1);
@@ -377,7 +377,7 @@ void main() {
         first,
         readFocus: () => fail('No read after controller disposal'),
       );
-      final done = first.events.drain<void>();
+      final done = first.transitions.drain<void>();
       first.dispose();
       await done;
       expect(inspector.read(id), isNull);
@@ -390,7 +390,7 @@ void main() {
 
   test('saved values update inspection without offering a bulk write', () {
     final id = inspector.watchSelection(list);
-    list.setSelection(['private-three']);
+    list.apply(SetSelection(['private-three']));
 
     final snapshot = inspector.read(id)!;
     expect(snapshot.selected, [3]);
@@ -412,7 +412,7 @@ void main() {
     expect(inspector.targets, isEmpty);
     expect(() => inspector.watchPicker(picker), throwsStateError);
     expect(picker.open(), ResultCode.changed);
-    expect(list.move(1), ResultCode.changed);
+    expect(list.apply(const MoveActive(by: 1)), ResultCode.changed);
   });
 
   test('zero retains only current state and negative limits are rejected', () {

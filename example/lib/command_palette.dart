@@ -130,9 +130,8 @@ class _CommandPaletteState extends State<CommandPalette> {
         ),
         ColoredBox(color: colors.panel, child: parts.input!),
         Flexible(
-          child: PickerView(
-            colors,
-          ).results(parts, empty: 'No matching commands'),
+          child: PickerView(colors)
+              .results(parts, empty: 'No matching commands'),
         ),
       ],
     );

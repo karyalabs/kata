@@ -19,22 +19,18 @@ void main() {
   test(
     'one keyboard intent selects enabled rows and resets range selection',
     () {
-      list.dispatch(SelectionAction.toggle, target: 'atlas');
-      list.move(1);
+      list.apply(const Toggle('atlas'));
+      list.apply(const MoveActive(by: 1));
       final before = list.state;
-      final events = <Transition>[];
-      final subscription = list.events.listen(events.add);
+      final events = <SelectionTransition>[];
+      final subscription = list.transitions.listen(events.add);
       addTearDown(subscription.cancel);
 
-      final outcome = list.dispatch(
-        SelectionAction.selectAll,
-        origin: Origin.keyboard,
-      );
+      final outcome = list.apply(const SelectAll(), origin: Origin.keyboard);
 
       expect(outcome, ResultCode.changed);
-      expect(events.single.action, SelectionAction.selectAll);
+      expect(events.single.intent, const SelectAll());
       expect(events.single.origin, Origin.keyboard);
-      expect(events.single.target, isNull);
       expect(events.single.before, same(before));
       expect(list.state.revision, before.revision + 1);
       expect(list.state.selected, {'atlas', 'orbit', 'mesa'});
@@ -42,28 +38,28 @@ void main() {
       expect(list.state.anchor, isNull);
 
       final selected = list.state;
-      expect(list.dispatch(SelectionAction.selectAll), ResultCode.unchanged);
+      expect(list.apply(const SelectAll()), ResultCode.unchanged);
       expect(list.state, same(selected));
-      list.move(1, extend: true);
+      list.apply(const MoveActive(by: 1, extend: true));
       expect(list.state.selected, {'orbit', 'mesa'});
     },
   );
 
   test('full membership still clears an anchor exactly once', () {
-    list.move(2, extend: true);
+    list.apply(const MoveActive(by: 2, extend: true));
     expect(list.state.anchor, 'atlas');
     expect(list.state.selected, {'atlas', 'orbit', 'mesa'});
-    final events = <Transition>[];
-    final subscription = list.events.listen(events.add);
+    final events = <SelectionTransition>[];
+    final subscription = list.transitions.listen(events.add);
     addTearDown(subscription.cancel);
 
-    expect(list.dispatch(SelectionAction.selectAll), ResultCode.changed);
+    expect(list.apply(const SelectAll()), ResultCode.changed);
     final cleared = list.state;
     expect(cleared.anchor, isNull);
     expect(cleared.active, 'mesa');
-    expect(list.dispatch(SelectionAction.selectAll), ResultCode.unchanged);
+    expect(list.apply(const SelectAll()), ResultCode.unchanged);
     expect(list.state, same(cleared));
-    expect(events.map((event) => event.outcome), [
+    expect(events.map((event) => event.result), [
       ResultCode.changed,
       ResultCode.unchanged,
     ]);
@@ -71,15 +67,15 @@ void main() {
   });
 
   test('scoped no-ops preserve a range and still report each attempt', () {
-    list.move(1, extend: true);
+    list.apply(const MoveActive(by: 1, extend: true));
     final before = list.state;
     final port = SelectionPort(
       list,
       visible: ['atlas', 'mesa'],
       writable: ['atlas', 'mesa'],
     );
-    final events = <Transition>[];
-    final subscription = list.events.listen(events.add);
+    final events = <SelectionTransition>[];
+    final subscription = list.transitions.listen(events.add);
     addTearDown(subscription.cancel);
 
     for (final (id, selected) in [('atlas', true), ('mesa', false)]) {
@@ -89,13 +85,13 @@ void main() {
       );
     }
     expect(list.state, same(before));
-    expect(events.map((event) => event.action), [
-      SelectionAction.select,
-      SelectionAction.deselect,
+    expect(events.map((event) => event.intent), [
+      isA<Select>(),
+      isA<Deselect>(),
     ]);
     for (final event in events) {
       expect(event.origin, Origin.agent);
-      expect(event.outcome, ResultCode.unchanged);
+      expect(event.result, ResultCode.unchanged);
       expect(event.before, same(before));
       expect(event.after, same(before));
     }
@@ -111,36 +107,32 @@ void main() {
   });
 
   test('select all applies only to the current collection', () {
-    list.dispatch(SelectionAction.selectAll);
+    list.apply(const SelectAll());
     list.replaceItems(const [..._projects, Choice('nova', 'Nova')]);
     expect(list.state.selected, {'atlas', 'orbit', 'mesa'});
 
     list.replaceItems(const [_archived]);
-    expect(list.dispatch(SelectionAction.selectAll), ResultCode.unchanged);
+    expect(list.apply(const SelectAll()), ResultCode.unchanged);
     expect(list.state.selected, isEmpty);
     expect(list.state.active, isNull);
   });
 
-  test('bulk selection is local and takes no row target', () {
+  test('bulk selection is local to the app', () {
     final port = SelectionPort(list, visible: ['atlas'], writable: ['atlas']);
     final offer = port.read();
-    expect(offer.items.single.action, SelectionAction.select);
+    expect(offer.items.single.action, isA<Select>());
     expect(
-      () => list.dispatch(SelectionAction.selectAll, target: 'atlas'),
-      throwsArgumentError,
-    );
-    expect(
-      () => list.dispatch(SelectionAction.selectAll, origin: Origin.agent),
+      () => list.apply(const SelectAll(), origin: Origin.agent),
       throwsArgumentError,
     );
     expect(list.state.selected, isEmpty);
 
-    list.dispatch(SelectionAction.selectAll);
+    list.apply(const SelectAll());
     expect(
       port.setSelected('atlas', selected: false, revision: offer.revision),
       ResultCode.stale,
     );
-    expect(port.read().items.single.action, SelectionAction.deselect);
+    expect(port.read().items.single.action, isA<Deselect>());
   });
 
   test('inspection offers one list action only while eligible rows exist', () {

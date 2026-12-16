@@ -300,63 +300,60 @@ void main() {
     },
   );
 
-  test(
-    'DOM visibility, selection and active attributes stay exact across diff updates',
-    () {
-      final picker = _mount(
-        'diff',
-        mode: PickerMode.multiple,
-        choices: const [
-          Choice('atlas', 'Atlas'),
-          Choice('orbit', 'Orbit'),
-          Choice('lumen', 'Lumen', enabled: false),
-          Choice('mesa', 'Mesa'),
-        ],
-      );
+  test('DOM visibility, selection and active attributes stay exact across diff updates', () {
+    final picker = _mount(
+      'diff',
+      mode: PickerMode.multiple,
+      choices: const [
+        Choice('atlas', 'Atlas'),
+        Choice('orbit', 'Orbit'),
+        Choice('lumen', 'Lumen', enabled: false),
+        Choice('mesa', 'Mesa'),
+      ],
+    );
 
-      picker.open();
-      _expectDomMatchesState('diff', picker);
+    picker.open();
+    _expectDomMatchesState('diff', picker);
 
-      picker.move(1);
-      _expectDomMatchesState('diff', picker);
+    picker.move(1);
+    _expectDomMatchesState('diff', picker);
 
-      picker.commit();
-      _expectDomMatchesState('diff', picker);
+    picker.commit();
+    _expectDomMatchesState('diff', picker);
 
-      picker.search('e');
-      _expectDomMatchesState('diff', picker);
+    picker.search('e');
+    _expectDomMatchesState('diff', picker);
 
-      picker.search('mes');
-      _expectDomMatchesState('diff', picker);
+    picker.search('mes');
+    _expectDomMatchesState('diff', picker);
 
-      picker.search('lumen');
-      _expectDomMatchesState('diff', picker);
+    picker.search('lumen');
+    _expectDomMatchesState('diff', picker);
 
-      picker.search('xyz');
-      _expectDomMatchesState('diff', picker);
+    picker.search('xyz');
+    _expectDomMatchesState('diff', picker);
 
-      // Remove a hidden selection while filtered, then widen again.
-      picker.remove('orbit');
-      picker.search('');
-      _expectDomMatchesState('diff', picker);
+    // Remove a hidden selection while filtered, then widen again.
+    picker.remove('orbit');
+    picker.search('');
+    _expectDomMatchesState('diff', picker);
 
-      picker.commit(target: 'atlas');
-      picker.dismiss();
-      _expectDomMatchesState('diff', picker);
+    picker.commit(target: 'atlas');
+    picker.dismiss();
+    _expectDomMatchesState('diff', picker);
 
-      // Selection edits while closed still sync attributes on reopen.
-      picker.setSelection(['mesa']);
-      picker.open();
-      _expectDomMatchesState('diff', picker);
+    // Selection edits while closed still sync attributes on reopen.
+    picker.setSelection(['mesa']);
+    picker.open();
+    _expectDomMatchesState('diff', picker);
 
-      picker.replaceItems(const [Choice('lumen', 'Lumen', enabled: false)]);
-      _expectDomMatchesState('diff', picker);
+    picker.replaceItems(const [Choice('lumen', 'Lumen', enabled: false)]);
+    _expectDomMatchesState('diff', picker);
 
-      picker.replaceItems(const [
-        Choice('mesa', 'Mesa Updated'),
-        Choice('nova', 'Nova'),
-      ]);
-      _expectDomMatchesState('diff', picker);
-    },
-  );
+    picker.replaceItems(const [
+      Choice('mesa', 'Mesa Updated'),
+      Choice('nova', 'Nova'),
+    ]);
+    _expectDomMatchesState('diff', picker);
+  });
 }

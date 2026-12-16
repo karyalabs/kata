@@ -15,37 +15,34 @@ PickerController createPicker(PickerMode mode) {
 }
 
 void main() {
-  test(
-    'visible positions stay with their snapshot across filtering and replacement',
-    () {
-      final picker = createPicker(PickerMode.multiple);
-      expect(picker.state.visibleIndexOf('atlas'), isNull);
+  test('visible positions stay with their snapshot across filtering and replacement', () {
+    final picker = createPicker(PickerMode.multiple);
+    expect(picker.state.visibleIndexOf('atlas'), isNull);
 
-      picker.open();
-      final all = picker.state;
-      expect(all.visibleIndexOf('archived'), 1);
-      expect(all.visibleIndexOf('missing'), isNull);
-      picker.search('a');
-      final filtered = picker.state;
-      expect(filtered.visibleIndexOf('orbit'), isNull);
-      expect(filtered.visibleIndexOf('archived'), 1);
-      expect(filtered.visibleIndexOf('other-atlas'), 2);
-      expect(picker.commit(target: 'orbit'), ResultCode.unknown);
-      expect(picker.commit(target: 'archived'), ResultCode.disabled);
-      expect(picker.commit(target: 'other-atlas'), ResultCode.changed);
-      expect(picker.state.activeIndex, 2);
+    picker.open();
+    final all = picker.state;
+    expect(all.visibleIndexOf('archived'), 1);
+    expect(all.visibleIndexOf('missing'), isNull);
+    picker.search('a');
+    final filtered = picker.state;
+    expect(filtered.visibleIndexOf('orbit'), isNull);
+    expect(filtered.visibleIndexOf('archived'), 1);
+    expect(filtered.visibleIndexOf('other-atlas'), 2);
+    expect(picker.commit(target: 'orbit'), ResultCode.unknown);
+    expect(picker.commit(target: 'archived'), ResultCode.disabled);
+    expect(picker.commit(target: 'other-atlas'), ResultCode.changed);
+    expect(picker.state.activeIndex, 2);
 
-      picker.search('atlas');
-      expect(picker.state.visibleIndexOf('other-atlas'), 1);
-      picker.replaceItems(choices.reversed);
-      expect(picker.state.visibleIndexOf('other-atlas'), 0);
-      expect(picker.state.visibleIndexOf('atlas'), 1);
-      picker.dismiss();
-      expect(picker.state.visibleIndexOf('other-atlas'), isNull);
-      expect(filtered.visibleIndexOf('other-atlas'), 2);
-      expect(all.visibleIndexOf('other-atlas'), 3);
-    },
-  );
+    picker.search('atlas');
+    expect(picker.state.visibleIndexOf('other-atlas'), 1);
+    picker.replaceItems(choices.reversed);
+    expect(picker.state.visibleIndexOf('other-atlas'), 0);
+    expect(picker.state.visibleIndexOf('atlas'), 1);
+    picker.dismiss();
+    expect(picker.state.visibleIndexOf('other-atlas'), isNull);
+    expect(filtered.visibleIndexOf('other-atlas'), 2);
+    expect(all.visibleIndexOf('other-atlas'), 3);
+  });
 
   test('custom result positions match display order for every lookup', () {
     final rows = [

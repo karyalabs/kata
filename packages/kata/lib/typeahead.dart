@@ -96,11 +96,7 @@ final class ListTypeahead {
       return false;
     }
 
-    controller.dispatch(
-      SelectionAction.highlight,
-      target: state.items[index].id,
-      origin: Origin.keyboard,
-    );
+    controller.apply(Highlight(state.items[index].id), origin: Origin.keyboard);
     _prefix = prefix;
     _lastInput = timestamp;
     _revision = controller.state.revision;

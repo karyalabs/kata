@@ -21,7 +21,7 @@ void _measure(SelectionController controller, int size) {
   final search = ListTypeahead(controller);
 
   int run() {
-    controller.dispatch(SelectionAction.highlight, target: '$start');
+    controller.apply(Highlight('$start'));
     search.reset();
     final timer = Stopwatch()..start();
     for (var i = 0; i < count; i++) {

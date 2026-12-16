@@ -80,7 +80,7 @@ class _WorkbenchState extends State<Workbench> {
   @override
   void initState() {
     super.initState();
-    lab.controller.events.listen((_) => setState(() {}));
+    lab.controller.transitions.listen((_) => setState(() {}));
   }
 
   @override
@@ -257,9 +257,9 @@ class _WorkbenchState extends State<Workbench> {
             runSpacing: 6,
             alignment: WrapAlignment.spaceBetween,
             children: [
-              Text('${e.origin.name}  /  ${e.action.name} ${e.target ?? ""}'),
+              Text('${e.origin.name}  /  ${e.intent?.type ?? "replace"}'),
               Text(
-                '${e.outcome.name}  ·  rev ${e.after.revision}',
+                '${e.result.name}  ·  rev ${e.after.revision}',
                 style: muted,
               ),
             ],

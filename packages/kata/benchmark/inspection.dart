@@ -11,10 +11,14 @@ void main() {
     final list = SelectionController(items);
     final picker = PickerController(items, mode: PickerMode.multiple);
     try {
-      list.dispatch(SelectionAction.selectAll);
+      list.apply(const SelectAll());
       picker.setSelection(list.state.selected);
       picker.open();
-      _measure(inspector, inspector.watchSelection(list), list.move);
+      _measure(
+        inspector,
+        inspector.watchSelection(list),
+        (by) => list.apply(MoveActive(by: by)),
+      );
       _measure(inspector, inspector.watchPicker(picker), picker.move);
     } finally {
       inspector.dispose();

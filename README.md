@@ -132,7 +132,7 @@ void main() {
   final port = SelectionPort(projects, visible: ['orbit'], writable: ['orbit']);
   final revision = port.snapshot()['revision']! as int;
 
-  projects.dispatch(SelectionAction.toggle, target: 'atlas');
+  projects.apply(const Toggle('atlas'));
   final result = port.setSelected('orbit', selected: true, revision: revision);
   assert(result == ResultCode.stale);
   assert(projects.state.selected.single == 'atlas');

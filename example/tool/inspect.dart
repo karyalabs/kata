@@ -24,9 +24,9 @@ Future<void> main() async {
   var editing = false;
   inspector.watchSelection(list, readFocus: () => !editing);
   final tags = inspector.watchPicker(picker, readFocus: () => editing);
-  list.dispatch(SelectionAction.select, target: 'atlas');
-  list.move(1);
-  list.dispatch(SelectionAction.select, target: 'archive');
+  list.apply(const Select('atlas'));
+  list.apply(const MoveActive(by: 1));
+  list.apply(const Select('archive'));
   stdout.writeln('Enter tags, next, toggle, close, detach or quit.');
 
   try {
@@ -40,13 +40,13 @@ Future<void> main() async {
           if (editing) {
             picker.move(1);
           } else {
-            list.move(1);
+            list.apply(const MoveActive(by: 1));
           }
         case 'toggle':
           if (editing) {
             picker.commit();
           } else {
-            list.dispatch(SelectionAction.toggle, target: list.state.active);
+            list.apply(Toggle(list.state.active!));
           }
         case 'close':
           editing = false;
