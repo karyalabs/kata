@@ -182,12 +182,11 @@ packages:
   kiso:
     dependency: transitive
     description:
-      path: "."
-      ref: fbe2a549b0494ef7d975185d1055b1e9fa4a43de
-      resolved-ref: fbe2a549b0494ef7d975185d1055b1e9fa4a43de
-      url: "https://github.com/karyalabs/kiso.git"
-    source: git
-    version: "0.1.0-dev.0"
+      name: kiso
+      sha256: f0ea52c3c2a3bfe0d80dbd92bfc3d0835d94da828103e7b0774b2d39969ff793
+      url: "https://pub.dev"
+    source: hosted
+    version: "0.1.0-dev.1"
   leak_tracker:
     dependency: transitive
     description:

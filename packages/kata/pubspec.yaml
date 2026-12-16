@@ -8,10 +8,6 @@ resolution: workspace
 environment:
   sdk: '>=3.11.0 <4.0.0'
 dependencies:
-  # Pinned until kiso is on pub.dev.
-  kiso:
-    git:
-      url: https://github.com/karyalabs/kiso.git
-      ref: fbe2a549b0494ef7d975185d1055b1e9fa4a43de
+  kiso: ^0.1.0-dev.1
 dev_dependencies:
   test: ^1.29.0
