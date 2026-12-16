@@ -8,9 +8,9 @@ void main() {
   ]);
 
   try {
-    picker.open();
-    picker.search('orb');
-    picker.commit();
+    picker.apply(const OpenPicker());
+    picker.apply(const Search('orb'));
+    picker.apply(const Commit());
     print(picker.state.selected.single); // orbit
   } finally {
     picker.dispose();

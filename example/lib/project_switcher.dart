@@ -43,7 +43,7 @@ class _ProjectSwitcherState extends State<_ProjectSwitcher> {
   void initState() {
     super.initState();
     // Refresh the trigger label when the committed project changes.
-    picker.events.listen((_) => setState(() {}));
+    picker.transitions.listen((_) => setState(() {}));
   }
 
   @override

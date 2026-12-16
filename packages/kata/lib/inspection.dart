@@ -283,8 +283,7 @@ final class InteractionInspector {
 
   /// Observe current positions without indexing choices in other groups.
   ///
-  /// [GroupedCursor.changes] reports state changes without action or origin,
-  /// so these snapshots have no attempt history.
+  /// Grouped snapshots do not record attempt history yet.
   int watchGrouped(GroupedCursor cursor, {bool? Function()? readFocus}) {
     final target = _register(const [], readFocus);
     target.snapshot = ({required summary}) => InspectionSnapshot._(
@@ -310,7 +309,7 @@ final class InteractionInspector {
       ],
       history: const [],
     );
-    target.subscription = cursor.changes.listen(
+    target.subscription = cursor.transitions.listen(
       null,
       onDone: () => _targets.remove(target.id),
     );
@@ -325,15 +324,16 @@ final class InteractionInspector {
     final target = _register(controller.items, readFocus);
     target.snapshot = ({required summary}) =>
         target.picker(controller.mode, controller.state, summary: summary);
-    target.subscription = controller.events.listen((event) {
-      if (event.action == PickerAction.replace) {
+    target.subscription = controller.transitions.listen((event) {
+      if (event.intent == null) {
         target.index(event.after.items);
       }
+      final (action, id) = _describePicker(event);
       target.record(
-        action: event.action.name,
+        action: action,
         origin: event.origin,
-        outcome: event.outcome,
-        id: event.target,
+        outcome: event.result,
+        id: id,
         before: event.before.revision,
         after: event.after.revision,
       );
@@ -539,24 +539,16 @@ class _Target {
       selected: _selected,
       actions: [
         if (state.isOpen) ...[
-          InspectionAction._(PickerAction.dismiss.name, const []),
-          InspectionAction._(PickerAction.search.name, const []),
+          const InspectionAction._('dismiss', []),
+          const InspectionAction._('search', []),
           if (_enabled.isNotEmpty) ...[
-            InspectionAction._(PickerAction.move.name, const []),
-            InspectionAction._(
-              PickerAction.commit.name,
-              _enabled,
-              _enabledCount,
-            ),
+            const InspectionAction._('move', []),
+            InspectionAction._('commit', _enabled, _enabledCount),
           ],
         ] else
-          InspectionAction._(PickerAction.open.name, const []),
+          const InspectionAction._('open', []),
         if (mode == PickerMode.multiple && state.selected.isNotEmpty)
-          InspectionAction._(
-            PickerAction.remove.name,
-            _selected,
-            state.selected.length,
-          ),
+          InspectionAction._('remove', _selected, state.selected.length),
       ],
       history: _history,
     );
@@ -588,5 +580,21 @@ const _targetedActions = [
     ClearSelection() => ('clear', null),
     SelectAll() => ('selectAll', null),
     SetSelection() || UpdateMembership() => ('setSelection', null),
+  };
+}
+
+(String, String?) _describePicker(PickerTransition event) {
+  return switch (event.intent) {
+    null => ('replace', null),
+    OpenPicker() => ('open', null),
+    DismissPicker() => ('dismiss', null),
+    Search() => ('search', null),
+    MoveActive() => (
+      'move',
+      event.result.isAccepted ? event.after.active : null,
+    ),
+    Commit(:final id) => ('commit', id),
+    RemoveTag(:final id) => ('remove', id),
+    SetSelection() => ('setSelection', null),
   };
 }

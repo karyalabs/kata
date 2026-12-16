@@ -91,7 +91,7 @@ class _KataGroupedListState extends State<KataGroupedList>
   }
 
   void _listen() {
-    _subscription = widget.cursor.changes.listen((_) => _refresh());
+    _subscription = widget.cursor.transitions.listen((_) => _refresh());
   }
 
   // A key can reveal an evicted card even when the cursor stays put.
@@ -118,9 +118,9 @@ class _KataGroupedListState extends State<KataGroupedList>
     final cursor = widget.cursor;
     final before = cursor.active;
     if (axis == widget.groupAxis) {
-      cursor.moveGroup(delta);
+      cursor.apply(MoveGroup(by: delta));
     } else {
-      cursor.moveItem(delta);
+      cursor.apply(MoveActive(by: delta));
     }
     if (cursor.active == before) {
       _refresh();
@@ -131,10 +131,12 @@ class _KataGroupedListState extends State<KataGroupedList>
     final cursor = widget.cursor;
     final before = cursor.active;
     if (_pagesItems) {
-      cursor.moveByItemSlots(direction * _itemPageSize);
+      cursor.apply(
+        MoveActive(by: direction * _itemPageSize, countDisabled: true),
+      );
     } else {
       final count = _pageSize(context, widget.groupAxis, widget.groupExtent);
-      cursor.moveByGroupSlots(direction * count);
+      cursor.apply(MoveGroup(by: direction * count, countEmpty: true));
     }
     if (cursor.active == before) {
       _refresh();
@@ -267,7 +269,9 @@ class _KataGroupedListState extends State<KataGroupedList>
         return;
       }
       _focus.requestFocus();
-      final outcome = cursor.highlight(location);
+      final outcome = cursor.apply(
+        HighlightChoice(groupId: location.groupId, itemId: location.itemId),
+      );
       if (outcome == ResultCode.unchanged) {
         _refresh();
       }

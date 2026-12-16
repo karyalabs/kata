@@ -11,15 +11,15 @@ void main() {
       for (var i = 0; i < size; i++)
         Choice('$i', 'Project $i', enabled: i % 5 != 0),
     ]);
-    picker.open();
+    picker.apply(const OpenPicker());
     final first = <int>[];
     final repeated = <int>[];
 
     for (var trial = 0; trial < 7; trial++) {
       // Change the filter while matching the same rows each time.
-      picker.search(trial.isEven ? 'project' : 'proj');
+      picker.apply(Search(trial.isEven ? 'project' : 'proj'));
       final watch = Stopwatch()..start();
-      picker.move(1);
+      picker.apply(const MoveActive(by: 1));
       watch.stop();
       first.add(watch.elapsedMicroseconds);
 
@@ -27,14 +27,14 @@ void main() {
         ..reset()
         ..start();
       for (var step = 0; step < 1000; step++) {
-        picker.move(step.isEven ? 1 : -1);
+        picker.apply(MoveActive(by: step.isEven ? 1 : -1));
       }
       watch.stop();
       repeated.add(watch.elapsedMicroseconds);
       if (picker.state.active != '2') {
         throw StateError('Unexpected destination: ${picker.state.active}');
       }
-      picker.move(-1);
+      picker.apply(const MoveActive(by: -1));
     }
 
     first.sort();

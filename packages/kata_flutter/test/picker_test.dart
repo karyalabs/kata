@@ -100,8 +100,8 @@ void main() {
     previous.requestFocus();
     await tester.pumpAndSettle();
 
-    picker.open();
-    picker.search('orb');
+    picker.apply(const OpenPicker());
+    picker.apply(const Search('orb'));
     next.requestFocus();
     await tester.pumpAndSettle();
 
@@ -119,8 +119,8 @@ void main() {
       previous.requestFocus();
       await tester.pumpAndSettle();
 
-      picker.open();
-      picker.search('orb');
+      picker.apply(const OpenPicker());
+      picker.apply(const Search('orb'));
       await tester.pumpAndSettle();
 
       final editor = tester.widget<EditableText>(find.byType(EditableText));
@@ -159,7 +159,7 @@ void main() {
     expect(trigger.hasPrimaryFocus, isTrue);
     expect(trigger.skipTraversal, isFalse);
 
-    picker.open();
+    picker.apply(const OpenPicker());
     await tester.pumpAndSettle();
     await tester.pumpWidget(const SizedBox());
     await tester.pumpWidget(
@@ -179,7 +179,7 @@ void main() {
     final picker = projects();
     await openPicker(tester, picker);
     final events = <PickerTransition>[];
-    picker.events.listen(events.add);
+    picker.transitions.listen(events.add);
 
     await tester.sendKeyEvent(LogicalKeyboardKey.arrowDown);
     await tester.sendKeyEvent(LogicalKeyboardKey.enter);
@@ -187,9 +187,9 @@ void main() {
 
     expect(picker.state.selected, {'orbit'});
     expect(picker.state.isOpen, isFalse);
-    expect(events.map((event) => event.action), [
-      PickerAction.move,
-      PickerAction.commit,
+    expect(events.map((event) => event.intent), [
+      isA<MoveActive>(),
+      isA<Commit>(),
     ]);
   });
 
@@ -199,9 +199,7 @@ void main() {
       final picker = projects(mode: PickerMode.multiple);
       await openPicker(tester, picker);
       final commits = <PickerTransition>[];
-      picker.events
-          .where((e) => e.action == PickerAction.commit)
-          .listen(commits.add);
+      picker.transitions.where((e) => e.intent is Commit).listen(commits.add);
 
       await tester.sendKeyDownEvent(LogicalKeyboardKey.shiftLeft);
       await tester.sendKeyEvent(LogicalKeyboardKey.select);
@@ -249,7 +247,7 @@ void main() {
       (tester) async {
         final picker = projects();
         await tester.pumpWidget(host(picker, itemExtent: extent, height: 110));
-        picker.open();
+        picker.apply(const OpenPicker());
         await tester.pumpAndSettle();
 
         await tester.sendKeyDownEvent(LogicalKeyboardKey.shiftLeft);
@@ -282,7 +280,7 @@ void main() {
     ) async {
       final picker = projects(mode: PickerMode.command);
       await tester.pumpWidget(host(picker, itemExtent: extent));
-      picker.open();
+      picker.apply(const OpenPicker());
       await tester.pumpAndSettle();
 
       final press = await tester.startGesture(
@@ -537,7 +535,7 @@ void main() {
     expect(find.text('Row 1999'), findsNothing);
 
     builds = 0;
-    picker.move(1999);
+    picker.apply(const MoveActive(by: 1999));
     await tester.pumpAndSettle();
     expect(builds, lessThan(50));
     expect(find.text('Row 0'), findsNothing);
@@ -561,12 +559,12 @@ void main() {
   testWidgets(
     'a mounted lazy row follows its ID through filtering and reorder',
     (tester) async {
-      final picker = projects()..open();
+      final picker = projects()..apply(const OpenPicker());
       await tester.pumpWidget(host(picker, itemExtent: 48, height: 240));
       await tester.pumpAndSettle();
       final mesa = tester.element(find.text('Mesa'));
 
-      picker.search('a');
+      picker.apply(const Search('a'));
       await tester.pumpAndSettle();
       expect(tester.element(find.text('Mesa')), same(mesa));
       expect(picker.state.visibleIndexOf('mesa'), 1);
@@ -590,9 +588,9 @@ void main() {
     'switching lazy and eager layouts preserves the filtered cursor',
     (tester) async {
       final picker = projects()
-        ..open()
-        ..search('a')
-        ..move(2);
+        ..apply(const OpenPicker())
+        ..apply(const Search('a'))
+        ..apply(const MoveActive(by: 2));
       for (final extent in [48.0, null, 48.0]) {
         await tester.pumpWidget(host(picker, itemExtent: extent, height: 48));
         await tester.pumpAndSettle();
@@ -606,8 +604,8 @@ void main() {
     tester,
   ) async {
     final picker = projects();
-    picker.open();
-    picker.move(3);
+    picker.apply(const OpenPicker());
+    picker.apply(const MoveActive(by: 3));
     await tester.pumpWidget(host(picker, itemExtent: 48));
     await tester.pumpAndSettle();
     expect(find.text('Nova').hitTestable(), findsOneWidget);
@@ -629,8 +627,8 @@ void main() {
     tester,
   ) async {
     final picker = projects();
-    picker.open();
-    picker.move(3);
+    picker.apply(const OpenPicker());
+    picker.apply(const MoveActive(by: 3));
     await tester.pumpWidget(host(picker));
     await tester.pumpAndSettle();
 
@@ -643,12 +641,12 @@ void main() {
       Choice('last', 'Last'),
     ]);
     addTearDown(replacement.dispose);
-    replacement.open();
+    replacement.apply(const OpenPicker());
     await tester.pumpWidget(host(replacement, itemExtent: 48, height: 48));
     await tester.pumpAndSettle();
     expect(find.text('First').hitTestable(), findsOneWidget);
 
-    replacement.move(1);
+    replacement.apply(const MoveActive(by: 1));
     await tester.pumpWidget(host(replacement, height: 48));
     await tester.pumpAndSettle();
     expect(find.text('Last').hitTestable(), findsOneWidget);
@@ -721,7 +719,7 @@ void main() {
     final picker = projects(mode: PickerMode.multiple);
     await openPicker(tester, picker);
     final origins = <Origin>[];
-    picker.events.listen((event) => origins.add(event.origin));
+    picker.transitions.listen((event) => origins.add(event.origin));
 
     await tester.tap(find.text('Lumen'));
     await tester.tap(find.text('Atlas'));
@@ -742,12 +740,12 @@ void main() {
     await openPicker(tester, picker);
     await tester.enterText(editor, 'orb');
     final events = <PickerTransition>[];
-    picker.events.listen(events.add);
+    picker.transitions.listen(events.add);
 
     await tester.testTextInput.receiveAction(TextInputAction.done);
     await tester.pumpAndSettle();
 
-    expect(events.single.command, 'orbit');
+    expect(events.single.committed, 'orbit');
     expect(picker.state.isOpen, isFalse);
   });
 
@@ -759,16 +757,16 @@ void main() {
     await openPicker(tester, previous);
     await tester.enterText(editor, 'orb');
 
-    current.open();
-    current.search('mesa');
+    current.apply(const OpenPicker());
+    current.apply(const Search('mesa'));
     await tester.pumpWidget(host(current));
     await tester.pumpAndSettle();
 
-    previous.dismiss();
+    previous.apply(const DismissPicker());
     expect(tester.binding.hasScheduledFrame, isFalse);
     expect(tester.widget<EditableText>(editor).controller.text, 'mesa');
     await tester.pumpWidget(const SizedBox());
-    current.dismiss();
+    current.apply(const DismissPicker());
     expect(tester.takeException(), isNull);
   });
 }

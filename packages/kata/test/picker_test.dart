@@ -19,26 +19,26 @@ void main() {
     final picker = createPicker(PickerMode.multiple);
     expect(picker.state.visibleIndexOf('atlas'), isNull);
 
-    picker.open();
+    picker.apply(const OpenPicker());
     final all = picker.state;
     expect(all.visibleIndexOf('archived'), 1);
     expect(all.visibleIndexOf('missing'), isNull);
-    picker.search('a');
+    picker.apply(const Search('a'));
     final filtered = picker.state;
     expect(filtered.visibleIndexOf('orbit'), isNull);
     expect(filtered.visibleIndexOf('archived'), 1);
     expect(filtered.visibleIndexOf('other-atlas'), 2);
-    expect(picker.commit(target: 'orbit'), ResultCode.unknown);
-    expect(picker.commit(target: 'archived'), ResultCode.disabled);
-    expect(picker.commit(target: 'other-atlas'), ResultCode.changed);
+    expect(picker.apply(const Commit('orbit')), ResultCode.unknown);
+    expect(picker.apply(const Commit('archived')), ResultCode.disabled);
+    expect(picker.apply(const Commit('other-atlas')), ResultCode.changed);
     expect(picker.state.activeIndex, 2);
 
-    picker.search('atlas');
+    picker.apply(const Search('atlas'));
     expect(picker.state.visibleIndexOf('other-atlas'), 1);
     picker.replaceItems(choices.reversed);
     expect(picker.state.visibleIndexOf('other-atlas'), 0);
     expect(picker.state.visibleIndexOf('atlas'), 1);
-    picker.dismiss();
+    picker.apply(const DismissPicker());
     expect(picker.state.visibleIndexOf('other-atlas'), isNull);
     expect(filtered.visibleIndexOf('other-atlas'), 2);
     expect(all.visibleIndexOf('other-atlas'), 3);
@@ -53,9 +53,9 @@ void main() {
       matcher: (query, row) => int.parse(row.id) % int.parse(query.text) == 0,
     );
     addTearDown(picker.dispose);
-    picker.open();
+    picker.apply(const OpenPicker());
     for (final query in ['3', '2', '13', '1', '500', '']) {
-      picker.search(query);
+      picker.apply(Search(query));
       final state = picker.state;
       for (final row in rows) {
         final index = state.visible.indexOf(row);
@@ -67,30 +67,30 @@ void main() {
   test('active choice belongs to the snapshot even with duplicate labels', () {
     final picker = createPicker(PickerMode.single);
     expect(picker.state.activeChoice, isNull);
-    picker.open();
-    picker.move(2);
+    picker.apply(const OpenPicker());
+    picker.apply(const MoveActive(by: 2));
     final before = picker.state;
     expect(before.activeChoice, same(choices.last));
     expect(before.selected, isEmpty);
 
-    picker.search('Archived');
+    picker.apply(const Search('Archived'));
     expect(picker.state.activeChoice, isNull);
     expect(before.activeChoice, same(choices.last));
   });
 
   test('selected items preserve commit order and identity across filters', () {
     final picker = createPicker(PickerMode.multiple);
-    picker.open();
-    picker.commit(target: 'other-atlas');
-    picker.commit(target: 'atlas');
-    picker.search('orbit');
+    picker.apply(const OpenPicker());
+    picker.apply(const Commit('other-atlas'));
+    picker.apply(const Commit('atlas'));
+    picker.apply(const Search('orbit'));
 
     final snapshot = picker.selectedItems;
     expect(snapshot.map((item) => item.id), ['other-atlas', 'atlas']);
     expect(snapshot.clear, throwsUnsupportedError);
 
-    picker.remove('atlas');
-    picker.dismiss();
+    picker.apply(const RemoveTag('atlas'));
+    picker.apply(const DismissPicker());
     expect(picker.selectedItems.single.id, 'other-atlas');
     expect(snapshot, hasLength(2));
   });
@@ -109,21 +109,33 @@ void main() {
       initialSelection: ['hidden'],
     );
     addTearDown(picker.dispose);
-    expect(picker.moveByRows(2), ResultCode.unchanged);
-    picker.open();
-    picker.search('match');
+    expect(
+      picker.apply(const MoveActive(by: 2, countDisabled: true)),
+      ResultCode.unchanged,
+    );
+    picker.apply(const OpenPicker());
+    picker.apply(const Search('match'));
     expect(picker.state.active, 'one');
-    picker.moveByRows(2);
+    picker.apply(const MoveActive(by: 2, countDisabled: true));
     expect(picker.state.active, 'two');
-    picker.moveByRows(100);
+    picker.apply(const MoveActive(by: 100, countDisabled: true));
     expect(picker.state.active, 'three');
-    expect(picker.moveByRows(1), ResultCode.unchanged);
-    picker.moveByRows(-100);
+    expect(
+      picker.apply(const MoveActive(by: 1, countDisabled: true)),
+      ResultCode.unchanged,
+    );
+    picker.apply(const MoveActive(by: -100, countDisabled: true));
     expect(picker.state.active, 'one');
-    expect(picker.moveByRows(-1), ResultCode.unchanged);
+    expect(
+      picker.apply(const MoveActive(by: -1, countDisabled: true)),
+      ResultCode.unchanged,
+    );
     expect(picker.state.selected, ['hidden']);
-    picker.search('absent');
-    expect(picker.moveByRows(-2), ResultCode.unchanged);
+    picker.apply(const Search('absent'));
+    expect(
+      picker.apply(const MoveActive(by: -2, countDisabled: true)),
+      ResultCode.unchanged,
+    );
     expect(picker.state.active, isNull);
   });
 
@@ -133,7 +145,7 @@ void main() {
 
       setUp(() {
         picker = createPicker(mode);
-        picker.open();
+        picker.apply(const OpenPicker());
       });
 
       test(
@@ -141,117 +153,126 @@ void main() {
         () {
           final before = picker.state;
           final events = <PickerTransition>[];
-          picker.events.listen(events.add);
+          picker.transitions.listen(events.add);
           expect(
-            picker.moveByRows(2, origin: Origin.keyboard),
+            picker.apply(
+              const MoveActive(by: 2, countDisabled: true),
+              origin: Origin.keyboard,
+            ),
             ResultCode.changed,
           );
-          expect(events.single.action, PickerAction.move);
+          expect(events.single.intent, isA<MoveActive>());
           expect(events.single.origin, Origin.keyboard);
-          expect(events.single.target, 'orbit');
-          expect(events.single.command, isNull);
+          expect(events.single.after.active, 'orbit');
+          expect(events.single.committed, isNull);
           expect(picker.state.visible, same(before.visible));
           expect(picker.state.query, same(before.query));
           expect(picker.state.selected, same(before.selected));
-          expect(picker.moveByRows(0), ResultCode.unchanged);
-          picker.moveByRows(-1);
+          expect(
+            picker.apply(const MoveActive(by: 0, countDisabled: true)),
+            ResultCode.unchanged,
+          );
+          picker.apply(const MoveActive(by: -1, countDisabled: true));
           expect(picker.state.active, 'atlas');
-          picker.moveByRows(1);
+          picker.apply(const MoveActive(by: 1, countDisabled: true));
           expect(picker.state.active, 'orbit');
-          picker.search('arch');
-          expect(picker.moveByRows(3), ResultCode.unchanged);
+          picker.apply(const Search('arch'));
+          expect(
+            picker.apply(const MoveActive(by: 3, countDisabled: true)),
+            ResultCode.unchanged,
+          );
         },
       );
 
       test('movement skips disabled rows and stops at either end', () {
         expect(picker.state.active, 'atlas');
-        expect(picker.move(-1), ResultCode.unchanged);
+        expect(picker.apply(const MoveActive(by: -1)), ResultCode.unchanged);
 
-        picker.move(1);
+        picker.apply(const MoveActive(by: 1));
         expect(picker.state.active, 'orbit');
 
-        picker.move(10);
+        picker.apply(const MoveActive(by: 10));
         expect(picker.state.active, 'other-atlas');
-        expect(picker.move(1), ResultCode.unchanged);
+        expect(picker.apply(const MoveActive(by: 1)), ResultCode.unchanged);
       });
 
       test(
         'movement follows the latest filter through dismissal and reopen',
         () {
-          picker.move(1);
-          picker.search('atlas');
-          picker.move(1);
+          picker.apply(const MoveActive(by: 1));
+          picker.apply(const Search('atlas'));
+          picker.apply(const MoveActive(by: 1));
           expect(picker.state.active, 'other-atlas');
 
-          picker.search('arch');
-          expect(picker.move(-1), ResultCode.unchanged);
+          picker.apply(const Search('arch'));
+          expect(picker.apply(const MoveActive(by: -1)), ResultCode.unchanged);
           expect(picker.state.active, isNull);
 
-          picker.search('orbit');
-          expect(picker.move(-1), ResultCode.unchanged);
+          picker.apply(const Search('orbit'));
+          expect(picker.apply(const MoveActive(by: -1)), ResultCode.unchanged);
           expect(picker.state.active, 'orbit');
 
-          picker.dismiss();
-          picker.open();
-          picker.move(1);
+          picker.apply(const DismissPicker());
+          picker.apply(const OpenPicker());
+          picker.apply(const MoveActive(by: 1));
           expect(picker.state.active, 'orbit');
         },
       );
 
       test('filtering preserves the active ID across duplicate labels', () {
-        picker.move(2);
-        picker.search(' atLAS ');
+        picker.apply(const MoveActive(by: 2));
+        picker.apply(const Search(' atLAS '));
 
         expect(picker.state.active, 'other-atlas');
         expect(picker.state.query.text, ' atLAS ');
 
-        picker.search('or');
+        picker.apply(const Search('or'));
         expect(picker.state.active, 'orbit');
       });
 
       test('hidden and missing targets leave the snapshot intact', () {
-        picker.search('orbit');
+        picker.apply(const Search('orbit'));
         final before = picker.state;
 
-        expect(picker.commit(target: 'atlas'), ResultCode.unknown);
-        expect(picker.commit(target: 'missing'), ResultCode.unknown);
+        expect(picker.apply(const Commit('atlas')), ResultCode.unknown);
+        expect(picker.apply(const Commit('missing')), ResultCode.unknown);
         expect(picker.state, same(before));
       });
 
       test('disabled matches remain visible but cannot be committed', () {
-        picker.search('arch');
+        picker.apply(const Search('arch'));
 
         expect(picker.state.visible.single.id, 'archived');
         expect(picker.state.active, isNull);
-        expect(picker.commit(target: 'archived'), ResultCode.disabled);
+        expect(picker.apply(const Commit('archived')), ResultCode.disabled);
       });
 
       test('empty results have no cursor or default action', () {
-        picker.search('absent');
+        picker.apply(const Search('absent'));
 
         expect(picker.state.visible, isEmpty);
         expect(picker.state.active, isNull);
-        expect(picker.move(-1), ResultCode.unchanged);
-        expect(picker.commit(), ResultCode.unchanged);
+        expect(picker.apply(const MoveActive(by: -1)), ResultCode.unchanged);
+        expect(picker.apply(const Commit()), ResultCode.unchanged);
       });
 
       test('opening an open picker preserves the query', () {
-        picker.search('orbit');
+        picker.apply(const Search('orbit'));
 
-        expect(picker.open(), ResultCode.unchanged);
+        expect(picker.apply(const OpenPicker()), ResultCode.unchanged);
         expect(picker.state.query.text, 'orbit');
       });
 
       test('dismissal clears temporary edits and ignores closed input', () {
-        picker.search('orbit');
-        picker.dismiss();
+        picker.apply(const Search('orbit'));
+        picker.apply(const DismissPicker());
 
         expect(picker.state.query.text, isEmpty);
         expect(picker.state.active, isNull);
-        expect(picker.commit(target: 'orbit'), ResultCode.unchanged);
-        expect(picker.search('orbit'), ResultCode.unchanged);
+        expect(picker.apply(const Commit('orbit')), ResultCode.unchanged);
+        expect(picker.apply(const Search('orbit')), ResultCode.unchanged);
 
-        picker.open();
+        picker.apply(const OpenPicker());
         expect(picker.state.active, 'atlas');
       });
     });
@@ -260,11 +281,11 @@ void main() {
   group('Single selection', () {
     test('one event captures selection and dismissal together', () {
       final picker = createPicker(PickerMode.single);
-      picker.open();
+      picker.apply(const OpenPicker());
       final events = <PickerTransition>[];
-      picker.events.listen(events.add);
+      picker.transitions.listen(events.add);
 
-      picker.commit(target: 'other-atlas', origin: Origin.accessibility);
+      picker.apply(const Commit('other-atlas'), origin: Origin.accessibility);
 
       final event = events.single;
       expect(event.origin, Origin.accessibility);
@@ -276,31 +297,31 @@ void main() {
 
     test('cancelling a search restores the committed choice on reopen', () {
       final picker = createPicker(PickerMode.single);
-      picker.open();
-      picker.commit(target: 'other-atlas');
+      picker.apply(const OpenPicker());
+      picker.apply(const Commit('other-atlas'));
 
-      picker.open();
-      picker.search('orbit');
-      picker.dismiss();
-      picker.open();
+      picker.apply(const OpenPicker());
+      picker.apply(const Search('orbit'));
+      picker.apply(const DismissPicker());
+      picker.apply(const OpenPicker());
 
       expect(picker.state.active, 'other-atlas');
-      picker.commit(target: 'atlas');
+      picker.apply(const Commit('atlas'));
       expect(picker.state.selected, {'atlas'});
-      expect(picker.remove('atlas'), ResultCode.denied);
+      expect(picker.apply(const RemoveTag('atlas')), ResultCode.denied);
     });
   });
 
   group('Multiple selection', () {
     test('removing a hidden tag preserves the filtered cursor', () {
       final picker = createPicker(PickerMode.multiple);
-      picker.open();
-      picker.commit();
-      picker.search('orb');
-      picker.commit();
+      picker.apply(const OpenPicker());
+      picker.apply(const Commit());
+      picker.apply(const Search('orb'));
+      picker.apply(const Commit());
       final before = picker.state;
 
-      picker.remove('atlas');
+      picker.apply(const RemoveTag('atlas'));
 
       expect(picker.state.isOpen, isTrue);
       expect(picker.state.active, 'orbit');
@@ -312,9 +333,9 @@ void main() {
 
     test('a second commit toggles the tag off', () {
       final picker = createPicker(PickerMode.multiple);
-      picker.open();
-      picker.commit();
-      picker.commit();
+      picker.apply(const OpenPicker());
+      picker.apply(const Commit());
+      picker.apply(const Commit());
 
       expect(picker.state.selected, isEmpty);
       expect(picker.state.isOpen, isTrue);
@@ -322,13 +343,13 @@ void main() {
 
     test('removing a tag while closed keeps the picker closed', () {
       final picker = createPicker(PickerMode.multiple);
-      picker.open();
-      picker.commit();
-      picker.dismiss();
+      picker.apply(const OpenPicker());
+      picker.apply(const Commit());
+      picker.apply(const DismissPicker());
 
-      expect(picker.remove('atlas'), ResultCode.changed);
-      expect(picker.remove('atlas'), ResultCode.unchanged);
-      expect(picker.remove('missing'), ResultCode.unknown);
+      expect(picker.apply(const RemoveTag('atlas')), ResultCode.changed);
+      expect(picker.apply(const RemoveTag('atlas')), ResultCode.unchanged);
+      expect(picker.apply(const RemoveTag('missing')), ResultCode.unknown);
       expect(picker.state.isOpen, isFalse);
       expect(picker.state.selected, isEmpty);
     });
@@ -344,24 +365,24 @@ void main() {
       ]);
       addTearDown(picker.dispose);
       expect(picker.state.activeIndex, isNull);
-      picker.open();
+      picker.apply(const OpenPicker());
       expect(picker.state.activeIndex, 1);
 
-      picker.move(100);
+      picker.apply(const MoveActive(by: 100));
       final before = picker.state;
       expect(before.activeIndex, 4);
-      expect(picker.move(0), ResultCode.unchanged);
+      expect(picker.apply(const MoveActive(by: 0)), ResultCode.unchanged);
       expect(picker.state, same(before));
 
-      picker.search('atlas');
+      picker.apply(const Search('atlas'));
       expect(picker.state.activeIndex, 1);
       expect(picker.state.active, before.active);
       expect(before.visible[before.activeIndex!].id, 'other-atlas');
 
-      picker.search('');
-      picker.move(-100);
+      picker.apply(const Search(''));
+      picker.apply(const MoveActive(by: -100));
       expect(picker.state.activeIndex, 1);
-      picker.search('disabled');
+      picker.apply(const Search('disabled'));
       expect(picker.state.activeIndex, isNull);
     },
   );
@@ -379,11 +400,11 @@ void main() {
             if (item.enabled) item.id,
         ]);
         final picker = PickerController(items);
-        picker.open();
+        picker.apply(const OpenPicker());
         var expected = order.stops.firstOrNull;
         for (final delta in [1, 2, -1, 0, 10, -2, -10]) {
           expected = order.move(expected, delta);
-          picker.move(delta);
+          picker.apply(MoveActive(by: delta));
           expect(
             picker.state.active,
             expected,
@@ -398,15 +419,15 @@ void main() {
   test('moving after an explicit tag commit starts from the committed ID', () {
     final picker = createPicker(PickerMode.multiple);
     final events = <PickerTransition>[];
-    picker.events.listen(events.add);
-    picker.open();
-    picker.move(1);
-    picker.commit(target: 'other-atlas');
-    picker.remove('other-atlas');
-    picker.move(-1, origin: Origin.keyboard);
+    picker.transitions.listen(events.add);
+    picker.apply(const OpenPicker());
+    picker.apply(const MoveActive(by: 1));
+    picker.apply(const Commit('other-atlas'));
+    picker.apply(const RemoveTag('other-atlas'));
+    picker.apply(const MoveActive(by: -1), origin: Origin.keyboard);
 
     expect(events, hasLength(5));
-    expect(events.last.target, 'orbit');
+    expect(events.last.after.active, 'orbit');
     expect(events.last.origin, Origin.keyboard);
     expect(events.last.before.active, 'other-atlas');
     expect(events.last.after.active, 'orbit');
@@ -416,16 +437,16 @@ void main() {
   test('only a successful command emits an invocation', () {
     final picker = createPicker(PickerMode.command);
     final calls = <String>[];
-    picker.events.listen((event) {
-      if (event.command case final id?) {
+    picker.transitions.listen((event) {
+      if (event.committed case final id?) {
         calls.add(id);
       }
     });
 
-    picker.open();
-    picker.commit(target: 'archived');
-    picker.commit(target: 'orbit');
-    picker.commit(target: 'orbit');
+    picker.apply(const OpenPicker());
+    picker.apply(const Commit('archived'));
+    picker.apply(const Commit('orbit'));
+    picker.apply(const Commit('orbit'));
 
     expect(calls, ['orbit']);
     expect(picker.state.selected, isEmpty);
@@ -437,22 +458,22 @@ void main() {
       'whitespace-only query changes reuse visible choices and activeIndex',
       () {
         final picker = createPicker(PickerMode.single);
-        picker.open();
-        picker.move(2);
-        picker.search('atlas');
+        picker.apply(const OpenPicker());
+        picker.apply(const MoveActive(by: 2));
+        picker.apply(const Search('atlas'));
         final filtered = picker.state;
 
-        picker.search('  ATLAS  ');
+        picker.apply(const Search('  ATLAS  '));
         expect(picker.state.revision, filtered.revision + 1);
         expect(picker.state.query.text, '  ATLAS  ');
         expect(picker.state.visible, same(filtered.visible));
         expect(picker.state.activeIndex, filtered.activeIndex);
         expect(picker.state.active, 'other-atlas');
 
-        picker.search('');
+        picker.apply(const Search(''));
         final cleared = picker.state;
         expect(cleared.visible, same(picker.items));
-        picker.search('   ');
+        picker.apply(const Search('   '));
         expect(picker.state.visible, same(cleared.visible));
         expect(picker.state.activeIndex, cleared.activeIndex);
       },
@@ -467,30 +488,30 @@ void main() {
       ]);
       addTearDown(picker.dispose);
 
-      picker.open();
-      picker.search('a');
+      picker.apply(const OpenPicker());
+      picker.apply(const Search('a'));
       expect(picker.state.visible.map((c) => c.id), ['a', 'ab', 'g', 'b']);
 
-      picker.search('al');
+      picker.apply(const Search('al'));
       expect(picker.state.visible.map((c) => c.id), ['a', 'ab']);
       expect(picker.state.visible.clear, throwsUnsupportedError);
 
-      picker.search('alpha b');
+      picker.apply(const Search('alpha b'));
       expect(picker.state.visible.map((c) => c.id), ['ab']);
 
       // Widening and prepending characters still match against the full list.
-      picker.search('al');
+      picker.apply(const Search('al'));
       expect(picker.state.visible.map((c) => c.id), ['a', 'ab']);
 
-      picker.search('gam');
+      picker.apply(const Search('gam'));
       expect(picker.state.visible.map((c) => c.id), ['g']);
 
-      picker.search('eta');
+      picker.apply(const Search('eta'));
       expect(picker.state.visible.map((c) => c.id), ['ab', 'b']);
-      picker.search('beta');
+      picker.apply(const Search('beta'));
       expect(picker.state.visible.map((c) => c.id), ['ab', 'b']);
 
-      picker.search('');
+      picker.apply(const Search(''));
       expect(picker.state.visible, same(picker.items));
     });
 
@@ -504,33 +525,33 @@ void main() {
       ]);
       addTearDown(picker.dispose);
 
-      picker.open();
-      picker.search('i');
+      picker.apply(const OpenPicker());
+      picker.apply(const Search('i'));
       expect(picker.state.visible.map((c) => c.id), [
         'istanbul',
         'tail-i',
         'etoile',
       ]);
 
-      picker.search('İstanbul');
+      picker.apply(const Search('İstanbul'));
       expect(picker.state.visible.map((c) => c.id), ['istanbul']);
 
-      picker.search('k');
+      picker.apply(const Search('k'));
       expect(picker.state.visible.map((c) => c.id), ['kelvin', 'kelvin-only']);
 
-      picker.search('\u212A');
+      picker.apply(const Search('\u212A'));
       expect(picker.state.visible.map((c) => c.id), ['kelvin', 'kelvin-only']);
 
-      picker.search('kk');
+      picker.apply(const Search('kk'));
       expect(picker.state.visible, isEmpty);
 
-      picker.search('étoile');
+      picker.apply(const Search('étoile'));
       expect(picker.state.visible.map((c) => c.id), ['etoile']);
 
-      picker.search('ÉTOILE');
+      picker.apply(const Search('ÉTOILE'));
       expect(picker.state.visible.map((c) => c.id), ['etoile']);
 
-      picker.search('toile');
+      picker.apply(const Search('toile'));
       expect(picker.state.visible.map((c) => c.id), ['etoile']);
     });
 
@@ -552,18 +573,18 @@ void main() {
         );
         addTearDown(picker.dispose);
 
-        picker.open();
-        picker.search('a');
+        picker.apply(const OpenPicker());
+        picker.apply(const Search('a'));
         expect(evaluated, ['a', 'b', 'c']);
         expect(picker.state.visible.map((c) => c.id), ['a', 'c']);
 
         evaluated.clear();
-        picker.search('al');
+        picker.apply(const Search('al'));
         expect(evaluated, ['a', 'b', 'c']);
         expect(picker.state.visible.map((c) => c.id), ['a', 'b', 'c']);
 
         evaluated.clear();
-        picker.search(' AL ');
+        picker.apply(const Search(' AL '));
         expect(evaluated, ['a', 'b', 'c']);
         expect(picker.state.visible.map((c) => c.id), ['a', 'c']);
       },
@@ -585,33 +606,36 @@ void main() {
     test('agent input is rejected before state changes', () {
       final picker = createPicker(PickerMode.single);
 
-      expect(() => picker.open(origin: Origin.agent), throwsArgumentError);
+      expect(
+        () => picker.apply(const OpenPicker(), origin: Origin.agent),
+        throwsArgumentError,
+      );
       expect(picker.state.revision, 0);
     });
 
     test('observers cannot mutate or dispose the picker', () {
       final picker = createPicker(PickerMode.single);
-      picker.events.listen((_) {
-        expect(picker.dismiss, throwsStateError);
+      picker.transitions.listen((_) {
+        expect(() => picker.apply(const DismissPicker()), throwsStateError);
         expect(picker.dispose, throwsStateError);
       });
 
-      picker.open();
+      picker.apply(const OpenPicker());
       expect(picker.state.isOpen, isTrue);
     });
 
     test('disposal closes the event stream and rejects writes', () async {
       final picker = PickerController(const []);
       final done = expectLater(
-        picker.events,
+        picker.transitions,
         emitsInOrder([isA<PickerTransition>(), emitsDone]),
       );
 
-      picker.open();
+      picker.apply(const OpenPicker());
       expect(picker.state.active, isNull);
       picker.dispose();
 
-      expect(picker.open, throwsStateError);
+      expect(() => picker.apply(const OpenPicker()), throwsStateError);
       await done;
     });
   });

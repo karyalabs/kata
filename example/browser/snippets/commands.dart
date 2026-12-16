@@ -6,13 +6,13 @@ void main() {
   ], mode: PickerMode.command);
 
   var dark = false;
-  commands.events.listen((event) {
-    if (event.command == 'theme') {
+  commands.transitions.listen((event) {
+    if (event.committed == 'theme') {
       dark = !dark;
     }
   });
-  commands.open();
-  commands.commit();
+  commands.apply(const OpenPicker());
+  commands.apply(const Commit());
   assert(dark && commands.state.selected.isEmpty);
   commands.dispose();
 }

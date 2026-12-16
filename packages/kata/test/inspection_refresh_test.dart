@@ -54,8 +54,8 @@ void main() {
     final picker = PickerController(_original);
     addTearDown(picker.dispose);
     final id = inspector.watchPicker(picker);
-    picker.open();
-    picker.search('Red');
+    picker.apply(const OpenPicker());
+    picker.apply(const Search('Red'));
     final before = inspector.read(id)!;
     picker.replaceItems(_renamed);
     final after = inspector.read(id)!;

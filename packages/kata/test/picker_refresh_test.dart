@@ -20,9 +20,9 @@ void main() {
     'same-order refresh reads new labels and enabled flags from the new rows',
     () async {
       final picker = create(PickerMode.multiple)
-        ..open()
-        ..commit(target: 'orbit')
-        ..search('project');
+        ..apply(const OpenPicker())
+        ..apply(const Commit('orbit'))
+        ..apply(const Search('project'));
       final previous = picker.state;
       final replacements = [
         const Choice('atlas', 'Other'),
@@ -38,7 +38,7 @@ void main() {
       expect(picker.state.selected, isEmpty);
       expect(picker.state.visibleIndexOf('atlas'), isNull);
       expect(picker.state.visibleIndexOf('orbit'), 0);
-      expect(picker.commit(target: 'orbit'), ResultCode.disabled);
+      expect(picker.apply(const Commit('orbit')), ResultCode.disabled);
       expect(picker.state.activeChoice?.label, 'Project Mesa revised');
       expect(previous.visibleIndexOf('orbit'), 1);
       expect(previous.selected, {'orbit'});
@@ -49,7 +49,7 @@ void main() {
   test(
     'a shared prefix never retains removed positions or hides duplicate IDs',
     () {
-      final picker = create()..open();
+      final picker = create()..apply(const OpenPicker());
       final previous = picker.state;
       expect(
         () => picker.replaceItems([atlas, orbit, atlas]),
@@ -59,8 +59,8 @@ void main() {
 
       picker.replaceItems([atlas, orbit]);
       expect(picker.state.visibleIndexOf('mesa'), isNull);
-      expect(picker.commit(target: 'mesa'), ResultCode.unknown);
-      expect(picker.setSelection(['mesa']), ResultCode.unknown);
+      expect(picker.apply(const Commit('mesa')), ResultCode.unknown);
+      expect(picker.apply(SetSelection(['mesa'])), ResultCode.unknown);
 
       picker.replaceItems([atlas, orbit, nova]);
       expect(picker.state.visibleIndexOf('nova'), 2);
@@ -78,10 +78,10 @@ void main() {
       () {
         final picker = create(mode);
         final events = <PickerTransition>[];
-        picker.events.listen(events.add);
-        picker.open();
-        picker.search(' ProJect ');
-        picker.move(1);
+        picker.transitions.listen(events.add);
+        picker.apply(const OpenPicker());
+        picker.apply(const Search(' ProJect '));
+        picker.apply(const MoveActive(by: 1));
         final before = picker.state;
 
         picker.replaceItems([
@@ -91,8 +91,7 @@ void main() {
           const Choice('orbit', 'Hidden'),
         ]);
         expect(events, hasLength(4));
-        expect(events.last.action, PickerAction.replace);
-        expect(events.last.command, isNull);
+        expect(events.last.intent, isNull);
         expect(events.last.before, same(before));
         expect(before.active, 'orbit');
         expect(before.items, [atlas, orbit, mesa]);
@@ -100,7 +99,7 @@ void main() {
         expect(picker.state.isOpen, isTrue);
         expect(picker.state.active, 'mesa');
         expect(picker.state.activeIndex, 2);
-        expect(picker.commit(target: 'orbit'), ResultCode.unknown);
+        expect(picker.apply(const Commit('orbit')), ResultCode.unknown);
         picker.replaceItems([nova, atlas]);
         expect(picker.state.active, 'atlas');
         picker.replaceItems([]);
@@ -115,11 +114,11 @@ void main() {
     'retained tags use new labels in commit order, including hidden tags',
     () {
       final picker = create(PickerMode.multiple);
-      picker.open();
-      picker.commit(target: 'mesa');
-      picker.commit(target: 'atlas');
-      picker.commit(target: 'orbit');
-      picker.search('Atlas');
+      picker.apply(const OpenPicker());
+      picker.apply(const Commit('mesa'));
+      picker.apply(const Commit('atlas'));
+      picker.apply(const Commit('orbit'));
+      picker.apply(const Search('Atlas'));
       picker.replaceItems(const [
         atlas,
         Choice('orbit', 'Project Orbit', enabled: false),
@@ -136,13 +135,13 @@ void main() {
 
   test('closed refresh never opens and drops an unavailable selection', () {
     final picker = create();
-    picker.open();
-    picker.commit();
+    picker.apply(const OpenPicker());
+    picker.apply(const Commit());
     picker.replaceItems([orbit]);
     expect(picker.state.isOpen, isFalse);
     expect(picker.state.visible, isEmpty);
     expect(picker.state.selected, isEmpty);
-    picker.open();
+    picker.apply(const OpenPicker());
     expect(picker.state.active, 'orbit');
   });
 
@@ -154,11 +153,11 @@ void main() {
       expect(() => picker.replaceItems([atlas, atlas]), throwsArgumentError);
       expect(picker.replaceItems([atlas, orbit, mesa]), ResultCode.unchanged);
       expect(picker.state, same(before));
-      picker.events.listen((_) {
+      picker.transitions.listen((_) {
         expect(() => picker.replaceItems([nova]), throwsStateError);
       });
-      picker.open();
-      expect(picker.commit(target: 'orbit'), ResultCode.changed);
+      picker.apply(const OpenPicker());
+      expect(picker.apply(const Commit('orbit')), ResultCode.changed);
       expect(picker.selectedItems.single, orbit);
     },
   );
@@ -167,9 +166,9 @@ void main() {
     'open refresh preserves surviving active index without losing position',
     () {
       final picker = create();
-      picker.open();
-      picker.search('project');
-      picker.move(1);
+      picker.apply(const OpenPicker());
+      picker.apply(const Search('project'));
+      picker.apply(const MoveActive(by: 1));
       expect(picker.state.active, 'orbit');
       expect(picker.state.activeIndex, 1);
 
@@ -178,7 +177,7 @@ void main() {
       expect(picker.state.activeIndex, 2);
       expect(picker.state.visible, [nova, atlas, orbit, mesa]);
 
-      picker.search('');
+      picker.apply(const Search(''));
       picker.replaceItems([mesa, orbit]);
       expect(picker.state.active, 'orbit');
       expect(picker.state.activeIndex, 1);
@@ -188,9 +187,9 @@ void main() {
 
   test('open refresh restores neighbor when active is disabled or null becomes enabled', () {
     final picker = create();
-    picker.open();
-    picker.search('project');
-    picker.move(1);
+    picker.apply(const OpenPicker());
+    picker.apply(const Search('project'));
+    picker.apply(const MoveActive(by: 1));
     expect(picker.state.active, 'orbit');
 
     // Disabling the active row keeps it visible but moves active to next.
@@ -236,12 +235,12 @@ void main() {
       addTearDown(inspector.dispose);
       late final int id;
       final early = <int?>[];
-      picker.events.listen((_) => early.add(inspector.read(id)!.active));
+      picker.transitions.listen((_) => early.add(inspector.read(id)!.active));
       id = inspector.watchPicker(picker);
-      picker.open();
+      picker.apply(const OpenPicker());
       picker.replaceItems([nova]);
       picker.replaceItems([atlas, nova]);
-      picker.move(-1);
+      picker.apply(const MoveActive(by: -1));
       expect(early, [1, 4, 4, 5]);
       final snapshot = inspector.read(id)!;
       expect(snapshot.visible, [5, 4]);

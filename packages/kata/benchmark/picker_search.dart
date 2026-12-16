@@ -24,7 +24,7 @@ void main() {
 
     final picker = PickerController(choicesA);
     try {
-      picker.open();
+      picker.apply(const OpenPicker());
       final refineUs = _measureRefine(picker);
       final nonNarrowingUs = _measureNonNarrowing(picker);
       final replaceOpenUs = _measureReplaceOpen(picker, choicesA, choicesB);
@@ -43,15 +43,15 @@ int _medianOfFive(int Function() run) {
 
 int _measureRefine(PickerController picker) {
   return _medianOfFive(() {
-    picker.search('');
+    picker.apply(const Search(''));
     final timer = Stopwatch()..start();
-    picker.search('p');
-    picker.search('pr');
-    picker.search('pro');
-    picker.search('proj');
-    picker.search('proje');
-    picker.search('projec');
-    picker.search('project 99');
+    picker.apply(const Search('p'));
+    picker.apply(const Search('pr'));
+    picker.apply(const Search('pro'));
+    picker.apply(const Search('proj'));
+    picker.apply(const Search('proje'));
+    picker.apply(const Search('projec'));
+    picker.apply(const Search('project 99'));
     timer.stop();
     if (picker.state.active != '99') {
       throw StateError('Unexpected active choice: ${picker.state.active}');
@@ -62,10 +62,10 @@ int _measureRefine(PickerController picker) {
 
 int _measureNonNarrowing(PickerController picker) {
   return _medianOfFive(() {
-    picker.search('project 99');
+    picker.apply(const Search('project 99'));
     final timer = Stopwatch()..start();
-    picker.search('project 88');
-    picker.search('project 77');
+    picker.apply(const Search('project 88'));
+    picker.apply(const Search('project 77'));
     timer.stop();
     if (picker.state.active != '77') {
       throw StateError('Unexpected active choice: ${picker.state.active}');
@@ -79,9 +79,9 @@ int _measureReplaceOpen(
   List<Choice> choicesA,
   List<Choice> choicesB,
 ) {
-  picker.dismiss();
-  picker.open();
-  picker.search('project');
+  picker.apply(const DismissPicker());
+  picker.apply(const OpenPicker());
+  picker.apply(const Search('project'));
   var useB = false;
   return _medianOfFive(() {
     useB = !useB;

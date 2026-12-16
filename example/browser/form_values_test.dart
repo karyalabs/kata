@@ -43,9 +43,9 @@ void main() {
       expect(trigger.textContent, 'Orbit');
       expect(element('field-selected').textContent, 'orbit');
 
-      picker.setSelection(['atlas']);
+      picker.apply(SetSelection(['atlas']));
       expect(trigger.textContent, 'Atlas');
-      picker.setSelection([]);
+      picker.apply(SetSelection([]));
       expect(trigger.textContent, 'Choose a project');
       expect(picker.state.isOpen, isFalse);
     },
@@ -70,7 +70,7 @@ void main() {
     picker.replaceItems(const []);
     expect(document.activeElement, element('field-trigger'));
     picker.replaceItems(projects);
-    picker.setSelection(['atlas']);
+    picker.apply(SetSelection(['atlas']));
     final replacement = chips.firstElementChild! as HTMLButtonElement;
     replacement.focus();
     original.click();
@@ -91,18 +91,18 @@ void main() {
       addTearDown(picker.dispose);
       BrowserPicker('field', picker).mount();
       if (open) {
-        picker.open();
+        picker.apply(const OpenPicker());
       }
       final chips = element('field-chips');
       final atlas = chips.firstElementChild! as HTMLButtonElement;
       atlas.focus();
       expect(document.activeElement, atlas);
 
-      picker.setSelection(['orbit', 'atlas']);
+      picker.apply(SetSelection(['orbit', 'atlas']));
       expect(chips.lastElementChild, atlas);
       expect(document.activeElement, atlas);
 
-      picker.setSelection(['orbit']);
+      picker.apply(SetSelection(['orbit']));
       expect(document.activeElement, element(target));
       expect(picker.state.isOpen, open);
       expect(chips.childElementCount, 1);

@@ -44,11 +44,74 @@ final class ChoiceGroup {
 /// A destination independent of scroll offsets and mounted widgets.
 typedef GroupedLocation = ({String groupId, String itemId});
 
+/// One revision of a [GroupedCursor].
+final class GroupedState {
+  const GroupedState._({
+    required this.groups,
+    required this.active,
+    required this.revision,
+  });
+
+  final List<ChoiceGroup> groups;
+  final GroupedLocation? active;
+  final int revision;
+}
+
+/// A request to move a [GroupedCursor]. [MoveActive] moves within the
+/// active group and is shared with the other collection controllers.
+sealed class GroupedIntent extends KataIntent {
+  const GroupedIntent();
+}
+
+/// Move across groups. Positive steps advance in group order, skipping
+/// groups without eligible items, and enter the remembered item.
+///
+/// With [countEmpty], empty and disabled groups count toward the distance,
+/// and an unavailable destination continues in the direction of travel up
+/// to the first or last eligible group.
+final class MoveGroup extends GroupedIntent {
+  const MoveGroup({required this.by, this.countEmpty = false});
+
+  final int by;
+  final bool countEmpty;
+
+  @override
+  String get type => 'grouped.move_group';
+
+  @override
+  JsonMap get _fields => {'by': by, if (countEmpty) 'countEmpty': true};
+}
+
+/// Highlight a specific enabled choice in a group.
+final class HighlightChoice extends GroupedIntent {
+  const HighlightChoice({required this.groupId, required this.itemId});
+
+  final String groupId;
+  final String itemId;
+
+  @override
+  String get type => 'grouped.highlight';
+
+  @override
+  JsonMap get _fields => {'groupId': groupId, 'itemId': itemId};
+}
+
+final _groupedIntentDecoders = <String, _IntentDecoder>{
+  'grouped.move_group': (body) => body.done(
+    MoveGroup(by: body.integer('by'), countEmpty: body.flag('countEmpty')),
+  ),
+  'grouped.highlight': (body) => body.done(
+    HighlightChoice(groupId: body.id('groupId'), itemId: body.id('itemId')),
+  ),
+};
+
 /// One logical cursor with a remembered choice per visited group.
 ///
 /// Movement is synchronous. A renderer can read [active] after a burst of
 /// inputs even when no frame was drawn between them. The owner calls [dispose].
-final class GroupedCursor {
+final class GroupedCursor
+    with _Transitions<GroupedState, GroupedIntent>
+    implements Interaction<GroupedState, GroupedIntent> {
   GroupedCursor(Iterable<ChoiceGroup> groups) {
     _replace(groups);
   }
@@ -58,7 +121,14 @@ final class GroupedCursor {
   KataFocusOrder<String> _order = KataFocusOrder(const []);
   final _remembered = <String, String>{};
   GroupedLocation? _active;
-  final _changes = StreamController<void>.broadcast(sync: true);
+  GroupedState? _snapshot;
+
+  @override
+  GroupedState get state => _snapshot ??= GroupedState._(
+    groups: _groups,
+    active: _active,
+    revision: _revision,
+  );
 
   List<ChoiceGroup> get groups => _groups;
   GroupedLocation? get active => _active;
@@ -66,32 +136,17 @@ final class GroupedCursor {
   int _revision = 0;
 
   /// Number of cursor moves and successful group replacements since creation.
+  @override
   int get revision => _revision;
-
-  /// Read-only observers receive one notification per move or collection update.
-  Stream<void> get changes => _changes.stream;
 
   /// List index, including empty and disabled groups.
   int? indexOf(String groupId) => _positions[groupId];
 
   ChoiceGroup _group(String id) => _groups[_positions[id]!];
 
-  void _checkWritable() {
-    if (_changes.isClosed || _notifying) {
-      throw StateError('Group cursor is disposed or notifying observers');
-    }
-  }
-
-  bool _notifying = false;
-
-  void _notify() {
+  void _advance() {
     _revision++;
-    _notifying = true;
-    try {
-      _changes.add(null);
-    } finally {
-      _notifying = false;
-    }
+    _snapshot = null;
   }
 
   /// Replace the collection and its active location in one revision.
@@ -102,10 +157,16 @@ final class GroupedCursor {
   ///
   /// By default, keep stable IDs, then prefer the next survivor in the
   /// previous order. Removing a group clears its remembered choice.
-  void replaceGroups(Iterable<ChoiceGroup> groups, {GroupedLocation? active}) {
+  /// The transition carries no intent: new groups are host data.
+  ResultCode replaceGroups(
+    Iterable<ChoiceGroup> groups, {
+    GroupedLocation? active,
+  }) {
     _checkWritable();
+    final before = state;
     _replace(groups, active: active);
-    _notify();
+    _advance();
+    return _emit(before, null, Origin.app, ResultCode.changed);
   }
 
   void _replace(Iterable<ChoiceGroup> groups, {GroupedLocation? active}) {
@@ -165,71 +226,61 @@ final class GroupedCursor {
     return (groupId: id, itemId: item);
   }
 
-  /// Positive steps advance in group order, skipping groups without eligible items.
-  void moveGroup(int delta) {
+  @override
+  ResultCode apply(GroupedIntent intent, {Origin origin = Origin.app}) {
     _checkWritable();
-    _enterGroup(_order.move(_active?.groupId, delta));
+    final before = state;
+    final result = switch (intent) {
+      MoveGroup(:final by, countEmpty: false) => _enterGroup(
+        _order.move(_active?.groupId, by),
+      ),
+      MoveGroup(:final by, countEmpty: true) => _enterGroup(
+        _order._moveByPosition(_active?.groupId, by, _positions),
+      ),
+      MoveActive(extend: true) => ResultCode.invalid,
+      MoveActive(:final by, :final countDisabled) => _moveItem(
+        by,
+        countDisabled: countDisabled,
+      ),
+      HighlightChoice(:final groupId, :final itemId) => _highlight(
+        groupId,
+        itemId,
+      ),
+    };
+    return _emit(before, intent, origin, result);
   }
 
-  /// Move by [delta] displayed groups, counting empty and disabled groups.
-  ///
-  /// An unavailable destination advances in the direction of travel, stopping
-  /// at the first or last eligible group. Restore its remembered item.
-  void moveByGroupSlots(int delta) {
-    _checkWritable();
-    _enterGroup(_order._moveByPosition(_active?.groupId, delta, _positions));
-  }
-
-  void _enterGroup(String? id) {
-    if (id != null && id != _active?.groupId) {
-      _active = _entry(id);
-      _notify();
+  ResultCode _enterGroup(String? id) {
+    if (id == null || id == _active?.groupId) {
+      return ResultCode.unchanged;
     }
+    _active = _entry(id);
+    _advance();
+    return ResultCode.changed;
   }
 
-  /// Positive steps move forward in reading order. Edges hold focus.
-  void moveItem(int delta) {
-    _checkWritable();
+  // Items never cross into a new group. Edges hold focus.
+  ResultCode _moveItem(int delta, {required bool countDisabled}) {
     final current = _active;
     if (current == null) {
-      return;
-    }
-    final group = _group(current.groupId);
-    final item = group._order.move(current.itemId, delta)!;
-    _commit((groupId: group.id, itemId: item));
-  }
-
-  /// Move by [delta] displayed items within the active group.
-  ///
-  /// Unlike [moveItem], this counts disabled items toward the distance.
-  /// If the target is disabled, continue in the direction of travel up to
-  /// the first or last enabled item. The cursor never crosses into a new group.
-  void moveByItemSlots(int delta) {
-    _checkWritable();
-    final current = _active;
-    if (current == null) {
-      return;
-    }
-    final group = _group(current.groupId);
-    final item = group._order._moveByPosition(
-      current.itemId,
-      delta,
-      group._positions,
-    )!;
-    _commit((groupId: group.id, itemId: item));
-  }
-
-  /// Highlight a specific eligible choice. Unknown or disabled IDs are ignored.
-  ResultCode highlight(GroupedLocation location) {
-    _checkWritable();
-    if (!_positions.containsKey(location.groupId)) {
       return ResultCode.unknown;
     }
-    final rejection = _group(location.groupId)._rejectionFor(location.itemId);
+    final group = _group(current.groupId);
+    final item = countDisabled
+        ? group._order._moveByPosition(current.itemId, delta, group._positions)!
+        : group._order.move(current.itemId, delta)!;
+    return _commit((groupId: group.id, itemId: item));
+  }
+
+  ResultCode _highlight(String groupId, String itemId) {
+    if (!_positions.containsKey(groupId)) {
+      return ResultCode.unknown;
+    }
+    final rejection = _group(groupId)._rejectionFor(itemId);
     if (rejection != null) {
       return rejection;
     }
-    return _commit(location);
+    return _commit((groupId: groupId, itemId: itemId));
   }
 
   ResultCode _commit(GroupedLocation location) {
@@ -238,12 +289,7 @@ final class GroupedCursor {
     }
     _remembered[location.groupId] = location.itemId;
     _active = location;
-    _notify();
+    _advance();
     return ResultCode.changed;
-  }
-
-  void dispose() {
-    _checkWritable();
-    unawaited(_changes.close());
   }
 }

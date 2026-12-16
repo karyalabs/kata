@@ -14,6 +14,11 @@ Unreleased development snapshot.
   `moveByRows` and `setSelection` become `apply` with `Highlight`,
   `MoveActive`, `SetSelection` and friends. `events` becomes `transitions`,
   and `Transition.outcome` becomes `result`.
+- Put `PickerController` and `GroupedCursor` on the same contract. Picker
+  methods become `OpenPicker`, `DismissPicker`, `Search`, `Commit` and
+  `RemoveTag`; `PickerAction` is gone and `event.command` is
+  `event.committed`. The cursor takes `MoveGroup`, `MoveActive` and
+  `HighlightChoice`, and `changes` becomes `transitions`.
 
 Earlier checkouts with exhaustive switches on `SelectionAction` need a
 `replace` case. Use `replaceItems` for collection updates and review scope

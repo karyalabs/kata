@@ -35,22 +35,22 @@ Future<void> main() async {
       switch (command) {
         case 'tags':
           editing = true;
-          picker.open();
+          picker.apply(const OpenPicker());
         case 'next':
           if (editing) {
-            picker.move(1);
+            picker.apply(const MoveActive(by: 1));
           } else {
             list.apply(const MoveActive(by: 1));
           }
         case 'toggle':
           if (editing) {
-            picker.commit();
+            picker.apply(const Commit());
           } else {
             list.apply(Toggle(list.state.active!));
           }
         case 'close':
           editing = false;
-          picker.dismiss();
+          picker.apply(const DismissPicker());
         case 'detach':
           editing = false;
           inspector.detach(tags);

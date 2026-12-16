@@ -2,7 +2,7 @@ import 'package:kata/kata.dart';
 import 'package:test/test.dart';
 
 void main() {
-  test('focus and selection intents round-trip through kata.intent', () {
+  test('every intent family round-trips through kata.intent', () {
     final intents = <KataIntent>[
       const MoveFocus(FocusDirection.left),
       const FocusOn('weather'),
@@ -17,6 +17,14 @@ void main() {
       const SelectAll(),
       SetSelection(['a', 'b']),
       UpdateMembership({'a': true, 'b': false}),
+      const OpenPicker(),
+      const DismissPicker(),
+      const Search('orb'),
+      const Commit(),
+      const Commit('a'),
+      const RemoveTag('a'),
+      const MoveGroup(by: 2, countEmpty: true),
+      const HighlightChoice(groupId: 'draft', itemId: 'a'),
     ];
     for (final intent in intents) {
       final json = kataIntentFormat.encode(intent);

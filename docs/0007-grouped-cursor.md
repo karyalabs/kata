@@ -18,9 +18,9 @@ final cursor = GroupedCursor([
   ]),
 ]);
 
-cursor.moveItem(1);
-cursor.moveGroup(1);
-cursor.moveGroup(-1);
+cursor.apply(const MoveActive(by: 1));
+cursor.apply(const MoveGroup(by: 1));
+cursor.apply(const MoveGroup(by: -1));
 assert(cursor.active == (groupId: 'draft', itemId: 'tests'));
 cursor.dispose();
 ~~~
@@ -56,11 +56,12 @@ widgets, geometry, operations on the selected entity or data fetching.
 
 ## Paging within one group
 
-When three cards fit in a column, call `moveByItemSlots(3)` to page forward
-or `moveByItemSlots(-3)` to page back. Disabled cards take up space. If the
+When three cards fit in a column, apply
+`MoveActive(by: 3, countDisabled: true)` to page forward or `by: -3` to page
+back. Disabled cards take up space. If the
 destination is disabled, the cursor continues in the same direction up to
 the last eligible card in that direction. Paging stays in the column and
-remembers the resulting card. Use `moveItem` for steps between enabled cards.
+remembers the resulting card. Without `countDisabled`, `MoveActive` steps between enabled cards.
 
 ## Keyboard navigation in Flutter
 
@@ -73,10 +74,10 @@ axis, with a minimum of one. Page Up goes back. On a right-to-left board,
 Page Down advances toward the left. The cursor restores the remembered
 choice in the destination group, even if its cards are offscreen.
 
-Use `moveByGroupSlots(delta)` for this layout distance. Empty and disabled
+Use `MoveGroup(by: delta, countEmpty: true)` for this layout distance. Empty and disabled
 groups occupy space. If a page lands on one, continue in the same direction
 to an available group, stopping at the outermost available group.
-Arrow navigation uses `moveGroup(delta)` to count only available groups.
+Arrow navigation uses `MoveGroup(by: delta)` to count only available groups.
 
 To page within the active group, set `pageAxis` perpendicular to `groupAxis`.
 The [task board](../example/lib/task_board.dart) sets `groupAxis: Axis.horizontal`

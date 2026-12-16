@@ -101,9 +101,9 @@ void main() {
     final picker = _mount(
       'source',
       beforeMount: (controller) {
-        controller.open();
-        controller.search('dep');
-        controller.move(1);
+        controller.apply(const OpenPicker());
+        controller.apply(const Search('dep'));
+        controller.apply(const MoveActive(by: 1));
       },
     );
 
@@ -127,7 +127,7 @@ void main() {
     final picker = _mount(
       'source',
       beforeMount: (controller) {
-        controller.open();
+        controller.apply(const OpenPicker());
       },
     );
     final options = element('source-options');
@@ -149,13 +149,13 @@ void main() {
     () async {
       final picker = _mount('source');
       final status = element('source-status');
-      picker.open();
+      picker.apply(const OpenPicker());
       expect(status.textContent, '3 matches');
       final announcement = status.firstChild;
-      picker.move(1);
+      picker.apply(const MoveActive(by: 1));
       expect(status.firstChild, same(announcement));
 
-      picker.search('closed');
+      picker.apply(const Search('closed'));
       expect(status.textContent, 'No available matches');
       await picker.refreshItems(
         Future.value(const [Choice('new', 'Closed road')]),
@@ -163,12 +163,12 @@ void main() {
       expect(status.textContent, '1 match');
       expect(document.activeElement, element('source-search'));
 
-      picker.search('private');
+      picker.apply(const Search('private'));
       expect(status.textContent, 'No matches');
       expect(status.classList.contains('visually-hidden'), isFalse);
-      picker.dismiss();
+      picker.apply(const DismissPicker());
       expect(status.textContent, isEmpty);
-      picker.open();
+      picker.apply(const OpenPicker());
       expect(status.textContent, '1 match');
     },
   );
@@ -177,10 +177,10 @@ void main() {
     'refresh keeps the editor and reconciles filtered rows in order',
     () async {
       final picker = _mount('source');
-      picker.open();
+      picker.apply(const OpenPicker());
       final editor = element('source-search') as HTMLInputElement;
       final first = _activeOption('source');
-      picker.search('dep');
+      picker.apply(const Search('dep'));
 
       await picker.refreshItems(
         Future.value(const [
@@ -205,7 +205,7 @@ void main() {
       expect(picker.state.selected, isEmpty);
       expect(options.lastElementChild!.hasAttribute('hidden'), isTrue);
 
-      picker.move(1);
+      picker.apply(const MoveActive(by: 1));
       final added = _activeOption('source');
       expect(added.textContent, 'Depot West');
       added.click();
@@ -217,7 +217,7 @@ void main() {
     'a detached option cannot commit a reused ID after an empty refresh',
     () {
       final picker = _mount('source');
-      picker.open();
+      picker.apply(const OpenPicker());
       final original = _activeOption('source');
 
       picker.replaceItems(const []);
@@ -243,16 +243,16 @@ void main() {
     'closed refresh updates a saved label and enables a former disabled row',
     () {
       final picker = _mount('source');
-      picker.setSelection(['north west']);
+      picker.apply(SetSelection(['north west']));
       picker.replaceItems(const [
         Choice('north west', 'Updated depot'),
         Choice('north%20west', 'Open'),
       ]);
       expect(element('source-trigger').textContent, 'Updated depot');
 
-      picker.open();
+      picker.apply(const OpenPicker());
       expect(_activeOption('source').textContent, 'Updated depot');
-      picker.move(1);
+      picker.apply(const MoveActive(by: 1));
       final enabled = _activeOption('source');
       expect(enabled.getAttribute('aria-disabled'), 'false');
       enabled.click();
@@ -264,14 +264,14 @@ void main() {
     'duplicate labels keep distinct option references through filtering',
     () {
       final picker = _mount('source');
-      picker.open();
+      picker.apply(const OpenPicker());
       final first = _activeOption('source');
-      picker.move(1);
+      picker.apply(const MoveActive(by: 1));
       final last = _activeOption('source');
       expect(first.textContent, last.textContent);
       expect(first.id, isNot(last.id));
 
-      picker.search('dep');
+      picker.apply(const Search('dep'));
       expect(_activeOption('source'), last);
       last.click();
       expect(picker.state.selected, {'駅 / #2'});
@@ -284,12 +284,12 @@ void main() {
     () {
       final source = _mount('source');
       final destination = _mount('destination');
-      source.open();
+      source.apply(const OpenPicker());
       final first = _activeOption('source');
-      destination.open();
+      destination.apply(const OpenPicker());
       expect(_activeOption('destination').id, isNot(first.id));
 
-      destination.search('closed');
+      destination.apply(const Search('closed'));
       final editor = element('destination-search');
       expect(editor.hasAttribute('aria-activedescendant'), isFalse);
       final disabled = element('destination-options').children.item(1)!;
@@ -312,39 +312,39 @@ void main() {
       ],
     );
 
-    picker.open();
+    picker.apply(const OpenPicker());
     _expectDomMatchesState('diff', picker);
 
-    picker.move(1);
+    picker.apply(const MoveActive(by: 1));
     _expectDomMatchesState('diff', picker);
 
-    picker.commit();
+    picker.apply(const Commit());
     _expectDomMatchesState('diff', picker);
 
-    picker.search('e');
+    picker.apply(const Search('e'));
     _expectDomMatchesState('diff', picker);
 
-    picker.search('mes');
+    picker.apply(const Search('mes'));
     _expectDomMatchesState('diff', picker);
 
-    picker.search('lumen');
+    picker.apply(const Search('lumen'));
     _expectDomMatchesState('diff', picker);
 
-    picker.search('xyz');
+    picker.apply(const Search('xyz'));
     _expectDomMatchesState('diff', picker);
 
     // Remove a hidden selection while filtered, then widen again.
-    picker.remove('orbit');
-    picker.search('');
+    picker.apply(const RemoveTag('orbit'));
+    picker.apply(const Search(''));
     _expectDomMatchesState('diff', picker);
 
-    picker.commit(target: 'atlas');
-    picker.dismiss();
+    picker.apply(const Commit('atlas'));
+    picker.apply(const DismissPicker());
     _expectDomMatchesState('diff', picker);
 
     // Selection edits while closed still sync attributes on reopen.
-    picker.setSelection(['mesa']);
-    picker.open();
+    picker.apply(SetSelection(['mesa']));
+    picker.apply(const OpenPicker());
     _expectDomMatchesState('diff', picker);
 
     picker.replaceItems(const [Choice('lumen', 'Lumen', enabled: false)]);

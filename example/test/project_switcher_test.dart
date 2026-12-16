@@ -111,7 +111,7 @@ void main() {
         .widget<KataPicker>(find.byType(KataPicker))
         .controller;
     var closed = false;
-    picker.events.listen((_) {}, onDone: () => closed = true);
+    picker.transitions.listen((_) {}, onDone: () => closed = true);
     await tester.enterText(find.byType(EditableText), 're');
 
     await tester.pumpWidget(const SizedBox.shrink());

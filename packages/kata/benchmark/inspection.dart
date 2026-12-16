@@ -12,14 +12,18 @@ void main() {
     final picker = PickerController(items, mode: PickerMode.multiple);
     try {
       list.apply(const SelectAll());
-      picker.setSelection(list.state.selected);
-      picker.open();
+      picker.apply(SetSelection(list.state.selected));
+      picker.apply(const OpenPicker());
       _measure(
         inspector,
         inspector.watchSelection(list),
         (by) => list.apply(MoveActive(by: by)),
       );
-      _measure(inspector, inspector.watchPicker(picker), picker.move);
+      _measure(
+        inspector,
+        inspector.watchPicker(picker),
+        (by) => picker.apply(MoveActive(by: by)),
+      );
     } finally {
       inspector.dispose();
       list.dispose();

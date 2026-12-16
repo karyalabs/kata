@@ -42,8 +42,8 @@ Future<void> _exercise(
   ]);
   var focused = true;
   final id = inspector.watchPicker(picker, readFocus: () => focused);
-  picker.open();
-  picker.search('Private');
+  picker.apply(const OpenPicker());
+  picker.apply(const Search('Private'));
 
   final listing = await vm.invoke(_method);
   report['listing'] = listing['result'];

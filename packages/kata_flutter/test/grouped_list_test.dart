@@ -291,7 +291,7 @@ void main() {
     testWidgets('$name reveals the active task', (tester) async {
       await mount(tester);
       final changes = <GroupedLocation?>[];
-      final subscription = cursor.changes.listen(
+      final subscription = cursor.transitions.listen(
         (_) => changes.add(cursor.active),
       );
       addTearDown(subscription.cancel);

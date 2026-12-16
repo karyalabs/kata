@@ -101,7 +101,7 @@ void main() {
         .widget<KataPicker>(find.byType(KataPicker))
         .controller;
 
-    picker.setSelection(['orbit', 'atlas']);
+    picker.apply(SetSelection(['orbit', 'atlas']));
     await tester.pumpAndSettle();
     expect(
       Focus.of(tester.element(find.text('Atlas  ×'))).hasPrimaryFocus,
@@ -109,7 +109,7 @@ void main() {
     );
     expect(find.bySemanticsLabel('Remove Orbit'), findsOneWidget);
 
-    picker.setSelection(['orbit']);
+    picker.apply(SetSelection(['orbit']));
     await tester.pumpAndSettle();
     expectFilteredEditor(tester);
     expect(find.bySemanticsLabel('Remove Orbit'), findsOneWidget);
@@ -139,7 +139,7 @@ void main() {
       await filterOutSelectedTag(tester);
       await focusTag(tester);
       final picker = tester.widget<KataPicker>(find.byType(KataPicker));
-      picker.controller.remove('atlas');
+      picker.controller.apply(const RemoveTag('atlas'));
       await tester.pumpAndSettle();
       expectFilteredEditor(tester);
     },
@@ -177,14 +177,14 @@ void main() {
       ),
     );
     final picker = tester.widget<KataPicker>(find.byType(KataPicker));
-    picker.controller.open();
+    picker.controller.apply(const OpenPicker());
     await tester.pumpAndSettle();
-    picker.controller.commit();
+    picker.controller.apply(const Commit());
     await tester.pumpAndSettle();
     expect(removeAtlas, findsOneWidget);
     next.requestFocus();
     await tester.pumpAndSettle();
-    picker.controller.remove('atlas');
+    picker.controller.apply(const RemoveTag('atlas'));
     await tester.pumpAndSettle();
     expect(removeAtlas, findsNothing);
     expect(next.hasPrimaryFocus, isTrue);
