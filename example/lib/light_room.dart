@@ -86,6 +86,20 @@ class LightRoom {
   /// Everything that has happened in this room.
   KataRecording get recording => _recorder.recording;
 
+  /// Puts back whatever is still held, so a recording taken now does not end
+  /// with an item in the air.
+  void letGo() {
+    if (plan.state.grabbed != null) {
+      plan.apply(const Cancel());
+    }
+    if (light.state.grabbed != null) {
+      light.apply(const Cancel());
+    }
+    if (order.state.grabbed != null) {
+      order.apply(const Cancel());
+    }
+  }
+
   /// Repeats [recording], made in another room, in this new one.
   KataReplayer replayer(KataRecording recording) =>
       KataReplayer(recording, _controllers);

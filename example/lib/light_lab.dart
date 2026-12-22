@@ -11,11 +11,17 @@ import 'package:kata_lab/identity.dart';
 import 'package:kata_lab/lab_button.dart';
 import 'package:kata_lab/light_room.dart';
 
+const _lineHeight = 1.4;
+
 const _glows = {
   'ceiling': Color(0xffffe2b0),
   'reading': Color(0xffa9c4ff),
   'floor': Color(0xffff9f5a),
 };
+
+/// Behind the lamps and in the faders, whatever the theme. Light needs dark
+/// to show.
+const _night = Color(0xff101012);
 
 /// Move the lamps, set how bright they are, order and run scenes, and play
 /// all of it back.
@@ -33,6 +39,10 @@ class _LightLabState extends State<LightLab> {
   // they are a live region.
   bool _isPageStatus = false;
   Timer? _playback;
+
+  /// During playback the room belongs to the recording, so nothing on the
+  /// page changes it.
+  bool get _isPlaying => _playback != null;
 
   @override
   void initState() {
@@ -62,7 +72,7 @@ class _LightLabState extends State<LightLab> {
     room.scenes.transitions.listen((event) {
       final scene = event.after[event.after.lastRun ?? ''];
       if (scene != null) {
-        _say('${scene.label} scene on.');
+        _say('${scene.label} scene on.', fromPage: true);
       }
     });
   }
@@ -76,8 +86,10 @@ class _LightLabState extends State<LightLab> {
     }
   }
 
-  // The recording runs in a new room, which starts where this one did.
+  // The recording runs in a new room, which starts where this one did. A
+  // finger may still hold something in this one.
   void _playBack() {
+    _room.letGo();
     final recording = _room.recording;
     if (recording.steps.isEmpty) {
       _say('Nothing to play back yet. Move something first.', fromPage: true);
@@ -114,11 +126,12 @@ class _LightLabState extends State<LightLab> {
 
   Widget _plan(Palette colors) => ClipRect(
     child: ColoredBox(
-      color: const Color(0xff101012),
+      color: _night,
       child: FittedBox(
         fit: BoxFit.fitWidth,
         child: KataFreeCanvas(
           controller: _room.plan,
+          editable: !_isPlaying,
           itemSemanticLabel: (_, lamp) =>
               '${lamp.label}, ${_brightnessOf(lamp.id)}',
           itemBuilder: (_, lamp, {required focused, required grabbed}) =>
@@ -155,6 +168,7 @@ class _LightLabState extends State<LightLab> {
                 height: 168,
                 child: KataLevelControl(
                   controller: _room.light,
+                  editable: !_isPlaying,
                   id: id,
                   builder:
                       (_, item, value, {required focused, required grabbed}) =>
@@ -184,11 +198,15 @@ class _LightLabState extends State<LightLab> {
   Widget _scenes(Palette colors) {
     final scenes = _room.scenes;
     final scale = MediaQuery.textScalerOf(context).scale(16) / 16;
-    void run(String id, Origin origin) =>
+    void run(String id, Origin origin) {
+      if (!_isPlaying) {
         scenes.apply(RunCommand(id), origin: origin);
+      }
+    }
 
     return KataArrangementGrid(
       controller: _room.order,
+      editable: !_isPlaying,
       rowHeight: 48 * math.max(1, scale),
       tileSemanticActions: (_, tile) => {
         const CustomSemanticsAction(label: 'Turn on'): () =>
@@ -240,8 +258,7 @@ class _LightLabState extends State<LightLab> {
           colors: colors,
           label: label,
           filled: true,
-          // During playback the room belongs to the recording.
-          onTap: () => _playback == null ? onTap() : null,
+          onTap: () => _isPlaying ? null : onTap(),
           child: Text(label),
         ),
     ],
@@ -286,62 +303,73 @@ class _LightLabState extends State<LightLab> {
       child: Padding(
         padding: const EdgeInsets.symmetric(vertical: 14),
         // Two lines even for a short status, so the faders below stay put.
-        child: Text(
-          '$_status\n',
-          maxLines: 2,
-          style: TextStyle(color: colors.muted),
+        // A longer one is worth moving them for.
+        child: ConstrainedBox(
+          constraints: BoxConstraints(
+            minHeight:
+                2 * _lineHeight * MediaQuery.textScalerOf(context).scale(16),
+          ),
+          child: Text(_status, style: TextStyle(color: colors.muted)),
         ),
       ),
     );
 
     return KataCommandShortcuts(
       commands: _room.scenes,
-      bindings: const {
-        'dinner': SingleActivator(LogicalKeyboardKey.digit1),
-        'film': SingleActivator(LogicalKeyboardKey.digit2),
-        'morning': SingleActivator(LogicalKeyboardKey.digit3),
+      bindings: {
+        if (!_isPlaying) ...const {
+          'dinner': SingleActivator(LogicalKeyboardKey.digit1),
+          'film': SingleActivator(LogicalKeyboardKey.digit2),
+          'morning': SingleActivator(LogicalKeyboardKey.digit3),
+        },
       },
-      child: ColoredBox(
-        color: colors.paper,
-        child: SafeArea(
-          child: DefaultTextStyle(
-            style: TextStyle(
-              fontFamily: 'Geist',
-              fontSize: 16,
-              height: 1.4,
-              color: colors.ink,
-            ),
-            child: SingleChildScrollView(
-              padding: const EdgeInsets.all(16),
-              child: Center(
-                child: ConstrainedBox(
-                  constraints: const BoxConstraints(maxWidth: 1080),
-                  child: LayoutBuilder(
-                    builder: (context, box) {
-                      final plan = Column(
-                        crossAxisAlignment: CrossAxisAlignment.stretch,
-                        children: [_plan(colors), status],
-                      );
-                      return Column(
-                        crossAxisAlignment: CrossAxisAlignment.stretch,
-                        children: [
-                          _header(context, colors),
-                          const SizedBox(height: 12),
-                          if (box.maxWidth < 740) ...[
-                            plan,
-                            controls,
-                          ] else
-                            Row(
-                              crossAxisAlignment: CrossAxisAlignment.start,
-                              children: [
-                                Expanded(flex: 3, child: plan),
-                                const SizedBox(width: 32),
-                                Expanded(flex: 2, child: controls),
-                              ],
-                            ),
-                        ],
-                      );
-                    },
+      // The number keys work at once, before anything on the page has focus.
+      child: Focus(
+        autofocus: true,
+        skipTraversal: true,
+        includeSemantics: false,
+        child: ColoredBox(
+          color: colors.paper,
+          child: SafeArea(
+            child: DefaultTextStyle(
+              style: TextStyle(
+                fontFamily: 'Geist',
+                fontSize: 16,
+                height: _lineHeight,
+                color: colors.ink,
+              ),
+              child: SingleChildScrollView(
+                padding: const EdgeInsets.all(16),
+                child: Center(
+                  child: ConstrainedBox(
+                    constraints: const BoxConstraints(maxWidth: 1080),
+                    child: LayoutBuilder(
+                      builder: (context, box) {
+                        final plan = Column(
+                          crossAxisAlignment: CrossAxisAlignment.stretch,
+                          children: [_plan(colors), status],
+                        );
+                        return Column(
+                          crossAxisAlignment: CrossAxisAlignment.stretch,
+                          children: [
+                            _header(context, colors),
+                            const SizedBox(height: 12),
+                            if (box.maxWidth < 740) ...[
+                              plan,
+                              controls,
+                            ] else
+                              Row(
+                                crossAxisAlignment: CrossAxisAlignment.start,
+                                children: [
+                                  Expanded(flex: 3, child: plan),
+                                  const SizedBox(width: 32),
+                                  Expanded(flex: 2, child: controls),
+                                ],
+                              ),
+                          ],
+                        );
+                      },
+                    ),
                   ),
                 ),
               ),
@@ -408,6 +436,8 @@ class _LampPainter extends CustomPainter {
       old.color != color || old.brightness != brightness || old.ring != ring;
 }
 
+/// Lamplight rising in a dark track. The border stands clear of the light,
+/// so it shows the active fader at any value.
 class _Fader extends StatelessWidget {
   const _Fader({
     required this.colors,
@@ -423,22 +453,19 @@ class _Fader extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) => DecoratedBox(
-    decoration: BoxDecoration(color: colors.panel),
-    child: DecoratedBox(
-      position: DecorationPosition.foreground,
-      decoration: BoxDecoration(
-        border: Border.all(
-          color: active ? colors.action : colors.rule,
-          width: active ? 2 : 1,
-        ),
+    decoration: BoxDecoration(
+      color: _night,
+      border: Border.all(
+        color: active ? colors.action : colors.rule,
+        width: active ? 2 : 1,
       ),
-      child: Align(
+    ),
+    child: Padding(
+      padding: const EdgeInsets.all(5),
+      child: FractionallySizedBox(
         alignment: Alignment.bottomCenter,
-        child: FractionallySizedBox(
-          widthFactor: 1,
-          heightFactor: fraction,
-          child: ColoredBox(color: color),
-        ),
+        heightFactor: fraction,
+        child: ColoredBox(color: color),
       ),
     ),
   );
