@@ -79,9 +79,9 @@ final class ArrangementActionLabels {
 /// scroll view. Column zero is at the start edge, so the grid mirrors in a
 /// right-to-left layout.
 ///
-/// - **Keys.** Each tile is a focus stop in reading order (row, then
-///   column). Space or Enter on a focused tile grabs it; while a tile is
-///   grabbed, arrows [Nudge] it, Shift and arrows [Resize] it, Space or
+/// - **Keys.** Each enabled tile is a focus stop in reading order (row,
+///   then column). Space or Enter on a focused tile grabs it; while a tile
+///   is grabbed, arrows [Nudge] it, Shift and arrows [Resize] it, Space or
 ///   Enter drops and Escape cancels. Left and right follow the screen in a
 ///   right-to-left layout. Other keys reach ancestors.
 /// - **Touch and pointer.** Long press grabs a tile. It then follows the
@@ -91,11 +91,21 @@ final class ArrangementActionLabels {
 ///   whole cells.
 /// - **Screen readers.** Each tile is one semantics node, labelled by
 ///   [tileSemanticLabel], with the tile content excluded. Custom actions
-///   pick up, move, resize, drop and cancel. While nothing is grabbed a
+///   move, resize, pick up, drop and cancel. While nothing is grabbed a
 ///   move or resize action is one step: it grabs, applies the step and
-///   drops, so it lands as a single change. Every accepted result, and
-///   every move refused at an edge, is announced with
-///   [ArrangementState.announcement], whichever input or agent caused it.
+///   drops, so it lands as a single change.
+///
+/// In a scroll view, a drag near the edge scrolls the page under the
+/// finger, and a step by key or screen reader action scrolls the tile into
+/// view.
+///
+/// [ArrangementState.announcement] is announced for every accepted result
+/// and every step refused at an edge, whichever input or agent caused it. A
+/// drag is the exception: it says when it grabs and where it drops or goes
+/// back, not each cell it crosses. A refused grab says nothing.
+///
+/// A grab made through this widget is cancelled when the widget unmounts or
+/// [editable] turns off.
 ///
 /// Tiles are drawn where [ArrangementState.preview] puts them and slide
 /// there in [moveDuration], or jump when the platform asks for less motion.
@@ -162,8 +172,9 @@ class KataArrangementGrid extends StatefulWidget {
   final ArrangementActionLabels labels;
 
   /// When false, tiles are laid out and focusable but keys, gestures and
-  /// semantics actions do not change the arrangement. Announcements of
-  /// changes from elsewhere, such as an agent, still play.
+  /// semantics actions do not change the arrangement, and a long press is
+  /// left to the tile's content. Announcements of changes from elsewhere,
+  /// such as an agent, still play.
   final bool editable;
 
   /// Whether to send [ArrangementState.announcement] to the platform's
@@ -174,9 +185,28 @@ class KataArrangementGrid extends StatefulWidget {
   State<KataArrangementGrid> createState() => _KataArrangementGridState();
 }
 
-// A drag in progress: which tile, where it was when the drag started, and
-// how far the finger has moved since.
-typedef _Drag = ({String id, GridPlacement start, Offset offset});
+// A finger on a tile or on its resize handle. Whole cells are counted from
+// [start], so the distance a finger goes past an edge is never lost.
+class _TileDrag extends _Drag {
+  _TileDrag(
+    super.id, {
+    required super.pointer,
+    required super.position,
+    required this.resizes,
+    required this.start,
+    required this.rows,
+  }) : origin = position;
+
+  final bool resizes;
+  final GridPlacement start;
+
+  // Where the finger was on the grid, and how far it has moved since.
+  final Offset origin;
+  Offset get offset => position - origin;
+
+  // How many rows the grid had.
+  final int rows;
+}
 
 // Visual left, right, up and down as cell steps, before mirroring.
 final _arrowSteps = <LogicalKeyboardKey, (int, int)>{
@@ -186,151 +216,43 @@ final _arrowSteps = <LogicalKeyboardKey, (int, int)>{
   LogicalKeyboardKey.arrowDown: (0, 1),
 };
 
-class _KataArrangementGridState extends State<KataArrangementGrid> {
-  final _focusNodes = <String, FocusNode>{};
-  String? _focused;
-  _Drag? _drag;
-  late StreamSubscription<Transition<ArrangementState, ArrangementIntent>>
-  _subscription;
+class _KataArrangementGridState extends State<KataArrangementGrid>
+    with _GrabHost<KataArrangementGrid, _TileDrag> {
+  late final _handle = _HandleRecognizer(debugOwner: this)
+    ..onUpdate = ((details) {
+      if (_isResizing) {
+        moveDrag(details.globalPosition);
+      }
+    })
+    ..onEnd = ((_) => _endResize(const Drop()))
+    ..onPointerCancel = (() => _endResize(const Cancel()));
 
-  // Set while a one-step semantics action runs its grab, step and drop, so
-  // only the outcome is spoken.
-  bool _quiet = false;
-
-  // Cell pitch from the last layout, for drags.
+  // From the last layout: the width, the distance from one cell to the
+  // next, and the number of rows.
+  double _width = 0;
   Size _pitch = Size.zero;
+  int _rows = 0;
 
-  Arrangement get _controller => widget.controller;
+  ArrangementState get _state => widget.controller.state;
 
-  // An agent's grab does not count: a person can grab over it.
-  String? get _heldByPerson {
-    final state = _controller.state;
-    return state.grabbedBy == Origin.agent ? null : state.grabbed;
-  }
+  bool get _isList => _state.mode == ArrangementMode.list;
 
-  @override
-  void initState() {
-    super.initState();
-    _listen();
-  }
-
-  void _listen() {
-    _subscription = _controller.transitions.listen(_onTransition);
-  }
+  bool get _rtl => Directionality.of(context) == TextDirection.rtl;
 
   @override
-  void didUpdateWidget(KataArrangementGrid oldWidget) {
-    super.didUpdateWidget(oldWidget);
-    final replaced = oldWidget.controller != widget.controller;
-    if (replaced || !widget.editable) {
-      _abandonDrag(oldWidget.controller);
-    }
-    if (replaced) {
-      _subscription.cancel();
-      _listen();
-      _pruneFocusNodes();
-    }
-  }
+  Arrangement controllerOf(KataArrangementGrid widget) => widget.controller;
+
+  @override
+  bool editableOf(KataArrangementGrid widget) => widget.editable;
+
+  @override
+  bool announceOf(KataArrangementGrid widget) => widget.announce;
 
   @override
   void dispose() {
-    _abandonDrag(_controller);
-    _subscription.cancel();
-    for (final node in _focusNodes.values) {
-      node.dispose();
-    }
+    _handle.dispose();
     super.dispose();
   }
-
-  // Cancels a drag this widget can no longer finish. Waits for the end of
-  // the frame because other observers of the arrangement may rebuild.
-  void _abandonDrag(Arrangement arrangement) {
-    final id = _drag?.id;
-    if (id == null) {
-      return;
-    }
-    _drag = null;
-    WidgetsBinding.instance.addPostFrameCallback((_) {
-      if (!arrangement.isDisposed && arrangement.state.grabbed == id) {
-        arrangement.apply(const Cancel(), origin: Origin.pointer);
-      }
-    });
-  }
-
-  void _onTransition(Transition<ArrangementState, ArrangementIntent> event) {
-    final before = event.before;
-    final after = event.after;
-    if (!mounted) {
-      return;
-    }
-    if (after.revision != before.revision ||
-        after.announcement != before.announcement) {
-      setState(() {});
-    }
-    if (event.intent == null && after.tiles != before.tiles) {
-      _pruneFocusNodes();
-    }
-    if (_drag?.id case final id? when after.grabbed != id) {
-      _drag = null;
-    }
-
-    if (_shouldAnnounce(event)) {
-      _speak(after.announcement);
-    }
-  }
-
-  // Accepted results speak. So does a move or resize refused at an edge,
-  // which writes a new announcement without a new revision, even when the
-  // words repeat. A host data change speaks only if it wrote new words,
-  // for example when the grabbed tile disappears.
-  bool _shouldAnnounce(Transition<ArrangementState, ArrangementIntent> event) {
-    if (_quiet) {
-      return false;
-    }
-    return switch (event.intent) {
-      null => event.after.announcement != event.before.announcement,
-      Nudge() || Resize() =>
-        event.result == ResultCode.changed ||
-            event.result == ResultCode.unchanged,
-      _ => event.result == ResultCode.changed,
-    };
-  }
-
-  void _speak(String message) {
-    if (widget.announce && mounted) {
-      _announce(context, message);
-    }
-  }
-
-  // Focus nodes of removed tiles are disposed after the frame that
-  // unmounts their Focus widgets.
-  void _pruneFocusNodes() {
-    WidgetsBinding.instance.addPostFrameCallback((_) {
-      if (!mounted) {
-        return;
-      }
-      final ids = {for (final tile in _controller.state.tiles) tile.id};
-      _focusNodes.removeWhere((id, node) {
-        if (ids.contains(id)) {
-          return false;
-        }
-        node.dispose();
-        return true;
-      });
-    });
-  }
-
-  FocusNode _focusNodeFor(String id) => _focusNodes.putIfAbsent(
-    id,
-    () => FocusNode(debugLabel: 'KataArrangementGrid tile $id'),
-  );
-
-  ResultCode _apply(ArrangementIntent intent, Origin origin) =>
-      _controller.apply(intent, origin: origin);
-
-  bool get _isList => _controller.state.mode == ArrangementMode.list;
-
-  bool get _rtl => Directionality.of(context) == TextDirection.rtl;
 
   // Cell steps that follow the screen: column zero is at the start edge.
   (int, int) _visual((int, int) step) {
@@ -338,197 +260,165 @@ class _KataArrangementGridState extends State<KataArrangementGrid> {
     return (_rtl ? -dx : dx, dy);
   }
 
-  KeyEventResult _onKey(FocusNode node, KeyEvent event) {
-    if (!widget.editable || event is KeyUpEvent) {
-      return KeyEventResult.ignored;
-    }
-    final keyboard = HardwareKeyboard.instance;
-    if (keyboard.isControlPressed ||
-        keyboard.isAltPressed ||
-        keyboard.isMetaPressed) {
-      return KeyEventResult.ignored;
-    }
-
-    final key = event.logicalKey;
-    final grabbed = _heldByPerson;
-    final focused = _focused;
-    final onTile =
-        focused != null && (_focusNodes[focused]?.hasPrimaryFocus ?? false);
-
-    if (key == LogicalKeyboardKey.space ||
-        key == LogicalKeyboardKey.enter ||
-        key == LogicalKeyboardKey.numpadEnter) {
-      // A held key must not toggle between grab and drop.
-      if (event is KeyRepeatEvent) {
-        return grabbed != null || onTile
-            ? KeyEventResult.handled
-            : KeyEventResult.ignored;
-      }
-      if (grabbed != null) {
-        _apply(const Drop(), Origin.keyboard);
-        return KeyEventResult.handled;
-      }
-      if (onTile) {
-        _apply(Grab(focused), Origin.keyboard);
-        return KeyEventResult.handled;
-      }
-      return KeyEventResult.ignored;
-    }
-
-    if (grabbed == null) {
-      return KeyEventResult.ignored;
-    }
-    if (key == LogicalKeyboardKey.escape) {
-      _apply(const Cancel(), Origin.keyboard);
-      return KeyEventResult.handled;
-    }
+  @override
+  ArrangementIntent? stepFor(LogicalKeyboardKey key, {required bool shift}) {
     final arrow = _arrowSteps[key];
     if (arrow == null) {
-      return KeyEventResult.ignored;
+      return null;
     }
     final (dx, dy) = _visual(arrow);
-    _apply(
-      keyboard.isShiftPressed ? Resize(dw: dx, dh: dy) : Nudge(dx: dx, dy: dy),
-      Origin.keyboard,
+    return shift ? Resize(dw: dx, dh: dy) : Nudge(dx: dx, dy: dy);
+  }
+
+  // Where [placement] is drawn.
+  Rect _rectOf(GridPlacement placement) {
+    final start = placement.column * _pitch.width;
+    final extent = placement.width * _pitch.width - widget.gap;
+    return Rect.fromLTWH(
+      _rtl ? _width - start - extent : start,
+      placement.row * _pitch.height,
+      extent,
+      placement.height * _pitch.height - widget.gap,
     );
-    return KeyEventResult.handled;
   }
 
-  void _onLongPressStart(String id) {
-    if (!widget.editable) {
-      return;
+  @override
+  Rect? placeOf(String id) {
+    for (final tile in _state.preview) {
+      if (tile.id == id) {
+        return _rectOf(tile.placement);
+      }
     }
-    // Unchanged means a person already picked this tile up with a key or an
-    // action, and now takes it with a finger.
-    final result = _apply(Grab(id), Origin.pointer);
-    if (result != ResultCode.changed && result != ResultCode.unchanged) {
-      return;
-    }
-    _drag = (id: id, start: _controller.state.proposal!, offset: Offset.zero);
+    return null;
   }
 
-  // Whole cells from the drag origin, clamped to the grid so a finger past
+  // A grid has no last row, but further than a tile's height below the
+  // others there is nothing to scroll to.
+  @override
+  Rect boundsOf(_TileDrag drag) => Rect.fromLTWH(
+    0,
+    0,
+    _width,
+    (drag.rows + (_isList ? 0 : drag.start.height)) * _pitch.height,
+  );
+
+  void _startDrag(String id, Offset pointer, {bool resizes = false}) {
+    if (pickUp(id)) {
+      startDrag(
+        _TileDrag(
+          id,
+          pointer: pointer,
+          position: toLocal(pointer),
+          resizes: resizes,
+          start: _state.proposal!,
+          rows: _rows,
+        ),
+      );
+    }
+  }
+
+  // A gesture outlives its drag when a key or the host ends the grab first,
+  // and what it reports then must not touch another drag.
+  bool _isMoving(String id) => drag?.id == id && !_isResizing;
+
+  bool get _isResizing => drag?.resizes ?? false;
+
+  void _onLongPressMove(String id, Offset pointer) {
+    if (_isMoving(id)) {
+      moveDrag(pointer);
+    }
+  }
+
+  void _endMove(String id, ArrangementIntent intent) {
+    if (_isMoving(id)) {
+      endDrag(intent);
+    }
+  }
+
+  void _endResize(ArrangementIntent intent) {
+    if (_isResizing) {
+      endDrag(intent);
+    }
+  }
+
+  // The grid and not the handle owns the recognizer, so a tile that is
+  // rebuilt without its handle does not lose the drag. It follows one finger,
+  // so a second one elsewhere is not its business.
+  void _onHandleDown(String id, PointerDownEvent event) {
+    final tile = _state.tiles.where((tile) => tile.id == id).firstOrNull;
+    final resizable = !_isList && (tile?.enabled ?? false);
+    if (widget.editable && resizable && drag == null) {
+      _handle
+        ..onStart = ((details) =>
+            _startDrag(id, details.globalPosition, resizes: true))
+        ..addPointer(event);
+    }
+  }
+
+  // Moves or resizes by whole cells. Clamped to the grid, so a finger past
   // an edge holds the tile there instead of repeating the edge message.
-  void _onLongPressMove(String id, Offset offset) {
-    final drag = _drag;
-    final proposal = _controller.state.proposal;
-    if (drag == null || drag.id != id || proposal == null) {
-      return;
-    }
-    setState(() => _drag = (id: id, start: drag.start, offset: offset));
-    final (dx, dy) = _cellsIn(offset);
-    final column = (drag.start.column + dx).clamp(
-      0,
-      _controller.state.columns - proposal.width,
-    );
-    final row = _isList
-        ? (drag.start.row + dy).clamp(0, _controller.state.tiles.length - 1)
-        : math.max(0, drag.start.row + dy);
-    if (column == proposal.column && row == proposal.row) {
-      return;
-    }
-    _apply(
-      Nudge(dx: column - proposal.column, dy: row - proposal.row),
-      Origin.pointer,
-    );
-  }
-
-  void _endDrag(String id, ArrangementIntent intent) {
-    if (_drag?.id == id) {
-      setState(() => _drag = null);
-      _apply(intent, Origin.pointer);
-    }
-  }
-
-  // An offset in logical pixels as whole cells in grid direction.
-  (int, int) _cellsIn(Offset offset) {
+  @override
+  void followDrag(_TileDrag drag) {
+    setState(() {});
     if (_pitch.width <= 0 || _pitch.height <= 0) {
-      return (0, 0);
+      return;
     }
-    return _visual((
+    final _TileDrag(:start, :offset) = drag;
+    final (dx, dy) = _visual((
       (offset.dx / _pitch.width).round(),
       (offset.dy / _pitch.height).round(),
     ));
-  }
 
-  // While nothing is grabbed, a step grabs, applies the step and drops or
-  // cancels, so a screen reader user changes the layout in one action and
-  // hears one sentence: where the tile landed, or why it could not move.
-  void _step(String id, ArrangementIntent step) {
-    if (_heldByPerson == id) {
-      _apply(step, Origin.accessibility);
+    final now = _state.proposal!;
+    final ArrangementIntent step;
+    if (drag.resizes) {
+      final width = (start.width + dx).clamp(1, _state.columns - now.column);
+      final height = math.max(1, start.height + dy);
+      step = Resize(dw: width - now.width, dh: height - now.height);
+    } else {
+      final column = (start.column + dx).clamp(0, _state.columns - now.width);
+      final row = _isList
+          ? (start.row + dy).clamp(0, _state.tiles.length - 1)
+          : math.max(0, start.row + dy);
+      step = Nudge(dx: column - now.column, dy: row - now.row);
+    }
+    // Still in the same cell.
+    if (step == const Nudge() || step == const Resize()) {
       return;
     }
-
-    String message;
-    _quiet = true;
-    try {
-      if (_apply(Grab(id), Origin.accessibility) != ResultCode.changed) {
-        return;
-      }
-      final moved = _apply(step, Origin.accessibility) == ResultCode.changed;
-      message = _controller.state.announcement;
-      if (moved) {
-        _apply(const Drop(), Origin.accessibility);
-        message = _controller.state.announcement;
-      } else {
-        _apply(const Cancel(), Origin.accessibility);
-      }
-    } finally {
-      _quiet = false;
-    }
-    _speak(message);
+    apply(step, Origin.pointer);
   }
 
-  Map<CustomSemanticsAction, VoidCallback> _arrangementActions(
-    ArrangementTile tile,
-  ) {
-    final grabbed = _heldByPerson;
-    if (!widget.editable ||
-        !tile.enabled ||
-        (grabbed != null && grabbed != tile.id)) {
-      return const {};
-    }
-
+  Map<CustomSemanticsAction, VoidCallback> _actionsFor(ArrangementTile tile) {
     final labels = widget.labels;
-    final id = tile.id;
     final (left, _) = _visual((-1, 0));
-    final steps = <String, ArrangementIntent>{
-      if (!_isList) ...{
-        labels.moveLeft: Nudge(dx: left),
-        labels.moveRight: Nudge(dx: -left),
+    return actionsFor(
+      tile,
+      steps: {
+        if (!_isList) ...{
+          labels.moveLeft: Nudge(dx: left),
+          labels.moveRight: Nudge(dx: -left),
+        },
+        labels.moveUp: const Nudge(dy: -1),
+        labels.moveDown: const Nudge(dy: 1),
+        if (!_isList) ...{
+          labels.wider: const Resize(dw: 1),
+          labels.narrower: const Resize(dw: -1),
+          labels.taller: const Resize(dh: 1),
+          labels.shorter: const Resize(dh: -1),
+        },
       },
-      labels.moveUp: const Nudge(dy: -1),
-      labels.moveDown: const Nudge(dy: 1),
-      if (!_isList) ...{
-        labels.wider: const Resize(dw: 1),
-        labels.narrower: const Resize(dw: -1),
-        labels.taller: const Resize(dh: 1),
-        labels.shorter: const Resize(dh: -1),
-      },
-    };
-    return {
-      if (grabbed == null)
-        CustomSemanticsAction(label: labels.pickUp): () =>
-            _apply(Grab(id), Origin.accessibility),
-      for (final MapEntry(key: label, value: step) in steps.entries)
-        CustomSemanticsAction(label: label): () => _step(id, step),
-      if (grabbed == id) ...{
-        CustomSemanticsAction(label: labels.drop): () =>
-            _apply(const Drop(), Origin.accessibility),
-        CustomSemanticsAction(label: labels.cancel): () =>
-            _apply(const Cancel(), Origin.accessibility),
-      },
-    };
+      pickUp: labels.pickUp,
+      drop: labels.drop,
+      cancel: labels.cancel,
+    );
   }
 
   @override
   Widget build(BuildContext context) {
-    final state = _controller.state;
-    final rtl = _rtl;
     // Reading order follows the committed layout, so a grabbed tile keeps
     // its turn while it travels.
-    final ordered = [...state.tiles]
+    final ordered = [..._state.tiles]
       ..sort((a, b) {
         final pa = a.placement;
         final pb = b.placement;
@@ -536,160 +426,177 @@ class _KataArrangementGridState extends State<KataArrangementGrid> {
             ? pa.row.compareTo(pb.row)
             : pa.column.compareTo(pb.column);
       });
-    final landing = {for (final tile in state.preview) tile.id: tile.placement};
+    final landing = {
+      for (final tile in _state.preview) tile.id: tile.placement,
+    };
     final rows = landing.values.fold(
       0,
       (rows, placement) => math.max(rows, placement.bottom),
     );
+    // A page that became shorter during a drag would scroll the tile away
+    // from the finger.
+    _rows = drag == null ? rows : math.max(rows, _rows);
 
-    return Focus(
-      canRequestFocus: false,
-      skipTraversal: true,
-      includeSemantics: false,
-      onKeyEvent: _onKey,
-      child: LayoutBuilder(
-        builder: (context, constraints) {
-          assert(
-            constraints.hasBoundedWidth,
-            'KataArrangementGrid needs a bounded width.',
-          );
-          final width = constraints.maxWidth;
-          final columns = state.columns;
-          final gap = widget.gap;
-          final cell = math.max(0, (width - gap * (columns - 1)) / columns);
-          final pitch = Size(cell + gap, widget.rowHeight + gap);
-          // Tiles slide when the layout changes, not when the screen does.
-          final duration =
-              pitch != _pitch ||
-                  (MediaQuery.maybeDisableAnimationsOf(context) ?? false)
-              ? Duration.zero
-              : widget.moveDuration;
-          _pitch = pitch;
+    return LayoutBuilder(
+      builder: (context, constraints) {
+        assert(
+          constraints.hasBoundedWidth,
+          'KataArrangementGrid needs a bounded width.',
+        );
+        final gap = widget.gap;
+        final columns = _state.columns;
+        _width = constraints.maxWidth;
+        final cell = math.max(0, (_width - gap * (columns - 1)) / columns);
+        final pitch = Size(cell + gap, widget.rowHeight + gap);
+        // Tiles slide when the layout changes, not when the screen does.
+        final duration =
+            pitch != _pitch ||
+                (MediaQuery.maybeDisableAnimationsOf(context) ?? false)
+            ? Duration.zero
+            : widget.moveDuration;
+        _pitch = pitch;
 
-          Rect rectOf(GridPlacement placement) {
-            final start = placement.column * _pitch.width;
-            final extent = placement.width * _pitch.width - gap;
-            return Rect.fromLTWH(
-              rtl ? width - start - extent : start,
-              placement.row * _pitch.height,
-              extent,
-              placement.height * _pitch.height - gap,
-            );
-          }
-
-          final drag = _drag;
-          final children = <Widget>[];
-          Widget? lifted;
-          for (final (order, tile) in ordered.indexed) {
-            final id = tile.id;
-            final carried = drag?.id == id;
-            final target = rectOf(landing[id]!);
-            final positioned = AnimatedPositioned.fromRect(
-              key: ValueKey(id),
-              rect: carried ? rectOf(drag!.start).shift(drag.offset) : target,
-              duration: carried ? Duration.zero : duration,
-              curve: widget.moveCurve,
-              child: _buildTile(
-                context,
-                tile,
-                order,
-                id == state.grabbed ? state.proposal : null,
-              ),
-            );
-            if (id != state.grabbed) {
-              children.add(positioned);
-              continue;
-            }
-            // The grabbed tile is drawn last, above the others.
-            lifted = positioned;
-            final placeholder = widget.placeholderBuilder;
-            if (placeholder != null && carried) {
-              children.insert(
-                0,
-                Positioned.fromRect(
-                  key: ValueKey(('placeholder', id)),
-                  rect: target,
-                  child: ExcludeSemantics(child: placeholder(context, tile)),
-                ),
-              );
-            }
-          }
-
-          return SizedBox(
-            width: width,
-            height: math.max(0, rows * _pitch.height - gap),
-            child: FocusTraversalGroup(
-              policy: OrderedTraversalPolicy(),
-              child: Stack(
-                clipBehavior: Clip.none,
-                children: [...children, ?lifted],
-              ),
+        return SizedBox(
+          width: _width,
+          height: math.max(0, _rows * pitch.height - gap),
+          child: FocusTraversalGroup(
+            policy: OrderedTraversalPolicy(),
+            child: Stack(
+              clipBehavior: Clip.none,
+              children: _buildTiles(context, ordered, landing, duration),
             ),
-          );
-        },
-      ),
+          ),
+        );
+      },
     );
+  }
+
+  List<Widget> _buildTiles(
+    BuildContext context,
+    List<ArrangementTile> ordered,
+    Map<String, GridPlacement> landing,
+    Duration duration,
+  ) {
+    final ArrangementState(:grabbed, :proposal) = _state;
+    final placeholder = widget.placeholderBuilder;
+    final children = <Widget>[];
+    Widget? lifted;
+    for (final (turn, tile) in ordered.indexed) {
+      final id = tile.id;
+      final target = _rectOf(landing[id]!);
+      final carried = _carriedRect(id);
+      final positioned = AnimatedPositioned.fromRect(
+        key: ValueKey(id),
+        rect: carried ?? target,
+        duration: carried == null ? duration : Duration.zero,
+        curve: widget.moveCurve,
+        child: _buildTile(context, tile, turn, id == grabbed ? proposal : null),
+      );
+      if (id != grabbed) {
+        children.add(positioned);
+        continue;
+      }
+      // The grabbed tile is drawn last, above the others.
+      lifted = positioned;
+      if (placeholder != null && carried != null) {
+        children.insert(
+          0,
+          Positioned.fromRect(
+            key: ValueKey(('placeholder', id)),
+            rect: target,
+            child: ExcludeSemantics(child: placeholder(context, tile)),
+          ),
+        );
+      }
+    }
+    return [...children, ?lifted];
+  }
+
+  // Where the finger has carried the tile, at the size it has now. Null for
+  // a tile that is not being moved by a finger.
+  Rect? _carriedRect(String id) {
+    final proposal = _state.proposal;
+    if (!_isMoving(id) || proposal == null) {
+      return null;
+    }
+    final _TileDrag(:start, :offset) = drag!;
+    return _rectOf(
+      GridPlacement(
+        column: start.column,
+        row: start.row,
+        width: proposal.width,
+        height: proposal.height,
+      ),
+    ).shift(offset);
   }
 
   Widget _buildTile(
     BuildContext context,
     ArrangementTile tile,
-    int order,
+    int turn,
     GridPlacement? proposal,
   ) {
     final id = tile.id;
-    final node = _focusNodeFor(id);
-    final focused = _focused == id && node.hasPrimaryFocus;
-    return FocusTraversalOrder(
-      order: NumericFocusOrder(order.toDouble()),
-      child: Semantics(
-        sortKey: OrdinalSortKey(order.toDouble()),
-        container: true,
-        excludeSemantics: true,
-        label: widget.tileSemanticLabel?.call(context, tile) ?? tile.label,
-        focusable: node.canRequestFocus,
-        focused: node.hasFocus,
-        onFocus: node.requestFocus,
-        customSemanticsActions: {
-          ..._arrangementActions(tile),
-          ...?widget.tileSemanticActions?.call(context, tile),
-        },
-        child: Focus(
-          focusNode: node,
-          includeSemantics: false,
-          onFocusChange: (hasFocus) => setState(() {
-            if (hasFocus) {
-              _focused = id;
-            } else if (_focused == id) {
-              _focused = null;
-            }
-          }),
-          child: _ArrangementTileScope(
-            grid: this,
-            id: id,
-            // The recognizer says nothing when the system cancels a pointer
-            // after the long press began.
-            child: Listener(
-              onPointerCancel: (_) => _endDrag(id, const Cancel()),
-              child: GestureDetector(
-                behavior: HitTestBehavior.opaque,
-                onLongPressStart: (_) => _onLongPressStart(id),
-                onLongPressMoveUpdate: (details) =>
-                    _onLongPressMove(id, details.offsetFromOrigin),
-                onLongPressEnd: (_) => _endDrag(id, const Drop()),
-                child: widget.tileBuilder(
-                  context,
-                  tile,
-                  focused: focused,
-                  grabbed: proposal != null,
-                  proposal: proposal,
-                ),
-              ),
+    final movable = widget.editable && tile.enabled;
+    return _GrabItem(
+      host: this,
+      item: tile,
+      turn: turn,
+      label: widget.tileSemanticLabel?.call(context, tile) ?? tile.label,
+      actions: {
+        ..._actionsFor(tile),
+        ...?widget.tileSemanticActions?.call(context, tile),
+      },
+      builder: (context, focus) => _ArrangementTileScope(
+        grid: this,
+        id: id,
+        // The recognizer says nothing when the system cancels a pointer
+        // after the long press began.
+        child: Listener(
+          onPointerCancel: (_) => _endMove(id, const Cancel()),
+          child: GestureDetector(
+            behavior: HitTestBehavior.opaque,
+            onLongPressStart: movable
+                ? (details) => _startDrag(id, details.globalPosition)
+                : null,
+            onLongPressMoveUpdate: movable
+                ? (details) => _onLongPressMove(id, details.globalPosition)
+                : null,
+            onLongPressEnd: movable ? (_) => _endMove(id, const Drop()) : null,
+            child: widget.tileBuilder(
+              context,
+              tile,
+              focused: focus.hasPrimaryFocus,
+              grabbed: proposal != null,
+              proposal: proposal,
             ),
           ),
         ),
       ),
     );
+  }
+}
+
+/// Claims a pointer as soon as it touches a resize handle, which has no
+/// other meaning, before a scroll view or the tile's long press can.
+class _HandleRecognizer extends PanGestureRecognizer {
+  _HandleRecognizer({super.debugOwner}) : super(supportedDevices: _dragDevices);
+
+  // The superclass reports a cancelled pointer as a normal end.
+  VoidCallback? onPointerCancel;
+
+  @override
+  void addAllowedPointer(PointerDownEvent event) {
+    super.addAllowedPointer(event);
+    resolve(GestureDisposition.accepted);
+  }
+
+  @override
+  void handleEvent(PointerEvent event) {
+    if (event is PointerCancelEvent) {
+      onPointerCancel?.call();
+    }
+    super.handleEvent(event);
   }
 }
 
@@ -711,12 +618,18 @@ class _ArrangementTileScope extends InheritedWidget {
 
 /// A corner a finger or pointer drags to resize its tile by whole cells.
 ///
-/// Place it inside a tile built by [KataArrangementGrid.tileBuilder],
-/// usually only while the tile is grabbed. Dragging grabs the tile if
-/// nothing is grabbed, resizes its proposal from the top-left corner and
-/// drops on release, so one drag is one change. The handle is hidden from
+/// Place it inside a tile built by [KataArrangementGrid.tileBuilder], and
+/// show it while the app is in its edit mode. Do not wait for the tile to
+/// be grabbed: a long press ends in a drop, so a handle shown only then is
+/// gone before the same finger can reach it.
+///
+/// Touching the handle grabs the tile, and never scrolls the page or moves
+/// the tile. Dragging resizes the proposal from the top corner at the start
+/// edge, and releasing drops, so one drag is one change. A pointer the
+/// system cancels restores the size. The handle does nothing in a list, on
+/// a disabled tile, and while the grid is not editable. It is hidden from
 /// screen readers, which resize with the tile's actions instead.
-class KataArrangementResizeHandle extends StatefulWidget {
+class KataArrangementResizeHandle extends StatelessWidget {
   /// Wraps [child], the visible handle.
   const KataArrangementResizeHandle({super.key, required this.child});
 
@@ -724,87 +637,19 @@ class KataArrangementResizeHandle extends StatefulWidget {
   final Widget child;
 
   @override
-  State<KataArrangementResizeHandle> createState() =>
-      _KataArrangementResizeHandleState();
-}
-
-class _KataArrangementResizeHandleState
-    extends State<KataArrangementResizeHandle> {
-  // The proposal and pointer position when the drag began.
-  GridPlacement? _start;
-  Offset _origin = Offset.zero;
-
-  _ArrangementTileScope get _scope {
+  Widget build(BuildContext context) {
     final scope = context
-        .getInheritedWidgetOfExactType<_ArrangementTileScope>();
+        .dependOnInheritedWidgetOfExactType<_ArrangementTileScope>();
     assert(
       scope != null,
       'KataArrangementResizeHandle must be inside a KataArrangementGrid tile.',
     );
-    return scope!;
-  }
-
-  void _onStart() {
-    final scope = _scope;
-    final grid = scope.grid;
-    final controller = grid._controller;
-    if (!grid.widget.editable) {
-      return;
-    }
-    if (grid._heldByPerson == null) {
-      grid._apply(Grab(scope.id), Origin.pointer);
-    }
-    _start = controller.state.grabbed == scope.id
-        ? controller.state.proposal
-        : null;
-  }
-
-  // Clamped like a move drag, so a finger past the edge holds the size.
-  void _onUpdate(Offset offset) {
-    final start = _start;
-    final grid = _scope.grid;
-    final proposal = grid._controller.state.proposal;
-    if (start == null || proposal == null) {
-      return;
-    }
-    final (dw, dh) = grid._cellsIn(offset);
-    final width = (start.width + dw).clamp(
-      1,
-      grid._controller.state.columns - proposal.column,
-    );
-    final height = math.max(1, start.height + dh);
-    if (width == proposal.width && height == proposal.height) {
-      return;
-    }
-    grid._apply(
-      Resize(dw: width - proposal.width, dh: height - proposal.height),
-      Origin.pointer,
+    return ExcludeSemantics(
+      child: Listener(
+        behavior: HitTestBehavior.opaque,
+        onPointerDown: (event) => scope!.grid._onHandleDown(scope.id, event),
+        child: child,
+      ),
     );
   }
-
-  void _onEnd(ArrangementIntent intent) {
-    if (_start == null) {
-      return;
-    }
-    _start = null;
-    final scope = _scope;
-    if (scope.grid._controller.state.grabbed == scope.id) {
-      scope.grid._apply(intent, Origin.pointer);
-    }
-  }
-
-  @override
-  Widget build(BuildContext context) => ExcludeSemantics(
-    child: GestureDetector(
-      behavior: HitTestBehavior.opaque,
-      onPanStart: (details) {
-        _origin = details.globalPosition;
-        _onStart();
-      },
-      onPanUpdate: (details) => _onUpdate(details.globalPosition - _origin),
-      onPanEnd: (_) => _onEnd(const Drop()),
-      onPanCancel: () => _onEnd(const Cancel()),
-      child: widget.child,
-    ),
-  );
 }

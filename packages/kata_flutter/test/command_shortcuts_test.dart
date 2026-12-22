@@ -42,4 +42,50 @@ void main() {
     expect(ran, ['tile.refresh']);
     expect(removeHandled, isFalse);
   });
+
+  testWidgets('should run each nested shortcut in its own registry', (
+    tester,
+  ) async {
+    // Both know the same command IDs, and the inner delete is disabled.
+    final page = Commands(const [
+      Command('open', 'Open page'),
+      Command('delete', 'Delete page'),
+    ]);
+    final tile = Commands(const [
+      Command('open', 'Open tile'),
+      Command('delete', 'Delete tile', enabled: false),
+    ]);
+    addTearDown(page.dispose);
+    addTearDown(tile.dispose);
+    final opened = <String>[];
+    await tester.pumpWidget(
+      KataCommandShortcuts(
+        commands: page,
+        bindings: const {
+          'open': SingleActivator(LogicalKeyboardKey.keyO),
+          'delete': SingleActivator(LogicalKeyboardKey.delete),
+        },
+        paletteActivator: const SingleActivator(LogicalKeyboardKey.keyK),
+        onOpenPalette: () => opened.add('page'),
+        child: KataCommandShortcuts(
+          commands: tile,
+          bindings: const {
+            'delete': SingleActivator(LogicalKeyboardKey.delete),
+          },
+          paletteActivator: const SingleActivator(LogicalKeyboardKey.keyJ),
+          onOpenPalette: () => opened.add('tile'),
+          child: const Focus(autofocus: true, child: SizedBox()),
+        ),
+      ),
+    );
+
+    await tester.sendKeyEvent(LogicalKeyboardKey.keyO);
+    expect(page.state.lastRun, 'open');
+    await tester.sendKeyEvent(LogicalKeyboardKey.delete);
+    expect(page.state.lastRun, 'delete');
+    expect(tile.state.lastRun, isNull);
+    await tester.sendKeyEvent(LogicalKeyboardKey.keyK);
+    await tester.sendKeyEvent(LogicalKeyboardKey.keyJ);
+    expect(opened, ['page', 'tile']);
+  });
 }

@@ -181,4 +181,119 @@ void main() {
     expect(spoken(tester), ['Light set to 80%.']);
     handle.dispose();
   });
+
+  testWidgets('should move two faders at once and say where each ended', (
+    tester,
+  ) async {
+    final level = Level([
+      for (final id in ['Bass', 'Treble'])
+        LevelItem(id: id, label: id, value: 40, max: 100, step: 10, unit: '%'),
+    ]);
+    addTearDown(level.dispose);
+    await tester.pumpWidget(
+      Directionality(
+        textDirection: TextDirection.ltr,
+        child: Row(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            for (final id in ['Bass', 'Treble'])
+              SizedBox(
+                width: 100,
+                height: 200,
+                child: KataLevelControl(
+                  controller: level,
+                  id: id,
+                  builder: (_, _, _, {required focused, required grabbed}) =>
+                      Text('$id${grabbed ? ' grabbed' : ''}'),
+                ),
+              ),
+          ],
+        ),
+      ),
+    );
+
+    final bass = await tester.startGesture(const Offset(50, 150));
+    await bass.moveBy(const Offset(0, -20));
+    final treble = await tester.startGesture(const Offset(150, 150));
+    await treble.moveBy(const Offset(0, -20));
+    await bass.moveBy(const Offset(0, -20));
+    await treble.moveBy(const Offset(0, -40));
+    await tester.pump();
+    expect(find.text('Bass grabbed'), findsOneWidget);
+    expect(find.text('Treble grabbed'), findsOneWidget);
+
+    await treble.up();
+    await tester.pump();
+    expect(find.text('Treble'), findsOneWidget);
+    expect(spoken(tester), ['Treble set to 60%.']);
+    await bass.up();
+    expect(spoken(tester), ['Bass set to 50%.']);
+  });
+
+  testWidgets('should be read but not changed when it is not editable', (
+    tester,
+  ) async {
+    final handle = tester.ensureSemantics();
+    final level = lightAt(40);
+    var resets = 0;
+    Future<void> mount({required bool editable}) => tester.pumpWidget(
+      Directionality(
+        textDirection: TextDirection.ltr,
+        child: KataLevelControl(
+          controller: level,
+          id: 'light',
+          autofocus: true,
+          editable: editable,
+          itemSemanticLabel: (_, item) => '${item.label} in the hall',
+          itemSemanticActions: (_, _) => {
+            const CustomSemanticsAction(label: 'Reset'): () => resets++,
+          },
+          builder: (_, _, _, {required focused, required grabbed}) =>
+              const SizedBox.expand(),
+        ),
+      ),
+    );
+    await mount(editable: true);
+    final gesture = await startDrag(tester, const Offset(0, -20));
+    await gesture.moveBy(const Offset(0, -200));
+    expect(level.state.grabbed, 'light');
+
+    await mount(editable: false);
+    expect(level.state.grabbed, isNull);
+    await gesture.up();
+    await tester.drag(find.byType(KataLevelControl), const Offset(0, -200));
+    await tester.sendKeyEvent(LogicalKeyboardKey.arrowUp);
+    expect(level.state['light']!.value, 40);
+    await tester.pump();
+
+    final node = tester.getSemantics(find.byType(KataLevelControl));
+    expect(
+      node,
+      isSemantics(
+        isSlider: true,
+        label: 'Light in the hall',
+        value: '40%',
+        hasIncreaseAction: false,
+        customActions: const [CustomSemanticsAction(label: 'Reset')],
+      ),
+    );
+    node.owner!.performAction(
+      node.id,
+      SemanticsAction.customAction,
+      CustomSemanticsAction.getIdentifier(
+        const CustomSemanticsAction(label: 'Reset'),
+      ),
+    );
+    expect(resets, 1);
+
+    level.replaceItems([
+      LevelItem(id: 'light', label: 'Light', value: 0, enabled: false),
+    ]);
+    await tester.pump();
+    expect(
+      tester.getSemantics(find.byType(KataLevelControl)),
+      isSemantics(hasEnabledState: true, isEnabled: false, isFocusable: false),
+    );
+    handle.dispose();
+  });
 }

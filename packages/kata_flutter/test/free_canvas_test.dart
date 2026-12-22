@@ -194,4 +194,53 @@ void main() {
     expect(spoken(tester), ['Moon is at the top edge.']);
     handle.dispose();
   });
+
+  testWidgets('should stay cancelled until every finger has lifted', (
+    tester,
+  ) async {
+    final arrangement = sky();
+    await mountCanvas(tester, arrangement);
+
+    final first = await tester.startGesture(const Offset(30, 50));
+    final second = await tester.startGesture(const Offset(70, 50));
+    await first.moveBy(const Offset(50, 50));
+    await second.cancel();
+    expect(arrangement.state.grabbed, isNull);
+    // The fingers change once more, which restarts the pinch underneath.
+    await first.moveBy(const Offset(-20, -20));
+    final third = await tester.startGesture(const Offset(50, 20));
+    await third.moveBy(const Offset(40, 40));
+    expect(arrangement.state.grabbed, isNull);
+    await first.up();
+    await third.up();
+    expect(arrangement.state['moon']!.placement, moonStart);
+
+    final gesture = await longPress(tester, 'Moon');
+    expect(arrangement.state.grabbed, 'moon');
+    await gesture.up();
+  });
+
+  testWidgets('should bring a moved item into view and let go of it at the '
+      'end', (tester) async {
+    final arrangement = sky();
+    await mountCanvas(tester, arrangement);
+    await tester.pump();
+    Offset moon() => tester.getCenter(find.text('Moon'));
+
+    // The canvas is 400 pixels tall, in a view of 300.
+    final gesture = await longPress(tester, 'Moon');
+    await gesture.moveTo(const Offset(50, 290));
+    await tester.pumpAndSettle();
+    expect(moon().dy, closeTo(250, 0.001));
+    expect(arrangement.state.proposal!.bottom, 400);
+    await gesture.cancel();
+
+    await tester.sendKeyEvent(LogicalKeyboardKey.tab);
+    await tester.sendKeyEvent(LogicalKeyboardKey.space);
+    await tester.pumpAndSettle();
+    expect(moon().dy, 50);
+
+    await tester.pumpWidget(const SizedBox());
+    expect(arrangement.state.grabbed, isNull);
+  });
 }

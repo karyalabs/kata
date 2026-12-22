@@ -54,10 +54,16 @@ itemSemanticLabel: (context, item) => saved.contains(item.id)
 tile is a focus stop: Space grabs it, arrows move it, Shift and arrows
 resize it, Space drops and Escape cancels. After a long
 press the tile follows the finger, the others make room for it, and it lands
-on whole cells. A `KataArrangementResizeHandle` in the tile resizes it.
+on whole cells. Near the edge of a scroll view the page scrolls along.
 Screen readers get one node per tile with Move, Wider, Narrower, Taller,
 Shorter, Pick up, Drop and Cancel actions, and hear the arrangement's own
-announcement after each result.
+announcement after each step. A drag says only when it grabs and where it
+ends.
+
+A `KataArrangementResizeHandle` in the tile resizes it. Show it while your
+app is in its edit mode, not only while the tile is grabbed: a long press
+ends in a drop, so one finger could never reach it. Pass `editable: false`
+outside edit mode, and tiles take no long presses.
 
 ## Adjust a value
 
@@ -95,7 +101,9 @@ Widget light() => KataLevelControl(
 A drag moves the value from where it was, and a full length of the control
 spans the whole range. Screen readers read a slider's new value themselves,
 so the control only announces what they would miss: where a drag ended, a
-step refused at an end, and a change made by an agent.
+step refused at an end, and a change made by an agent. Use
+`itemSemanticLabel` and `itemSemanticActions` to add to what they read and
+offer, and `editable: false` to show the value without letting it change.
 
 ## Place items freely
 
@@ -126,12 +134,14 @@ Long press and drag moves an item, and two fingers on it scale it. Pass
 `immediateDrag: true` when the canvas is not in a scroll view. With keys,
 Space grabs, arrows move (Shift for single units), plus and minus scale,
 Space drops and Escape cancels. Screen readers get Move, Larger, Smaller,
-Pick up, Drop and Cancel actions, and hear where each item landed.
+Pick up, Drop and Cancel actions, and hear where each item landed. The page
+scrolls to keep a moving item in view.
 
 ## Bind command shortcuts
 
 A `Command.shortcut` is display text. `KataCommandShortcuts` binds keys to
-command IDs and skips disabled commands, so their keys reach ancestors:
+command IDs and skips disabled commands, so their keys reach ancestors.
+Nested ones each run commands from their own registry:
 
 ```dart
 KataCommandShortcuts(

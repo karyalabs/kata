@@ -8,6 +8,9 @@ part of '../kata_flutter.dart';
 /// unknown or disposed command lets the key reach ancestors, as if it were
 /// not bound.
 ///
+/// Shortcuts can be nested, each with its own registry: the innermost one
+/// that binds a key and can run its command does.
+///
 /// ```dart
 /// KataCommandShortcuts(
 ///   commands: commands,
@@ -50,49 +53,50 @@ class KataCommandShortcuts extends StatelessWidget {
   final Widget child;
 
   @override
-  Widget build(BuildContext context) {
-    final openPalette = onOpenPalette;
-    return Shortcuts(
-      shortcuts: {
-        for (final MapEntry(key: id, value: activator) in bindings.entries)
-          activator: _RunCommandIntent(id),
-        ?paletteActivator: const _OpenPaletteIntent(),
+  Widget build(BuildContext context) => Shortcuts(
+    shortcuts: {
+      for (final MapEntry(key: id, value: activator) in bindings.entries)
+        activator: _RunCommandIntent(commands, id),
+      if ((paletteActivator, onOpenPalette) case (final keys?, final open?))
+        keys: _OpenPaletteIntent(open),
+    },
+    child: Actions(
+      actions: {
+        _RunCommandIntent: _RunCommandAction(),
+        _OpenPaletteIntent: CallbackAction<_OpenPaletteIntent>(
+          onInvoke: (intent) => intent.open(),
+        ),
       },
-      child: Actions(
-        actions: {
-          _RunCommandIntent: _RunCommandAction(commands),
-          if (openPalette != null)
-            _OpenPaletteIntent: CallbackAction<_OpenPaletteIntent>(
-              onInvoke: (_) => openPalette(),
-            ),
-        },
-        child: child,
-      ),
-    );
-  }
+      child: child,
+    ),
+  );
 }
 
+// The intents carry all their action needs. The innermost Actions widget
+// answers every intent of a type, also one from shortcuts further out, so an
+// action with its own registry would run the wrong command.
 class _RunCommandIntent extends Intent {
-  const _RunCommandIntent(this.id);
+  const _RunCommandIntent(this.commands, this.id);
 
+  final Commands commands;
   final String id;
 }
 
 class _OpenPaletteIntent extends Intent {
-  const _OpenPaletteIntent();
+  const _OpenPaletteIntent(this.open);
+
+  final VoidCallback open;
 }
 
 class _RunCommandAction extends Action<_RunCommandIntent> {
-  _RunCommandAction(this.commands);
-
-  final Commands commands;
-
   // A disabled action leaves the key event unhandled, so it propagates.
   @override
-  bool isEnabled(_RunCommandIntent intent) =>
-      !commands.isDisposed && (commands.state[intent.id]?.enabled ?? false);
+  bool isEnabled(_RunCommandIntent intent) {
+    final _RunCommandIntent(:commands, :id) = intent;
+    return !commands.isDisposed && (commands.state[id]?.enabled ?? false);
+  }
 
   @override
   ResultCode invoke(_RunCommandIntent intent) =>
-      commands.apply(RunCommand(intent.id), origin: Origin.keyboard);
+      intent.commands.apply(RunCommand(intent.id), origin: Origin.keyboard);
 }

@@ -70,9 +70,9 @@ final class FreeCanvasActionLabels {
 ///   canvas can sit in a scroll view. With [immediateDrag] a drag moves it
 ///   at once. Two fingers on an item scale and move it without waiting. A
 ///   finger that goes past an edge finds the item again where it left it.
-///   Lifting the last finger drops, and a pointer the system cancels puts
-///   the item back.
-/// - **Keys.** Each item is a focus stop in reading order: from the top,
+///   Lifting the last finger drops. A pointer the system cancels puts the
+///   item back, and nothing more happens until every finger has lifted.
+/// - **Keys.** Each enabled item is a focus stop in reading order: from the top,
 ///   then from the start edge. Space or Enter grabs the focused item. While
 ///   an item is grabbed, arrows move it by [keyStep], Shift and arrows by
 ///   one unit, plus and minus scale it by a tenth, Space or Enter drops and
@@ -83,10 +83,18 @@ final class FreeCanvasActionLabels {
 ///   scale action is a whole change: it grabs, moves and drops, and one
 ///   sentence says where the item landed.
 ///
-/// [FreeArrangementState.announcement] is announced for every result and
-/// every refusal, whichever input or agent caused it. A drag is the
-/// exception: it says when it grabs and where it drops, not each move
-/// between.
+/// In a scroll view, a drag near the edge scrolls the page under the
+/// finger, and a step by key or screen reader action scrolls the item into
+/// view.
+///
+/// [FreeArrangementState.announcement] is announced for every accepted
+/// result and every step refused at an edge or a size limit, whichever
+/// input or agent caused it. A drag is the exception: it says when it grabs
+/// and where it drops or goes back, not each move between. A refused grab
+/// says nothing.
+///
+/// A grab made through this widget is cancelled when the widget unmounts or
+/// [editable] turns off.
 ///
 /// The caller owns the controller. Item content should be presentational
 /// while [editable], since a long press inside it starts a drag.
@@ -152,9 +160,21 @@ class KataFreeCanvas extends StatefulWidget {
   State<KataFreeCanvas> createState() => _KataFreeCanvasState();
 }
 
-// The item under the fingers, where it was and where their middle was, on
-// the canvas, when they last touched down or lifted.
-typedef _FreeDrag = ({String id, FreePlacement placement, Offset focal});
+// Fingers on an item. [placement] and [focal], the middle of the fingers on
+// the canvas, are from when a finger last touched down or lifted. [scale] is
+// how much further apart the fingers are since.
+class _FreeDrag extends _Drag {
+  _FreeDrag(
+    super.id, {
+    required super.pointer,
+    required super.position,
+    required this.placement,
+  }) : focal = position;
+
+  final FreePlacement placement;
+  final Offset focal;
+  double scale = 1;
+}
 
 final _growKeys = {
   LogicalKeyboardKey.add,
@@ -168,285 +188,168 @@ final _shrinkKeys = {
   LogicalKeyboardKey.numpadSubtract,
 };
 
-class _KataFreeCanvasState extends State<KataFreeCanvas> {
-  late StreamSubscription<
-    Transition<FreeArrangementState, FreeArrangementIntent>
-  >
-  _subscription;
-  _FreeDrag? _drag;
+class _KataFreeCanvasState extends State<KataFreeCanvas>
+    with _GrabHost<KataFreeCanvas, _FreeDrag> {
+  FreeArrangementState get _state => widget.controller.state;
 
-  // Set while a one-step action runs its grab, step and drop, so only the
-  // outcome is spoken.
-  bool _quiet = false;
+  @override
+  FreeArrangement controllerOf(KataFreeCanvas widget) => widget.controller;
 
-  FreeArrangement get _controller => widget.controller;
+  @override
+  bool editableOf(KataFreeCanvas widget) => widget.editable;
 
-  // An agent's grab does not count: a person can grab over it.
-  String? get _heldByPerson {
-    final state = _controller.state;
-    return state.grabbedBy == Origin.agent ? null : state.grabbed;
+  @override
+  bool announceOf(KataFreeCanvas widget) => widget.announce;
+
+  @override
+  FreeArrangementIntent? stepFor(
+    LogicalKeyboardKey key, {
+    required bool shift,
+  }) {
+    if (_growKeys.contains(key)) {
+      return const ScaleBy(1.1);
+    }
+    if (_shrinkKeys.contains(key)) {
+      return const ScaleBy(1 / 1.1);
+    }
+    if (_arrowSteps[key] case (final dx, final dy)) {
+      final step = shift ? 1.0 : widget.keyStep;
+      return MoveBy(dx: dx * step, dy: dy * step);
+    }
+    return null;
   }
 
   @override
-  void initState() {
-    super.initState();
-    _subscription = _controller.transitions.listen(_onTransition);
-  }
-
-  @override
-  void didUpdateWidget(KataFreeCanvas oldWidget) {
-    super.didUpdateWidget(oldWidget);
-    final replaced = oldWidget.controller != widget.controller;
-    if (replaced || !widget.editable) {
-      _abandonDrag(oldWidget.controller);
-    }
-    if (replaced) {
-      _subscription.cancel();
-      _subscription = _controller.transitions.listen(_onTransition);
-    }
-  }
-
-  @override
-  void dispose() {
-    _abandonDrag(_controller);
-    _subscription.cancel();
-    super.dispose();
-  }
-
-  // Cancels a drag this widget can no longer finish. Waits for the end of
-  // the frame because other observers of the arrangement may rebuild.
-  void _abandonDrag(FreeArrangement arrangement) {
-    final id = _drag?.id;
-    if (id == null) {
-      return;
-    }
-    _drag = null;
-    WidgetsBinding.instance.addPostFrameCallback((_) {
-      if (!arrangement.isDisposed && arrangement.state.grabbed == id) {
-        arrangement.apply(const Cancel(), origin: Origin.pointer);
-      }
-    });
-  }
-
-  void _onTransition(
-    Transition<FreeArrangementState, FreeArrangementIntent> event,
-  ) {
-    // A refusal at an edge writes a new state with a new announcement. The
-    // same state means nothing happened that is worth saying.
-    if (!mounted || identical(event.before, event.after)) {
-      return;
-    }
-    setState(() {});
-    if (_drag?.id != event.after.grabbed) {
-      _drag = null;
-    }
-    if (_shouldAnnounce(event)) {
-      _speak(event.after.announcement);
-    }
-  }
-
-  bool _shouldAnnounce(
-    Transition<FreeArrangementState, FreeArrangementIntent> event,
-  ) => switch (event.intent) {
-    _ when _quiet => false,
-    // New host data speaks only when it takes away the grabbed item.
-    null => event.before.announcement != event.after.announcement,
-    // A drag moves on every frame. Its grab and drop say enough.
-    MoveBy() || ScaleBy() => event.origin != Origin.pointer,
-    Grab() || Drop() || Cancel() => true,
+  Rect? placeOf(String id) => switch (_state.placementOf(id)) {
+    FreePlacement(:final x, :final y, :final width, :final height) =>
+      Rect.fromLTWH(x, y, width, height),
+    null => null,
   };
 
-  void _speak(String message) {
-    if (widget.announce && mounted) {
-      _announce(context, message);
+  @override
+  Rect boundsOf(_FreeDrag drag) =>
+      Rect.fromLTWH(0, 0, _state.width, _state.height);
+
+  void _onPickUp(String id, FocusNode focus, ScaleStartDetails details) {
+    if (!pickUp(id)) {
+      return;
+    }
+    // Escape needs focus to cancel. A finger has no Escape key, and a focus
+    // indicator would only distract it.
+    if (details.kind == PointerDeviceKind.mouse) {
+      focus.requestFocus();
+    }
+    _hold(id, details.focalPoint);
+  }
+
+  // Another finger moves the middle of the fingers, so the drag counts on
+  // from here.
+  void _onRegrip(String id, ScaleStartDetails details) {
+    if (drag?.id == id) {
+      _hold(id, details.focalPoint);
     }
   }
 
-  ResultCode _apply(FreeArrangementIntent intent, Origin origin) =>
-      _controller.apply(intent, origin: origin);
+  void _hold(String id, Offset pointer) => startDrag(
+    _FreeDrag(
+      id,
+      pointer: pointer,
+      position: toLocal(pointer),
+      placement: _state.proposal!,
+    ),
+  );
 
-  // Global positions go through the canvas and not the item, because the
-  // item moves during the drag.
-  Offset _onCanvas(Offset global) =>
-      (context.findRenderObject()! as RenderBox).globalToLocal(global);
-
-  // Runs when the fingers win the gesture, and again each time one of them
-  // touches down or lifts, since that moves their middle.
-  void _onDragStart(String id, FocusNode node, ScaleStartDetails details) {
-    if (_drag?.id != id) {
-      // Unchanged means a person already picked this item up with a key or
-      // an action, and now takes it with a finger.
-      final result = _apply(Grab(id), Origin.pointer);
-      if (result != ResultCode.changed && result != ResultCode.unchanged) {
-        return;
-      }
-      // Escape needs focus to cancel. A finger has no Escape key, and a focus
-      // indicator would only distract it.
-      if (details.kind == PointerDeviceKind.mouse) {
-        node.requestFocus();
-      }
+  void _onDragUpdate(String id, ScaleUpdateDetails details) {
+    if (drag case final drag? when drag.id == id) {
+      drag.scale = details.scale;
+      moveDrag(details.focalPoint);
     }
-    _drag = (
-      id: id,
-      placement: _controller.state.proposal!,
-      focal: _onCanvas(details.focalPoint),
-    );
   }
 
   // Aims for where the fingers want the item, counted from the start, and
   // lets the arrangement stop it at the edges. The distance past an edge is
   // then never lost.
-  void _onDragUpdate(String id, ScaleUpdateDetails details) {
-    final drag = _drag;
-    if (drag == null || drag.id != id) {
-      return;
-    }
-    final (id: _, placement: start, :focal) = drag;
+  @override
+  void followDrag(_FreeDrag drag) {
+    final _FreeDrag(placement: start, :focal, :scale, :position) = drag;
 
-    final wanted = start.width * details.scale;
-    final width = _controller.state.proposal!.width;
+    final wanted = start.width * scale;
+    final width = _state.proposal!.width;
     if (wanted > 0 && wanted != width) {
-      _apply(ScaleBy(wanted / width), Origin.pointer);
+      apply(ScaleBy(wanted / width), Origin.pointer);
     }
 
     // The point between the fingers stays between them, so the center moves
     // away from it as the item grows. The item may have grown less than the
     // fingers asked for.
-    final now = _controller.state.proposal!;
-    final scale = now.width / start.width;
+    final now = _state.proposal!;
     final center =
-        _onCanvas(details.focalPoint) +
-        (Offset(start.centerX, start.centerY) - focal) * scale;
+        position +
+        (Offset(start.centerX, start.centerY) - focal) *
+            (now.width / start.width);
     final move = center - Offset(now.centerX, now.centerY);
     // Rounding must not turn a still finger into a move.
     if (move.distance > 1e-6) {
-      _apply(MoveBy(dx: move.dx, dy: move.dy), Origin.pointer);
+      apply(MoveBy(dx: move.dx, dy: move.dy), Origin.pointer);
     }
   }
 
-  void _endDrag(String id, FreeArrangementIntent intent) {
-    if (_drag?.id == id) {
-      _drag = null;
-      _apply(intent, Origin.pointer);
+  void _endGesture(String id, FreeArrangementIntent intent) {
+    if (drag?.id == id) {
+      endDrag(intent);
     }
-  }
-
-  KeyEventResult _onKey(String id, FocusNode node, KeyEvent event) {
-    final keyboard = HardwareKeyboard.instance;
-    if (!widget.editable ||
-        event is KeyUpEvent ||
-        keyboard.isControlPressed ||
-        keyboard.isAltPressed ||
-        keyboard.isMetaPressed) {
-      return KeyEventResult.ignored;
-    }
-
-    final key = event.logicalKey;
-    final held = _heldByPerson;
-    if (key == LogicalKeyboardKey.space ||
-        key == LogicalKeyboardKey.enter ||
-        key == LogicalKeyboardKey.numpadEnter) {
-      // A control inside the item keeps its own keys.
-      if (held == null && !node.hasPrimaryFocus) {
-        return KeyEventResult.ignored;
-      }
-      // A key held down must not toggle between grab and drop.
-      if (event is! KeyRepeatEvent) {
-        _apply(held == null ? Grab(id) : const Drop(), Origin.keyboard);
-      }
-      return KeyEventResult.handled;
-    }
-
-    if (held == null) {
-      return KeyEventResult.ignored;
-    }
-    final FreeArrangementIntent intent;
-    if (key == LogicalKeyboardKey.escape) {
-      intent = const Cancel();
-    } else if (_growKeys.contains(key)) {
-      intent = const ScaleBy(1.1);
-    } else if (_shrinkKeys.contains(key)) {
-      intent = const ScaleBy(1 / 1.1);
-    } else if (_arrowSteps[key] case (final dx, final dy)) {
-      final step = keyboard.isShiftPressed ? 1.0 : widget.keyStep;
-      intent = MoveBy(dx: dx * step, dy: dy * step);
-    } else {
-      return KeyEventResult.ignored;
-    }
-    _apply(intent, Origin.keyboard);
-    return KeyEventResult.handled;
-  }
-
-  // While nothing is grabbed, a step is a whole change, so a screen reader
-  // user moves an item with one action and hears one sentence: where it
-  // landed, or why it could not move.
-  void _step(String id, FreeArrangementIntent step) {
-    if (_heldByPerson == id) {
-      _apply(step, Origin.accessibility);
-      return;
-    }
-
-    String message;
-    _quiet = true;
-    try {
-      if (_apply(Grab(id), Origin.accessibility) != ResultCode.changed) {
-        return;
-      }
-      final moved = _apply(step, Origin.accessibility) == ResultCode.changed;
-      message = _controller.state.announcement;
-      if (moved) {
-        _apply(const Drop(), Origin.accessibility);
-        message = _controller.state.announcement;
-      } else {
-        _apply(const Cancel(), Origin.accessibility);
-      }
-    } finally {
-      _quiet = false;
-    }
-    _speak(message);
   }
 
   Map<CustomSemanticsAction, VoidCallback> _actionsFor(FreeItem item) {
-    final id = item.id;
-    final held = _heldByPerson;
-    if (!widget.editable || !item.enabled || (held != null && held != id)) {
-      return const {};
-    }
-
     final labels = widget.labels;
     final distance = widget.actionStep;
-    final steps = <String, FreeArrangementIntent>{
-      labels.moveLeft: MoveBy(dx: -distance),
-      labels.moveRight: MoveBy(dx: distance),
-      labels.moveUp: MoveBy(dy: -distance),
-      labels.moveDown: MoveBy(dy: distance),
-      labels.larger: const ScaleBy(1.25),
-      labels.smaller: const ScaleBy(1 / 1.25),
-    };
-    final grabs = <String, FreeArrangementIntent>{
-      if (held == null)
-        labels.pickUp: Grab(id)
-      else ...{
-        labels.drop: const Drop(),
-        labels.cancel: const Cancel(),
+    return actionsFor(
+      item,
+      steps: {
+        labels.moveLeft: MoveBy(dx: -distance),
+        labels.moveRight: MoveBy(dx: distance),
+        labels.moveUp: MoveBy(dy: -distance),
+        labels.moveDown: MoveBy(dy: distance),
+        labels.larger: const ScaleBy(1.25),
+        labels.smaller: const ScaleBy(1 / 1.25),
       },
-    };
+      pickUp: labels.pickUp,
+      drop: labels.drop,
+      cancel: labels.cancel,
+    );
+  }
+
+  // None for an item nobody can drag, so touches on it reach a scroll view.
+  Map<Type, GestureRecognizerFactory> _gesturesFor(
+    FreeItem item,
+    FocusNode focus,
+  ) {
+    if (!widget.editable || !item.enabled) {
+      return const {};
+    }
+    final id = item.id;
     return {
-      for (final MapEntry(key: label, value: step) in steps.entries)
-        CustomSemanticsAction(label: label): () => _step(id, step),
-      for (final MapEntry(key: label, value: intent) in grabs.entries)
-        CustomSemanticsAction(label: label): () =>
-            _apply(intent, Origin.accessibility),
+      _FreeDragRecognizer:
+          GestureRecognizerFactoryWithHandlers<_FreeDragRecognizer>(
+            () => _FreeDragRecognizer(debugOwner: this),
+            (recognizer) => recognizer
+              ..immediate = widget.immediateDrag
+              ..gestureSettings = MediaQuery.maybeGestureSettingsOf(context)
+              ..onPickUp = ((details) => _onPickUp(id, focus, details))
+              ..onRegrip = ((details) => _onRegrip(id, details))
+              ..onUpdate = ((details) => _onDragUpdate(id, details))
+              ..onRelease = (() => _endGesture(id, const Drop()))
+              ..onCancel = (() => _endGesture(id, const Cancel())),
+          ),
     };
   }
 
   @override
   Widget build(BuildContext context) {
-    final state = _controller.state;
     final rtl = Directionality.of(context) == TextDirection.rtl;
     // Reading order follows the committed layout, so a grabbed item keeps
     // its turn while it travels.
-    final reading = [...state.items]
+    final reading = [..._state.items]
       ..sort((a, b) {
         final pa = a.placement;
         final pb = b.placement;
@@ -458,126 +361,46 @@ class _KataFreeCanvasState extends State<KataFreeCanvas> {
     final turns = {for (final (turn, item) in reading.indexed) item.id: turn};
 
     return SizedBox(
-      width: state.width,
-      height: state.height,
+      width: _state.width,
+      height: _state.height,
       child: FocusTraversalGroup(
         policy: OrderedTraversalPolicy(),
         child: Stack(
           clipBehavior: Clip.none,
           children: [
-            for (final item in state.items)
-              if (state.placementOf(item.id) case final placement?)
-                Positioned(
-                  key: ValueKey(item.id),
-                  left: placement.x,
-                  top: placement.y,
-                  width: placement.width,
-                  height: placement.height,
-                  child: _FreeCanvasItem(
-                    canvas: this,
-                    item: item,
-                    turn: turns[item.id]!.toDouble(),
-                  ),
-                ),
+            for (final item in _state.items)
+              Positioned.fromRect(
+                key: ValueKey(item.id),
+                rect: placeOf(item.id)!,
+                child: _buildItem(context, item, turns[item.id]!),
+              ),
           ],
         ),
       ),
     );
   }
-}
 
-// One item. It owns the focus node, and the canvas owns the rest.
-class _FreeCanvasItem extends StatefulWidget {
-  const _FreeCanvasItem({
-    required this.canvas,
-    required this.item,
-    required this.turn,
-  });
-
-  final _KataFreeCanvasState canvas;
-  final FreeItem item;
-
-  // This item's place in the reading order.
-  final double turn;
-
-  @override
-  State<_FreeCanvasItem> createState() => _FreeCanvasItemState();
-}
-
-class _FreeCanvasItemState extends State<_FreeCanvasItem> {
-  final _focus = FocusNode(debugLabel: 'KataFreeCanvas item');
-
-  @override
-  void dispose() {
-    _focus.dispose();
-    super.dispose();
-  }
-
-  // None for an item nobody can drag, so touches on it reach a scroll view.
-  Map<Type, GestureRecognizerFactory> _gestures() {
-    final _FreeCanvasItem(:canvas, item: FreeItem(:id, :enabled)) = widget;
-    if (!canvas.widget.editable || !enabled) {
-      return const {};
-    }
-    return {
-      _FreeDragRecognizer:
-          GestureRecognizerFactoryWithHandlers<_FreeDragRecognizer>(
-            () => _FreeDragRecognizer(debugOwner: this),
-            (recognizer) => recognizer
-              ..immediate = canvas.widget.immediateDrag
-              ..gestureSettings = MediaQuery.maybeGestureSettingsOf(context)
-              ..onStart = ((details) =>
-                  canvas._onDragStart(id, _focus, details))
-              ..onUpdate = ((details) => canvas._onDragUpdate(id, details))
-              ..onRelease = (() => canvas._endDrag(id, const Drop()))
-              ..onCancel = (() => canvas._endDrag(id, const Cancel())),
-          ),
-    };
-  }
-
-  @override
-  Widget build(BuildContext context) {
-    final _FreeCanvasItem(:canvas, :item, :turn) = widget;
-    final KataFreeCanvas(
-      :itemBuilder,
-      :itemSemanticLabel,
-      :itemSemanticActions,
-    ) = canvas.widget;
-
-    return FocusTraversalOrder(
-      order: NumericFocusOrder(turn),
-      child: Semantics(
-        sortKey: OrdinalSortKey(turn),
-        container: true,
-        excludeSemantics: true,
-        label: itemSemanticLabel?.call(context, item) ?? item.label,
-        focusable: _focus.canRequestFocus,
-        focused: _focus.hasFocus,
-        onFocus: _focus.requestFocus,
-        customSemanticsActions: {
-          ...canvas._actionsFor(item),
-          ...?itemSemanticActions?.call(context, item),
-        },
-        child: Focus(
-          focusNode: _focus,
-          includeSemantics: false,
-          onKeyEvent: (node, event) => canvas._onKey(item.id, node, event),
-          onFocusChange: (_) => setState(() {}),
-          child: RawGestureDetector(
-            behavior: HitTestBehavior.opaque,
-            excludeFromSemantics: true,
-            gestures: _gestures(),
-            child: itemBuilder(
-              context,
-              item,
-              focused: _focus.hasPrimaryFocus,
-              grabbed: canvas._controller.state.grabbed == item.id,
-            ),
-          ),
-        ),
+  Widget _buildItem(BuildContext context, FreeItem item, int turn) => _GrabItem(
+    host: this,
+    item: item,
+    turn: turn,
+    label: widget.itemSemanticLabel?.call(context, item) ?? item.label,
+    actions: {
+      ..._actionsFor(item),
+      ...?widget.itemSemanticActions?.call(context, item),
+    },
+    builder: (context, focus) => RawGestureDetector(
+      behavior: HitTestBehavior.opaque,
+      excludeFromSemantics: true,
+      gestures: _gesturesFor(item, focus),
+      child: widget.itemBuilder(
+        context,
+        item,
+        focused: focus.hasPrimaryFocus,
+        grabbed: _state.grabbed == item.id,
       ),
-    );
-  }
+    ),
+  );
 }
 
 /// Follows one finger after a long press, or two fingers at once.
@@ -585,24 +408,35 @@ class _FreeCanvasItemState extends State<_FreeCanvasItem> {
 /// [ScaleGestureRecognizer] starts as soon as one finger moves, which would
 /// take the drag from a scroll view around the canvas. It also reports an
 /// end whenever the number of fingers changes, and none when the last one
-/// lifts without moving. This one decides itself when to start, and calls
-/// [onRelease] or [onCancel] once when the gesture is over.
+/// lifts without moving. This one decides itself when to start. It calls
+/// [onPickUp] once for a gesture and [onRegrip] when the fingers change
+/// after that, so a drag that was cancelled stays cancelled until the last
+/// finger lifts. [onRelease] or [onCancel] says that the gesture is over.
 class _FreeDragRecognizer extends ScaleGestureRecognizer {
   _FreeDragRecognizer({super.debugOwner})
     : super(
         dragStartBehavior: DragStartBehavior.start,
         allowedButtonsFilter: (buttons) => buttons == kPrimaryButton,
-      );
+      ) {
+    onStart = (details) {
+      final first = !_pickedUp;
+      _pickedUp = true;
+      (first ? onPickUp : onRegrip)?.call(details);
+    };
+  }
 
   /// Whether one finger starts by moving instead of by holding still.
   bool immediate = false;
 
+  GestureScaleStartCallback? onPickUp;
+  GestureScaleStartCallback? onRegrip;
   VoidCallback? onRelease;
   VoidCallback? onCancel;
 
   Timer? _hold;
   Offset _down = Offset.zero;
   bool _started = false;
+  bool _pickedUp = false;
 
   // A pointer won before the gesture was ready to start, which happens when
   // no other recognizer wants it.
@@ -674,6 +508,7 @@ class _FreeDragRecognizer extends ScaleGestureRecognizer {
   void _reset() {
     _hold?.cancel();
     _started = false;
+    _pickedUp = false;
     _wonEarly = null;
   }
 

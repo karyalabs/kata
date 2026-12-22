@@ -5,8 +5,8 @@ part of '../kata_flutter.dart';
 /// [value] is what to show now: the proposal during a drag, and the
 /// committed value otherwise. Use [LevelItem.fractionOf] to draw it.
 /// [focused] is true while the control has keyboard focus, so the host can
-/// draw a focus indicator. [grabbed] is true while a finger, or an agent,
-/// holds the value.
+/// draw a focus indicator. [grabbed] is true while a finger drags this
+/// control, or an agent holds the value.
 typedef LevelBuilder = Widget Function(
   BuildContext context,
   LevelItem item,
@@ -22,7 +22,9 @@ typedef LevelBuilder = Widget Function(
 ///   it from where it was, so the value never jumps to the finger. Moving
 ///   by the control's own length spans the whole range. Up increases, and so
 ///   does moving toward the end of the reading direction. Releasing commits
-///   one change. A pointer the system cancels restores the value.
+///   one change. A pointer the system cancels restores the value. A level
+///   holds one item at a time, so while a finger drags another of its items,
+///   a second finger's drag commits each step as it goes.
 /// - **Keys.** Arrows step by one, with left and right mirrored in a
 ///   right-to-left layout. Page Up and Page Down step by five, Home and End
 ///   go to the ends, and Escape cancels a drag. Keys pressed with a modifier
@@ -37,6 +39,8 @@ typedef LevelBuilder = Widget Function(
 /// makes. Changes from app code, such as a running timer, are not
 /// announced.
 ///
+/// A drag is cancelled when the widget unmounts or [editable] turns off.
+///
 /// The caller owns the controller. Several controls can share one [Level],
 /// one for each item. Builds an empty box while the level has no item with
 /// this [id].
@@ -48,9 +52,12 @@ class KataLevelControl extends StatefulWidget {
     required this.id,
     required this.builder,
     this.axis = Axis.vertical,
+    this.itemSemanticLabel,
+    this.itemSemanticActions,
     this.tapToSet = false,
     this.focusNode,
     this.autofocus = false,
+    this.editable = true,
     this.announce = true,
   });
 
@@ -66,6 +73,18 @@ class KataLevelControl extends StatefulWidget {
   /// The direction a drag changes the value in.
   final Axis axis;
 
+  /// The spoken label of the control. Defaults to [LevelItem.label]. The
+  /// value is read after it.
+  final String Function(BuildContext context, LevelItem item)?
+  itemSemanticLabel;
+
+  /// Host actions for the control's semantics node, such as Reset.
+  final Map<CustomSemanticsAction, VoidCallback> Function(
+    BuildContext context,
+    LevelItem item,
+  )?
+  itemSemanticActions;
+
   /// Whether a tap sets the value at that point along [axis]. Off by
   /// default, so a stray touch changes nothing.
   final bool tapToSet;
@@ -75,6 +94,11 @@ class KataLevelControl extends StatefulWidget {
 
   /// Whether to take focus when nothing else in the scope has it.
   final bool autofocus;
+
+  /// When false, the control is laid out, focusable and read, but keys,
+  /// gestures and screen reader steps do not change the value. Changes from
+  /// elsewhere, such as an agent, still show and are still announced.
+  final bool editable;
 
   /// Whether to send announcements to the platform's screen reader. Turn it
   /// off when the host announces instead, or on all but one of several
@@ -99,6 +123,10 @@ class _KataLevelControlState extends State<KataLevelControl> {
   double? _dragStart;
   double _travel = 0;
 
+  // What a step of this drag said, when another item holds the grab. No drop
+  // will then say where the drag ended.
+  String? _lastWords;
+
   Level get _level => widget.controller;
   LevelItem? get _item => _level.state[widget.id];
   FocusNode get _focus => widget.focusNode ?? _defaultFocus;
@@ -116,7 +144,8 @@ class _KataLevelControlState extends State<KataLevelControl> {
     // A new axis replaces the drag recognizer, which then never ends.
     if (oldWidget.controller != widget.controller ||
         oldWidget.id != widget.id ||
-        oldWidget.axis != widget.axis) {
+        oldWidget.axis != widget.axis ||
+        !widget.editable) {
       _abandonDrag(oldWidget);
     }
     if (oldWidget.controller != widget.controller) {
@@ -136,17 +165,27 @@ class _KataLevelControlState extends State<KataLevelControl> {
   // Cancels a drag this widget can no longer finish. Waits for the end of
   // the frame because other observers of the level may rebuild.
   void _abandonDrag(KataLevelControl dragged) {
-    if (_dragStart == null) {
+    final start = _dragStart;
+    if (start == null) {
       return;
     }
     _dragStart = null;
 
     final KataLevelControl(controller: level, :id) = dragged;
     WidgetsBinding.instance.addPostFrameCallback((_) {
-      if (!level.isDisposed && level.state.grabbed == id) {
-        level.apply(const Cancel(), origin: Origin.pointer);
+      if (!level.isDisposed) {
+        _restore(level, id, start, Origin.pointer);
       }
     });
+  }
+
+  // Undoes a drag, which holds the grab or, as a second finger, has set the
+  // value directly.
+  static void _restore(Level level, String id, double start, Origin origin) {
+    level.apply(
+      level.state.grabbed == id ? const Cancel() : SetLevel(id, start),
+      origin: origin,
+    );
   }
 
   void _onTransition(Transition<LevelState, LevelIntent> event) {
@@ -159,8 +198,12 @@ class _KataLevelControlState extends State<KataLevelControl> {
     if (event.before.grabbed == id && event.after.grabbed != id) {
       _dragStart = null;
     }
-    if (widget.announce && _shouldAnnounce(event)) {
-      _announce(context, event.after.announcement);
+    if (event.intent case SetLevel(id: final set)
+        when set == id && _dragStart != null && event.after.grabbed != id) {
+      _lastWords = event.after.announcement;
+    }
+    if (_shouldAnnounce(event)) {
+      _speak(event.after.announcement);
     }
   }
 
@@ -197,6 +240,12 @@ class _KataLevelControlState extends State<KataLevelControl> {
     };
   }
 
+  void _speak(String message) {
+    if (widget.announce) {
+      _announce(context, message);
+    }
+  }
+
   ResultCode _apply(LevelIntent intent, Origin origin) =>
       _level.apply(intent, origin: origin);
 
@@ -207,8 +256,11 @@ class _KataLevelControlState extends State<KataLevelControl> {
     if (result == ResultCode.unknown || result == ResultCode.disabled) {
       return;
     }
-    _dragStart = _level.state.valueOf(widget.id);
-    _travel = 0;
+    setState(() {
+      _dragStart = _level.state.valueOf(widget.id);
+      _travel = 0;
+      _lastWords = null;
+    });
     // Escape needs focus to cancel. A finger has no Escape key, and a focus
     // indicator would only distract it.
     if (details.kind == PointerDeviceKind.mouse) {
@@ -240,10 +292,14 @@ class _KataLevelControlState extends State<KataLevelControl> {
   }
 
   void _onDragEnd(DragEndDetails details) {
-    final dragging = _dragStart != null;
-    _dragStart = null;
-    if (dragging && _level.state.grabbed == widget.id) {
+    if (_dragStart == null) {
+      return;
+    }
+    setState(() => _dragStart = null);
+    if (_level.state.grabbed == widget.id) {
       _apply(const Drop(), Origin.pointer);
+    } else if (_lastWords case final words?) {
+      _speak(words);
     }
   }
 
@@ -252,12 +308,8 @@ class _KataLevelControlState extends State<KataLevelControl> {
     if (start == null) {
       return;
     }
-    _dragStart = null;
-    if (_level.state.grabbed == widget.id) {
-      _apply(const Cancel(), origin);
-    } else {
-      _apply(SetLevel(widget.id, start), origin);
-    }
+    setState(() => _dragStart = null);
+    _restore(_level, widget.id, start, origin);
   }
 
   void _onTapUp(TapUpDetails details) {
@@ -286,6 +338,7 @@ class _KataLevelControlState extends State<KataLevelControl> {
     final keyboard = HardwareKeyboard.instance;
     if (item == null ||
         !item.enabled ||
+        !widget.editable ||
         event is KeyUpEvent ||
         keyboard.isShiftPressed ||
         keyboard.isControlPressed ||
@@ -295,7 +348,9 @@ class _KataLevelControlState extends State<KataLevelControl> {
     }
 
     final key = event.logicalKey;
-    if (key == LogicalKeyboardKey.escape && _dragStart != null) {
+    // An Escape held down after it cancelled must not also close a dialog.
+    if (key == LogicalKeyboardKey.escape &&
+        (_dragStart != null || event is KeyRepeatEvent)) {
       _cancelDrag(Origin.keyboard);
       return KeyEventResult.handled;
     }
@@ -335,6 +390,7 @@ class _KataLevelControlState extends State<KataLevelControl> {
 
     final value = _level.state.valueOf(item.id)!;
     final enabled = item.enabled;
+    final live = enabled && widget.editable;
     final vertical = widget.axis == Axis.vertical;
     void step(int by) => _apply(StepLevel(item.id, by), Origin.accessibility);
 
@@ -343,19 +399,20 @@ class _KataLevelControlState extends State<KataLevelControl> {
       excludeSemantics: true,
       slider: true,
       enabled: enabled,
-      label: item.label,
+      label: widget.itemSemanticLabel?.call(context, item) ?? item.label,
       value: _level.textFor(item, value),
-      increasedValue: enabled
+      increasedValue: live
           ? _level.textFor(item, item.stepped(value, 1))
           : null,
-      decreasedValue: enabled
+      decreasedValue: live
           ? _level.textFor(item, item.stepped(value, -1))
           : null,
       // Offered at the ends too, so the refusal can say why.
-      onIncrease: enabled ? () => step(1) : null,
-      onDecrease: enabled ? () => step(-1) : null,
+      onIncrease: live ? () => step(1) : null,
+      onDecrease: live ? () => step(-1) : null,
+      customSemanticsActions: widget.itemSemanticActions?.call(context, item),
       focusable: enabled,
-      focused: _focused,
+      focused: enabled ? _focused : null,
       onFocus: enabled ? _focus.requestFocus : null,
       child: Focus(
         focusNode: _focus,
@@ -373,19 +430,19 @@ class _KataLevelControlState extends State<KataLevelControl> {
             supportedDevices: _dragDevices,
             // Always taken. With no other gesture to wait for, a drag would
             // begin on touch, and a tap would grab and drop for nothing.
-            onTapUp: enabled ? _onTapUp : null,
-            onVerticalDragStart: enabled && vertical ? _onDragStart : null,
-            onVerticalDragUpdate: enabled && vertical ? _onDragUpdate : null,
-            onVerticalDragEnd: enabled && vertical ? _onDragEnd : null,
-            onHorizontalDragStart: enabled && !vertical ? _onDragStart : null,
-            onHorizontalDragUpdate: enabled && !vertical ? _onDragUpdate : null,
-            onHorizontalDragEnd: enabled && !vertical ? _onDragEnd : null,
+            onTapUp: live ? _onTapUp : null,
+            onVerticalDragStart: live && vertical ? _onDragStart : null,
+            onVerticalDragUpdate: live && vertical ? _onDragUpdate : null,
+            onVerticalDragEnd: live && vertical ? _onDragEnd : null,
+            onHorizontalDragStart: live && !vertical ? _onDragStart : null,
+            onHorizontalDragUpdate: live && !vertical ? _onDragUpdate : null,
+            onHorizontalDragEnd: live && !vertical ? _onDragEnd : null,
             child: widget.builder(
               context,
               item,
               value,
               focused: _focused,
-              grabbed: _level.state.grabbed == item.id,
+              grabbed: _dragStart != null || _level.state.grabbed == item.id,
             ),
           ),
         ),

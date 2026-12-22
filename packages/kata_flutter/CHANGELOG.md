@@ -7,15 +7,21 @@ Unreleased development snapshot.
 - Add `KataArrangementGrid`, which lays out an `Arrangement` and moves and
   resizes tiles by keyboard, long press and drag, and screen reader actions,
   announcing each result. The other tiles make room during a move and slide
-  to their new places. `KataArrangementResizeHandle` resizes by drag.
+  to their new places. `KataArrangementResizeHandle` resizes by drag, and a
+  touch on it never scrolls the page or moves the tile.
 - Add `KataLevelControl`, which turns one value of a `Level` into a slider the
   host draws: drag along either axis, step by keys, or adjust it as a native
-  slider with a screen reader.
+  slider with a screen reader. Several faders of one level can be dragged at
+  once.
 - Add `KataFreeCanvas`, which shows a `FreeArrangement` and moves and scales
   its items by long press and drag, pinch, keys and screen reader actions,
   announcing where each one lands.
+- In all three, set `editable: false` to show without changing, and a grab the
+  widget can no longer finish is cancelled. The grid and the canvas scroll the
+  page when a drag nears its edge or a key moves an item out of view, and a
+  drag announces only its grab and its end.
 - Add `KataCommandShortcuts`, which runs `Commands` from host-bound keys and
-  can open a command palette.
+  can open a command palette. Nested ones each keep to their own registry.
 
 Upgrade earlier checkouts to Flutter 3.50.0 or newer. Existing variable-size
 lists can keep `KataList`. Use `KataList.lazy` with a bounded viewport and
