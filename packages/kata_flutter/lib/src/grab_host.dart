@@ -57,10 +57,6 @@ mixin _GrabHost<W extends StatefulWidget, D extends _Drag> on State<W> {
   // The item a person holds through this widget, by any input.
   String? _held;
 
-  // Set while a one-step action runs its grab, step and drop, so only the
-  // outcome is spoken.
-  bool _quiet = false;
-
   // Set while a key that is held down repeats its step.
   bool _repeating = false;
 
@@ -152,7 +148,6 @@ mixin _GrabHost<W extends StatefulWidget, D extends _Drag> on State<W> {
     final newWords =
         _grabIn(event.before).announcement != _grabIn(event.after).announcement;
     return switch (event.intent) {
-      _ when _quiet => false,
       // New host data speaks only when it takes away the grabbed item.
       null => newWords,
       Grab() || Drop() || Cancel() => true,
@@ -169,8 +164,9 @@ mixin _GrabHost<W extends StatefulWidget, D extends _Drag> on State<W> {
     }
   }
 
-  /// Sends a person's [intent].
-  ResultCode apply(KataIntent intent, Origin origin) {
+  /// Sends a person's [intent]. It is [about] the held item unless it names
+  /// another.
+  ResultCode apply(KataIntent intent, Origin origin, {String? about}) {
     final before = _grabIn(_controller.state).id;
     final result = _controller.apply(intent, origin: origin);
     if (result != ResultCode.changed && result != ResultCode.unchanged) {
@@ -178,7 +174,7 @@ mixin _GrabHost<W extends StatefulWidget, D extends _Drag> on State<W> {
     }
 
     _held = heldByPerson;
-    final item = _held ?? before;
+    final item = about ?? _held ?? before;
     // A finger is already where it wants the item.
     if (origin != Origin.pointer && item != null) {
       _reveal(item);
@@ -307,38 +303,12 @@ mixin _GrabHost<W extends StatefulWidget, D extends _Drag> on State<W> {
     return KeyEventResult.handled;
   }
 
-  // While nothing is grabbed, a step is a whole change, so a screen reader
-  // user moves an item with one action and hears one sentence: where it
-  // landed, or why it could not move.
-  void _step(String id, KataIntent step) {
-    if (heldByPerson == id) {
-      apply(step, Origin.accessibility);
-      return;
-    }
-
-    String words() => _grabIn(_controller.state).announcement;
-    String message;
-    _quiet = true;
-    try {
-      if (apply(Grab(id), Origin.accessibility) != ResultCode.changed) {
-        return;
-      }
-      final moved = apply(step, Origin.accessibility) == ResultCode.changed;
-      message = words();
-      if (moved) {
-        apply(const Drop(), Origin.accessibility);
-        message = words();
-      } else {
-        apply(const Cancel(), Origin.accessibility);
-      }
-    } finally {
-      _quiet = false;
-    }
-    _speak(message);
-  }
-
   /// The screen reader actions for [item]: each of [steps] by its label,
   /// then pick up, or drop and cancel. None while another item is held.
+  ///
+  /// The steps name their item. While nothing is grabbed, a step is then a
+  /// whole change: a screen reader user moves an item with one action and
+  /// hears one sentence, where it landed or why it could not move.
   Map<CustomSemanticsAction, VoidCallback> actionsFor(
     Item item, {
     required Map<String, KataIntent> steps,
@@ -352,16 +322,15 @@ mixin _GrabHost<W extends StatefulWidget, D extends _Drag> on State<W> {
       return const {};
     }
 
-    final grabs = <String, KataIntent>{
+    final intents = <String, KataIntent>{
+      ...steps,
       if (held == null) pickUp: Grab(id),
       if (held != null) ...{drop: const Drop(), cancel: const Cancel()},
     };
     return {
-      for (final MapEntry(key: label, value: step) in steps.entries)
-        CustomSemanticsAction(label: label): () => _step(id, step),
-      for (final MapEntry(key: label, value: intent) in grabs.entries)
+      for (final MapEntry(key: label, value: intent) in intents.entries)
         CustomSemanticsAction(label: label): () =>
-            apply(intent, Origin.accessibility),
+            apply(intent, Origin.accessibility, about: id),
     };
   }
 }

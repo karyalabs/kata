@@ -45,6 +45,9 @@ final class FreePlacement {
       (width - other.width).abs() < _slack &&
       (height - other.height).abs() < _slack;
 
+  FreePlacement _movedBy(double dx, double dy) =>
+      FreePlacement(x: x + dx, y: y + dy, width: width, height: height);
+
   // The same center at [factor] times the size.
   FreePlacement _scaled(double factor) => FreePlacement(
     x: centerX - width * factor / 2,
@@ -71,6 +74,9 @@ final class FreePlacement {
 
 // A distance in canvas units too small to be meant.
 const _slack = 1e-6;
+
+// Pinches report factors a rounding error away from 1.
+const _scaleSlack = 1e-9;
 
 FreePlacement _readFreePlacement(_FieldReader fields) {
   final placement = FreePlacement(
@@ -265,37 +271,70 @@ sealed class FreeArrangementIntent extends KataIntent {
 
 /// Moves the grabbed item's proposal by a distance in canvas units.
 /// Positive [dy] moves down. The item stops at the edges of the canvas.
+///
+/// With an [id] this is a whole change: grab that item, move it and drop
+/// it, in one transition. If the sender already holds that item, only the
+/// proposal moves.
+///
+/// To follow a finger use [MoveTo], which needs no count of the distance an
+/// edge refused.
 final class MoveBy extends FreeArrangementIntent {
-  const MoveBy({this.dx = 0, this.dy = 0});
+  const MoveBy({this.dx = 0, this.dy = 0, this.id});
 
   final double dx;
   final double dy;
+  final String? id;
 
   @override
   String get type => 'arrangement.move_by';
 
   @override
-  JsonMap get _fields => {'dx': dx, 'dy': dy};
+  JsonMap get _fields => {'id': ?id, 'dx': dx, 'dy': dy};
+}
+
+/// Moves the center of the grabbed item's proposal to ([x], [y]), or as
+/// near as the canvas allows. With a [width] it also takes that size,
+/// keeping its proportions, within the limits [ScaleBy] has.
+///
+/// During a drag, send where the finger wants the item each time it moves:
+/// the item stops at an edge and is under the finger again when it comes
+/// back. An [id] works as it does in [MoveBy].
+final class MoveTo extends FreeArrangementIntent {
+  const MoveTo(this.x, this.y, {this.width, this.id});
+
+  final double x;
+  final double y;
+  final double? width;
+  final String? id;
+
+  @override
+  String get type => 'arrangement.move_to';
+
+  @override
+  JsonMap get _fields => {'id': ?id, 'x': x, 'y': y, 'width': ?width};
 }
 
 /// Scales the grabbed item's proposal around its center, keeping its
 /// proportions. A [factor] above 1 grows it. The item stops at the size of
-/// the canvas and at [FreeArrangement.minExtent].
+/// the canvas and at [FreeArrangement.minExtent]. An [id] works as it does
+/// in [MoveBy].
 final class ScaleBy extends FreeArrangementIntent {
-  const ScaleBy(this.factor);
+  const ScaleBy(this.factor, {this.id});
 
   final double factor;
+  final String? id;
 
   @override
   String get type => 'arrangement.scale_by';
 
   @override
-  JsonMap get _fields => {'factor': factor};
+  JsonMap get _fields => {'id': ?id, 'factor': factor};
 }
 
 const _freeArrangementIntentTypes = <Type, String>{
   Grab: 'arrangement.grab',
   MoveBy: 'arrangement.move_by',
+  MoveTo: 'arrangement.move_to',
   ScaleBy: 'arrangement.scale_by',
   Drop: 'arrangement.drop',
   Cancel: 'arrangement.cancel',
@@ -306,9 +345,19 @@ final _freeArrangementIntentDecoders = <String, _IntentDecoder>{
     MoveBy(
       dx: body.number('dx', fallback: 0),
       dy: body.number('dy', fallback: 0),
+      id: body.optionalId(),
     ),
   ),
-  'arrangement.scale_by': (body) => body.done(ScaleBy(body.number('factor'))),
+  'arrangement.move_to': (body) => body.done(
+    MoveTo(
+      body.number('x'),
+      body.number('y'),
+      width: body.optionalNumber('width'),
+      id: body.optionalId(),
+    ),
+  ),
+  'arrangement.scale_by': (body) =>
+      body.done(ScaleBy(body.number('factor'), id: body.optionalId())),
 };
 
 /// One revision of a [FreeArrangement].
@@ -382,6 +431,29 @@ final class FreeArrangementState {
     covered: _covered,
   );
 
+  FreeArrangementState _atRevision(int revision) => FreeArrangementState._(
+    layout: layout,
+    grabbed: grabbed,
+    grabbedBy: grabbedBy,
+    proposal: proposal,
+    revision: revision,
+    sentence: _sentence,
+    about: _about,
+    covered: _covered,
+  );
+
+  FreeArrangementState _saying(FreeArrangementState other) =>
+      FreeArrangementState._(
+        layout: layout,
+        grabbed: grabbed,
+        grabbedBy: grabbedBy,
+        proposal: proposal,
+        revision: revision,
+        sentence: other._sentence,
+        about: other._about,
+        covered: other._covered,
+      );
+
   /// The item with [id], or null if there is none.
   FreeItem? operator [](String id) {
     for (final item in items) {
@@ -400,8 +472,9 @@ final class FreeArrangementState {
 
 /// Items placed anywhere on a canvas, moved and scaled without a grid.
 ///
-/// Grab an item, [MoveBy] and [ScaleBy] its proposal, then [Drop] to commit
-/// or [Cancel] to restore. Only one item is grabbed at a time. Items may
+/// Grab an item, change its proposal with [MoveTo], [MoveBy] and [ScaleBy],
+/// then [Drop] to commit or [Cancel] to restore. A change that names its
+/// item needs neither. Only one item is grabbed at a time. Items may
 /// overlap, and always stay inside the canvas. For tiles that make room for
 /// each other, use [Arrangement].
 ///
@@ -463,11 +536,12 @@ final class FreeArrangement
   /// scaling only [writable] ones, which must also be visible. See [Grant].
   ///
   /// A person's grab or move takes over from an agent's, and an agent cannot
-  /// move what a person holds.
+  /// move what a person holds. A change that names its item drops it too, so
+  /// it needs [Drop] in [intents].
   Grant grant({
     required Iterable<String> visible,
     Iterable<String> writable = const [],
-    Set<Type> intents = const {Grab, MoveBy, ScaleBy, Drop, Cancel},
+    Set<Type> intents = const {Grab, MoveBy, MoveTo, ScaleBy, Drop, Cancel},
   }) {
     return _ControllerGrant<FreeArrangementState, FreeArrangementIntent>(
       this,
@@ -479,11 +553,20 @@ final class FreeArrangement
       visible: visible,
       writable: writable,
       targets: (state, intent) => switch (intent) {
-        Grab(:final id) => [id],
-        MoveBy() || ScaleBy() || Drop() || Cancel() => [?state.grabbed],
+        Grab(:final id) ||
+        MoveBy(:final id?) ||
+        MoveTo(:final id?) ||
+        ScaleBy(:final id?) => [id],
+        _ => [?state.grabbed],
+      },
+      drops: (state, intent) => switch (intent) {
+        MoveBy(:final id?) ||
+        MoveTo(:final id?) ||
+        ScaleBy(:final id?) => id != state.grabbed,
+        _ => false,
       },
       ifHidden: (state, intent) => switch (intent) {
-        Grab() => null,
+        Grab() || MoveBy(id: _?) || MoveTo(id: _?) || ScaleBy(id: _?) => null,
         _ => (state.grabbed, ResultCode.unavailable),
       },
       view: (state, visible) {
@@ -514,9 +597,11 @@ final class FreeArrangement
     final before = _state;
     final result = switch (intent) {
       Grab(:final id) => _grab(id, origin),
+      MoveBy(:final id?) || MoveTo(:final id?) || ScaleBy(:final id?)
+          when id != before.grabbed || _takesOver(before.grabbedBy, origin) =>
+        _inOneStep(intent, id, origin),
       _ when _heldByPerson(before.grabbedBy, origin) => ResultCode.unavailable,
-      MoveBy(:final dx, :final dy) => _move(dx, dy),
-      ScaleBy(:final factor) => _scale(factor),
+      MoveBy() || MoveTo() || ScaleBy() => _change(intent),
       Drop() => _drop(),
       Cancel() => _cancel(),
     };
@@ -525,6 +610,33 @@ final class FreeArrangement
     }
     return _emit(before, intent, origin, result);
   }
+
+  // Grabs [id], applies [step] and drops, as one revision.
+  ResultCode _inOneStep(FreeArrangementIntent step, String id, Origin origin) {
+    final before = _state;
+    final refusal = _grab(id, origin);
+    if (refusal != ResultCode.changed) {
+      return refusal;
+    }
+
+    final grabbed = _state;
+    final result = _change(step);
+    if (result == ResultCode.changed) {
+      _drop();
+      _state = _state._atRevision(before.revision + 1);
+    } else {
+      // Nothing moved, so nobody was grabbed. A refusal keeps its words.
+      _state = identical(_state, grabbed) ? before : before._saying(_state);
+    }
+    return result;
+  }
+
+  ResultCode _change(FreeArrangementIntent step) => switch (step) {
+    MoveBy(:final dx, :final dy) => _move(dx, dy),
+    MoveTo(:final x, :final y, :final width) => _moveTo(x, y, width),
+    ScaleBy(:final factor) => _scale(factor),
+    Grab() || Drop() || Cancel() => throw ArgumentError.value(step, 'step'),
+  };
 
   /// Replaces the items, the canvas size or both in one transition with no
   /// intent: they are host data, and grants close. Everything is fitted
@@ -616,20 +728,30 @@ final class FreeArrangement
     if (!dx.isFinite || !dy.isFinite) {
       return ResultCode.invalid;
     }
-    if (dx.abs() < _slack && dy.abs() < _slack) {
-      return ResultCode.unchanged;
+    return _moveTo(from.centerX + dx, from.centerY + dy, null);
+  }
+
+  ResultCode _moveTo(double x, double y, double? width) {
+    final from = _state.proposal;
+    if (from == null) {
+      return ResultCode.unavailable;
+    }
+    final wanted = width == null ? 1.0 : width / from.width;
+    if (!x.isFinite || !y.isFinite || !wanted.isFinite || wanted <= 0) {
+      return ResultCode.invalid;
     }
 
+    final dx = x - from.centerX;
+    final dy = y - from.centerY;
+    final allowed = _allowedScale(from, wanted);
+    final to = _state.layout._fit(from._scaled(allowed)._movedBy(dx, dy));
     final label = _grabbedItem.label;
-    final to = _state.layout._fit(
-      FreePlacement(
-        x: from.x + dx,
-        y: from.y + dy,
-        width: from.width,
-        height: from.height,
-      ),
-    );
-    if (to == from) {
+    if (to._isNear(from)) {
+      if (dx.abs() < _slack && dy.abs() < _slack) {
+        return (wanted - 1).abs() < _scaleSlack
+            ? ResultCode.unchanged
+            : _refuse(_atSizeLimit(wanted));
+      }
       final edge = dx.abs() >= dy.abs()
           ? (dx < 0 ? 'left' : 'right')
           : (dy < 0 ? 'top' : 'bottom');
@@ -638,14 +760,41 @@ final class FreeArrangement
 
     final across = (to.centerX / _state.width * 100).round();
     final down = (to.centerY / _state.height * 100).round();
+    final size = (allowed - 1).abs() < _scaleSlack ? '' : ', ${_percent(to)}';
     return _propose(
       to,
-      '$label at ${_region(to)}, $across% across, $down% down.',
+      '$label at ${_region(to)}, $across% across, $down% down$size.',
     );
   }
 
-  /// Announces the size next to the committed one, so 200% is twice as big
-  /// as before the grab.
+  // How much of [factor] the canvas and [minExtent] leave for [from].
+  double _allowedScale(FreePlacement from, double factor) {
+    if (factor > 1) {
+      return math.min(
+        factor,
+        math.min(_state.width / from.width, _state.height / from.height),
+      );
+    }
+    // An item that began smaller than the limit can go back to its size.
+    final committed = _grabbedItem.placement;
+    final floor = math.min(
+      minExtent,
+      math.max(committed.width, committed.height),
+    );
+    final longer = math.max(from.width, from.height);
+    return math.max(factor, math.min(1, floor / longer)).toDouble();
+  }
+
+  // Next to the committed size, so 200% is twice as big as before the grab.
+  String _percent(FreePlacement to) {
+    final percent = to.width / _grabbedItem.placement.width * 100;
+    return '${percent.round()}% of its size';
+  }
+
+  String _atSizeLimit(double factor) =>
+      '${_grabbedItem.label} is as ${factor > 1 ? 'large' : 'small'} '
+      'as it can be.';
+
   ResultCode _scale(double factor) {
     final from = _state.proposal;
     if (from == null) {
@@ -654,37 +803,16 @@ final class FreeArrangement
     if (!factor.isFinite || factor <= 0) {
       return ResultCode.invalid;
     }
-    // Pinches report factors a rounding error away from 1.
-    const slack = 1e-9;
-    if ((factor - 1).abs() < slack) {
+    if ((factor - 1).abs() < _scaleSlack) {
       return ResultCode.unchanged;
     }
-
-    final item = _grabbedItem;
-    final largest = math.min(
-      _state.width / from.width,
-      _state.height / from.height,
-    );
-    final longer = math.max(from.width, from.height);
-    final committed = item.placement;
-    // An item that began smaller than the limit can go back to its size.
-    final floor = math.min(
-      minExtent,
-      math.max(committed.width, committed.height),
-    );
-    final smallest = math.min(1, floor / longer);
-    final allowed = factor > 1
-        ? math.min(factor, largest)
-        : math.max(factor, smallest).toDouble();
-    if ((allowed - 1).abs() < slack) {
-      return _refuse(
-        '${item.label} is as ${factor > 1 ? 'large' : 'small'} as it can be.',
-      );
+    final allowed = _allowedScale(from, factor);
+    if ((allowed - 1).abs() < _scaleSlack) {
+      return _refuse(_atSizeLimit(factor));
     }
 
     final to = _state.layout._fit(from._scaled(allowed));
-    final percent = (to.width / committed.width * 100).round();
-    return _propose(to, '${item.label} at $percent% of its size.');
+    return _propose(to, '${_grabbedItem.label} at ${_percent(to)}.');
   }
 
   /// With no net change the layout stays, but letting go is still a change.

@@ -71,8 +71,10 @@ Unreleased development snapshot.
   hours", and `kataLevelFormat` (`kata.level` version 1) saves the items.
   `LevelItem.stepped` says where a step would land.
 - Add `FreeArrangement`: items placed anywhere on a canvas, moved with
-  `MoveBy` and scaled with `ScaleBy` between `Grab` and `Drop`. Saved as
-  `kata.free_arrangement` version 1 with `kataFreeArrangementFormat`.
+  `MoveTo` or `MoveBy` and scaled with `ScaleBy` between `Grab` and `Drop`.
+  Saved as `kata.free_arrangement` version 1 with `kataFreeArrangementFormat`.
+- `Nudge`, `Resize`, `MoveBy`, `MoveTo` and `ScaleBy` take an optional `id`,
+  which grabs, changes and drops that item in one transition.
 - Add `ArrangementState.preview`: the tiles as a drop would leave them, to
   draw during a drag.
 - A person's grab or change now takes over what an agent holds, and an

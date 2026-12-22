@@ -269,35 +269,41 @@ sealed class ArrangementIntent extends KataIntent {
 /// Move the proposed placement by whole cells. Positive [dy] moves down.
 ///
 /// In list mode [dy] moves by positions and a nonzero [dx] is
-/// unavailable. Lists reuse this intent rather than a `MoveTo(index)`, so
-/// bindings and agents speak one vocabulary in both modes, and a relative
+/// unavailable. Lists reuse this intent rather than one that names an index,
+/// so bindings and agents speak one vocabulary in both modes, and a relative
 /// step cannot name a position that a concurrent change made stale.
+///
+/// Without an [id] this moves the grabbed tile. With one it is a whole
+/// change: grab that tile, move it and drop it, in one transition. If the
+/// sender already holds that tile, only the proposal moves.
 final class Nudge extends ArrangementIntent {
-  const Nudge({this.dx = 0, this.dy = 0});
+  const Nudge({this.dx = 0, this.dy = 0, this.id});
 
   final int dx;
   final int dy;
+  final String? id;
 
   @override
   String get type => 'arrangement.nudge';
 
   @override
-  JsonMap get _fields => {'dx': dx, 'dy': dy};
+  JsonMap get _fields => {'id': ?id, 'dx': dx, 'dy': dy};
 }
 
 /// Change the proposed size by whole cells, keeping the top-left corner.
-/// Unavailable in list mode.
+/// Unavailable in list mode. An [id] works as it does in [Nudge].
 final class Resize extends ArrangementIntent {
-  const Resize({this.dw = 0, this.dh = 0});
+  const Resize({this.dw = 0, this.dh = 0, this.id});
 
   final int dw;
   final int dh;
+  final String? id;
 
   @override
   String get type => 'arrangement.resize';
 
   @override
-  JsonMap get _fields => {'dw': dw, 'dh': dh};
+  JsonMap get _fields => {'id': ?id, 'dw': dw, 'dh': dh};
 }
 
 const _arrangementIntentTypes = <Type, String>{
@@ -314,12 +320,14 @@ final _arrangementIntentDecoders = <String, _IntentDecoder>{
     Nudge(
       dx: body.integer('dx', fallback: 0),
       dy: body.integer('dy', fallback: 0),
+      id: body.optionalId(),
     ),
   ),
   'arrangement.resize': (body) => body.done(
     Resize(
       dw: body.integer('dw', fallback: 0),
       dh: body.integer('dh', fallback: 0),
+      id: body.optionalId(),
     ),
   ),
   'arrangement.drop': (body) => body.done(const Drop()),
@@ -493,7 +501,8 @@ final class Arrangement
   /// A [Drop] also counts every other tile it would move: the tiles a grid
   /// drop pushes down, and in a list every item whose position changes. So
   /// an agent cannot displace a tile it may not move, even by reordering
-  /// around it.
+  /// around it. A [Nudge] or [Resize] that names its tile drops it too, so
+  /// it needs [Drop] in [intents] and counts the same tiles.
   Grant grant({
     required Iterable<String> visible,
     Iterable<String> writable = const [],
@@ -510,11 +519,17 @@ final class Arrangement
       writable: writable,
       targets: (state, intent) => switch (intent) {
         Grab(:final id) => [id],
+        Drop() => _changedIn(state.preview, state.grabbed),
+        Nudge(:final id?) ||
+        Resize(:final id?) when id != state.grabbed => _changedBy(intent, id),
         Nudge() || Resize() || Cancel() => [?state.grabbed],
-        Drop() => _dropTargets(),
+      },
+      drops: (state, intent) => switch (intent) {
+        Nudge(:final id?) || Resize(:final id?) => id != state.grabbed,
+        _ => false,
       },
       ifHidden: (state, intent) => switch (intent) {
-        Grab() => null,
+        Grab() || Nudge(id: _?) || Resize(id: _?) => null,
         _ => (state.grabbed, ResultCode.unavailable),
       },
       view: (state, visible) {
@@ -536,14 +551,21 @@ final class Arrangement
     );
   }
 
-  // The grabbed tile plus every tile whose placement a drop would change.
-  List<String> _dropTargets() {
+  // [moved] plus every tile that is somewhere else in [after].
+  List<String> _changedIn(List<ArrangementTile> after, String? moved) {
     final before = {for (final tile in state.tiles) tile.id: tile.placement};
     return [
-      for (final tile in state.preview)
-        if (tile.id == state.grabbed || tile.placement != before[tile.id])
-          tile.id,
+      for (final tile in after)
+        if (tile.id == moved || tile.placement != before[tile.id]) tile.id,
     ];
+  }
+
+  // The tiles [step] would change, found by trying it on a copy.
+  List<String> _changedBy(ArrangementIntent step, String id) {
+    final trial = Arrangement.restore(state.layout)..apply(step);
+    final after = trial.state.tiles;
+    trial.dispose();
+    return {id, ..._changedIn(after, id)}.toList();
   }
 
   @override
@@ -556,12 +578,11 @@ final class Arrangement
     final before = state;
     final result = switch (intent) {
       Grab(:final id) => _grab(id, origin),
+      Nudge(:final id?) || Resize(:final id?)
+          when id != before.grabbed || _takesOver(before.grabbedBy, origin) =>
+        _inOneStep(intent, id, origin),
       _ when _heldByPerson(before.grabbedBy, origin) => ResultCode.unavailable,
-      Nudge(:final dx, :final dy) || Resize(dw: final dx, dh: final dy)
-          when before.grabbed != null && (_isTooFar(dx) || _isTooFar(dy)) =>
-        ResultCode.invalid,
-      Nudge(:final dx, :final dy) => _nudge(dx: dx, dy: dy),
-      Resize(:final dw, :final dh) => _resize(dw: dw, dh: dh),
+      Nudge() || Resize() => _change(intent),
       Drop() => _drop(),
       Cancel() => _cancel(),
     };
@@ -575,6 +596,48 @@ final class Arrangement
     }
     return _emit(before, intent, origin, result);
   }
+
+  // Grabs [id], applies [step] and drops, as one revision.
+  ResultCode _inOneStep(ArrangementIntent step, String id, Origin origin) {
+    final before = state;
+    final refusal = _grab(id, origin);
+    if (refusal != ResultCode.changed) {
+      return refusal;
+    }
+
+    final grabbed = state;
+    final result = _change(step);
+    if (result == ResultCode.changed) {
+      _drop();
+      _state = state._copyWith(
+        grabbed: null,
+        grabbedBy: null,
+        proposal: null,
+        revision: before.revision + 1,
+      );
+    } else {
+      // Nothing moved, so nobody was grabbed. A refusal keeps its words.
+      _state = identical(state, grabbed)
+          ? before
+          : before._copyWith(
+              grabbed: before.grabbed,
+              grabbedBy: before.grabbedBy,
+              proposal: before.proposal,
+              announcement: (text: state.announcement, names: {id}),
+              revision: before.revision,
+            );
+    }
+    return result;
+  }
+
+  ResultCode _change(ArrangementIntent step) => switch (step) {
+    Nudge(:final dx, :final dy) || Resize(dw: final dx, dh: final dy)
+        when state.grabbed != null && (_isTooFar(dx) || _isTooFar(dy)) =>
+      ResultCode.invalid,
+    Nudge(:final dx, :final dy) => _nudge(dx: dx, dy: dy),
+    Resize(:final dw, :final dh) => _resize(dw: dw, dh: dh),
+    Grab() || Drop() || Cancel() => throw ArgumentError.value(step, 'step'),
+  };
 
   /// Replace the tiles in one transition with no intent: new tiles are host
   /// data. Tiles are kept as given; overlaps resolve on the next drop. In

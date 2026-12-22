@@ -215,6 +215,44 @@ void main() {
     expect(order(list).take(2), ['weather', 'news']);
   });
 
+  test('should hold a one-step move to the rules of the drop it ends in', () {
+    final board = dashboard();
+    ResultCode agent(ArrangementIntent intent, {Set<Type>? intents}) => board
+        .grant(
+          visible: ['news', 'weather'],
+          writable: ['weather'],
+          intents: intents ?? const {Nudge, Resize, Drop},
+        )
+        .apply(intent, revision: board.revision);
+
+    // Weather would land on Stocks and push it down.
+    const down = Nudge(dy: 2, id: 'weather');
+    expect(agent(down), ResultCode.denied);
+    const wider = Resize(dw: 1, id: 'weather');
+    expect(agent(wider, intents: {Resize}), ResultCode.denied);
+    expect(agent(wider), ResultCode.changed);
+    expect(board.revision, 1);
+
+    // A person is not limited, and hears what moved.
+    board.apply(down, origin: Origin.accessibility);
+    expect(board.state.announcement, contains('Moved down: Stocks.'));
+    expect(board.apply(const Nudge(dy: 9, id: 'moon')), ResultCode.unknown);
+  });
+
+  test('should finish what an agent began when a person names the tile', () {
+    final board = dashboard();
+    board.grant(visible: ['weather'], writable: ['weather'])
+      ..apply(const Grab('weather'), revision: 0)
+      ..apply(const Nudge(dy: 4), revision: 1);
+
+    // A step an edge refuses leaves the agent to its work.
+    board.apply(const Resize(dh: -1, id: 'weather'));
+    expect(board.state.grabbedBy, Origin.agent);
+    board.apply(const Nudge(dy: 1, id: 'weather'));
+    expect(board.state.grabbed, isNull);
+    expect(placementOf(board, 'weather').row, 5);
+  });
+
   test('should let a person take over a tile an agent holds', () {
     final board = dashboard();
     final grant = board.grant(visible: ['weather'], writable: ['weather']);

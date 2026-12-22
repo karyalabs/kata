@@ -472,6 +472,11 @@ bool _jsonEquals(Object? a, Object? b) {
 }
 
 const _idSchema = StringSchema(pattern: r'\S', description: 'An item ID');
+const _movedSchema = StringSchema(
+  pattern: r'\S',
+  description:
+      'The item to change and drop in one step. Without it, the grabbed one',
+);
 const _stepSchema = IntegerSchema(description: 'Signed number of steps');
 const _distanceSchema = NumberSchema(
   description: 'Signed distance in canvas units',
@@ -549,17 +554,34 @@ final _intentSchemas = <String, ObjectSchema>{
   'arrangement.grab': _intent('Grab', required: {'id': _idSchema}),
   'arrangement.nudge': _intent(
     'Nudge',
-    optional: {'dx': _stepSchema, 'dy': _stepSchema},
+    optional: {'id': _movedSchema, 'dx': _stepSchema, 'dy': _stepSchema},
   ),
   'arrangement.resize': _intent(
     'Resize',
-    optional: {'dw': _stepSchema, 'dh': _stepSchema},
+    optional: {'id': _movedSchema, 'dw': _stepSchema, 'dh': _stepSchema},
   ),
   'arrangement.drop': _intent('Drop'),
   'arrangement.cancel': _intent('Cancel'),
   'arrangement.move_by': _intent(
     'MoveBy',
-    optional: {'dx': _distanceSchema, 'dy': _distanceSchema},
+    optional: {
+      'id': _movedSchema,
+      'dx': _distanceSchema,
+      'dy': _distanceSchema,
+    },
+  ),
+  'arrangement.move_to': _intent(
+    'MoveTo',
+    required: {
+      'x': const NumberSchema(description: 'Where the center goes, across'),
+      'y': const NumberSchema(description: 'Where the center goes, down'),
+    },
+    optional: {
+      'id': _movedSchema,
+      'width': const NumberSchema(
+        description: 'The new width. The height keeps the proportions',
+      ),
+    },
   ),
   'arrangement.scale_by': _intent(
     'ScaleBy',
@@ -568,6 +590,7 @@ final _intentSchemas = <String, ObjectSchema>{
         description: 'Above 1 grows the item, below 1 shrinks it',
       ),
     },
+    optional: {'id': _movedSchema},
   ),
   'level.set': _intent(
     'SetLevel',

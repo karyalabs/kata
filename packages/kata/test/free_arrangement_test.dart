@@ -48,6 +48,53 @@ void main() {
     expect(controller.state['moon']!.placement.y, 390);
   });
 
+  test('a drag that sends positions needs no count of what an edge kept', () {
+    final controller = canvas()..apply(const Grab('timer'));
+    void finger(double x) => controller.apply(MoveTo(x, 425));
+
+    // The finger goes 200 past the right edge, and all of it back.
+    finger(550);
+    expect(controller.state.proposal!.right, 400);
+    finger(400);
+    expect(controller.state.proposal!.right, 400);
+    finger(250);
+    expect(controller.state.proposal, controller.state['timer']!.placement);
+
+    controller.apply(const MoveTo(100, 100, width: 1));
+    expect(controller.state.proposal!.width, closeTo(44, 1e-6));
+    expect(controller.state.proposal!.height, closeTo(22, 1e-6));
+    expect(controller.apply(const MoveTo(0, double.nan)), ResultCode.invalid);
+  });
+
+  test('a change that names its item is one step', () {
+    final controller = canvas();
+    final seen = <ResultCode>[];
+    controller.transitions.listen((event) => seen.add(event.result));
+
+    controller.apply(const MoveBy(dy: 100, id: 'moon'));
+    expect(controller.state['moon']!.placement.y, 100);
+    expect(controller.state.grabbed, isNull);
+    expect(controller.revision, 1);
+    expect(controller.state.announcement, 'Moon moved within the upper left.');
+
+    controller.apply(const MoveBy(dx: -100, id: 'moon'));
+    expect(controller.revision, 1);
+    expect(controller.state.grabbed, isNull);
+    expect(controller.state.announcement, 'Moon is at the left edge.');
+    expect(seen, [ResultCode.changed, ResultCode.unchanged]);
+
+    // On the held item it is one more step of the drag.
+    controller
+      ..apply(const Grab('moon'))
+      ..apply(const ScaleBy(2, id: 'moon'));
+    expect(controller.state.proposal!.width, 200);
+    expect(
+      controller.apply(const MoveBy(dx: 1, id: 'timer')),
+      ResultCode.denied,
+    );
+    expect(controller.state.grabbed, 'moon');
+  });
+
   test('scaling keeps the center and the proportions, within limits', () {
     final controller = canvas([item('Moon', 150, 375)])
       ..apply(const Grab('moon'))

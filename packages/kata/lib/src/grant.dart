@@ -67,6 +67,7 @@ final class _ControllerGrant<S, I extends KataIntent> extends Grant {
     required this._targets,
     required this._view,
     this._ifHidden,
+    this._drops,
   }) : _generation = _controller._generation,
        _visible = Set.unmodifiable(visible),
        _writable = Set.unmodifiable(writable) {
@@ -107,6 +108,9 @@ final class _ControllerGrant<S, I extends KataIntent> extends Grant {
   // the same result when the item is hidden, so it cannot tell them apart.
   final (String? item, ResultCode otherwise)? Function(S state, I intent)?
   _ifHidden;
+
+  // Whether an intent ends in a drop, which the grant must then allow too.
+  final bool Function(S state, I intent)? _drops;
   bool _revoked = false;
 
   @override
@@ -160,7 +164,9 @@ final class _ControllerGrant<S, I extends KataIntent> extends Grant {
   }
 
   ResultCode? _rejection(I intent, {required int revision}) {
-    if (!_allowed.contains(intent.type)) {
+    final drops = _drops?.call(_controller.state, intent) ?? false;
+    if (!_allowed.contains(intent.type) ||
+        (drops && !_allowed.contains(const Drop().type))) {
       return ResultCode.denied;
     }
     if (revision != _controller.revision) {

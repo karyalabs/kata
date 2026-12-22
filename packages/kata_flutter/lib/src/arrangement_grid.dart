@@ -398,20 +398,21 @@ class _KataArrangementGridState extends State<KataArrangementGrid>
   Map<CustomSemanticsAction, VoidCallback> _actionsFor(ArrangementTile tile) {
     final labels = widget.labels;
     final (left, _) = _visual((-1, 0));
+    final id = tile.id;
     return actionsFor(
       tile,
       steps: {
         if (!_isList) ...{
-          labels.moveLeft: Nudge(dx: left),
-          labels.moveRight: Nudge(dx: -left),
+          labels.moveLeft: Nudge(dx: left, id: id),
+          labels.moveRight: Nudge(dx: -left, id: id),
         },
-        labels.moveUp: const Nudge(dy: -1),
-        labels.moveDown: const Nudge(dy: 1),
+        labels.moveUp: Nudge(dy: -1, id: id),
+        labels.moveDown: Nudge(dy: 1, id: id),
         if (!_isList) ...{
-          labels.wider: const Resize(dw: 1),
-          labels.narrower: const Resize(dw: -1),
-          labels.taller: const Resize(dh: 1),
-          labels.shorter: const Resize(dh: -1),
+          labels.wider: Resize(dw: 1, id: id),
+          labels.narrower: Resize(dw: -1, id: id),
+          labels.taller: Resize(dh: 1, id: id),
+          labels.shorter: Resize(dh: -1, id: id),
         },
       },
       pickUp: labels.pickUp,

@@ -282,16 +282,10 @@ class _KataFreeCanvasState extends State<KataFreeCanvas>
     // The point between the fingers stays between them, so the center moves
     // away from it as the item grows. The item may have grown less than the
     // fingers asked for.
-    final now = _state.proposal!;
+    final growth = _state.proposal!.width / start.width;
     final center =
-        position +
-        (Offset(start.centerX, start.centerY) - focal) *
-            (now.width / start.width);
-    final move = center - Offset(now.centerX, now.centerY);
-    // Rounding must not turn a still finger into a move.
-    if (move.distance > 1e-6) {
-      apply(MoveBy(dx: move.dx, dy: move.dy), Origin.pointer);
-    }
+        position + (Offset(start.centerX, start.centerY) - focal) * growth;
+    apply(MoveTo(center.dx, center.dy), Origin.pointer);
   }
 
   void _endGesture(String id, FreeArrangementIntent intent) {
@@ -303,15 +297,16 @@ class _KataFreeCanvasState extends State<KataFreeCanvas>
   Map<CustomSemanticsAction, VoidCallback> _actionsFor(FreeItem item) {
     final labels = widget.labels;
     final distance = widget.actionStep;
+    final id = item.id;
     return actionsFor(
       item,
       steps: {
-        labels.moveLeft: MoveBy(dx: -distance),
-        labels.moveRight: MoveBy(dx: distance),
-        labels.moveUp: MoveBy(dy: -distance),
-        labels.moveDown: MoveBy(dy: distance),
-        labels.larger: const ScaleBy(1.25),
-        labels.smaller: const ScaleBy(1 / 1.25),
+        labels.moveLeft: MoveBy(dx: -distance, id: id),
+        labels.moveRight: MoveBy(dx: distance, id: id),
+        labels.moveUp: MoveBy(dy: -distance, id: id),
+        labels.moveDown: MoveBy(dy: distance, id: id),
+        labels.larger: ScaleBy(1.25, id: id),
+        labels.smaller: ScaleBy(1 / 1.25, id: id),
       },
       pickUp: labels.pickUp,
       drop: labels.drop,

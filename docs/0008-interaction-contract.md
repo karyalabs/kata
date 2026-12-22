@@ -61,7 +61,7 @@ announcement and keeps the revision.
 `Arrangement.grid` and `Arrangement.list` are one controller in two modes:
 they share the intents, the grab and the grant, and differ only in where a
 drop lands and in the words. A list reuses `Nudge(dy:)` for steps rather
-than adding `MoveTo(index)`, so bindings and agents speak one vocabulary and
+than adding an intent that names an index, so bindings and agents speak one vocabulary and
 a relative step cannot name a position made stale by a concurrent change.
 `Resize` and horizontal nudges are `unavailable` in a list.
 
@@ -98,12 +98,22 @@ void main() {
 ```
 
 `FreeArrangement` places items anywhere on a canvas, in the host's units.
-`MoveBy(dx:, dy:)` and `ScaleBy(factor)` change the grabbed item's proposal.
+`MoveTo(x, y)`, `MoveBy(dx:, dy:)` and `ScaleBy(factor)` change the grabbed
+item's proposal. A drag sends `MoveTo` with where the finger wants the item's
+center, so what an edge refused is never lost and nobody has to count it.
 Items may overlap, stay inside the canvas, keep their proportions, and are
 painted in list order. It is a separate class from `Arrangement` because a
 grid cell is a whole number and its tiles push each other away; here nothing
 else ever moves. Someone who cannot see the canvas hears a region and what
 they covered: "Moon moved to the upper left. Overlaps Timer."
+
+A screen reader action or an agent has no finger to hold an item with. So
+every intent that changes the grabbed item also takes an `id`: it then grabs,
+changes and drops that item in one transition, one revision and one sentence.
+`Nudge(dy: 1, id: 'weather')` works like this on a grid, and `SetLevel` always
+has. The rules are those of the three steps: it is refused while a person
+holds another item, and an agent needs `Drop` in its grant and may only push
+tiles it may write.
 
 `Grab`, `Drop` and `Cancel` are shared by all three, and a person always
 wins over an agent:
