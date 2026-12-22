@@ -58,6 +58,75 @@ Screen readers get one node per tile with Move, Wider, Narrower, Taller,
 Shorter, Pick up, Drop and Cancel actions, and hear the arrangement's own
 announcement after each result.
 
+## Adjust a value
+
+`KataLevelControl` turns one item of a `Level` into a slider of any shape.
+You draw it from the value; it handles dragging, keys and the native slider
+semantics. Up is more by default. Pass `axis: Axis.horizontal` for a slider
+that follows the reading direction.
+
+```dart
+final level = Level([
+  LevelItem(
+    id: 'light',
+    label: 'Light',
+    value: 40,
+    max: 100,
+    step: 5,
+    unit: '%',
+  ),
+]);
+
+Widget light() => KataLevelControl(
+  controller: level,
+  id: 'light',
+  builder: (context, item, value, {required focused, required grabbed}) =>
+      FractionallySizedBox(
+        alignment: Alignment.bottomCenter,
+        heightFactor: item.fractionOf(value),
+        child: ColoredBox(
+          color: grabbed ? const Color(0xffffc107) : const Color(0xffffe082),
+        ),
+      ),
+);
+```
+
+A drag moves the value from where it was, and a full length of the control
+spans the whole range. Screen readers read a slider's new value themselves,
+so the control only announces what they would miss: where a drag ended, a
+step refused at an end, and a change made by an agent.
+
+## Place items freely
+
+`KataFreeCanvas` shows a `FreeArrangement` and lets people move and scale
+its items:
+
+```dart
+final sky = FreeArrangement(
+  width: 390,
+  height: 600,
+  items: const [
+    FreeItem(
+      id: 'moon',
+      label: 'Moon',
+      placement: FreePlacement(x: 40, y: 60, width: 120, height: 120),
+    ),
+  ],
+);
+
+Widget canvas() => KataFreeCanvas(
+  controller: sky,
+  itemBuilder: (context, item, {required focused, required grabbed}) =>
+      Opacity(opacity: grabbed ? 0.7 : 1, child: Text(item.label)),
+);
+```
+
+Long press and drag moves an item, and two fingers on it scale it. Pass
+`immediateDrag: true` when the canvas is not in a scroll view. With keys,
+Space grabs, arrows move (Shift for single units), plus and minus scale,
+Space drops and Escape cancels. Screen readers get Move, Larger, Smaller,
+Pick up, Drop and Cancel actions, and hear where each item landed.
+
 ## Bind command shortcuts
 
 A `Command.shortcut` is display text. `KataCommandShortcuts` binds keys to

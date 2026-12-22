@@ -104,10 +104,11 @@ final class LevelItem implements Item {
     return value - below < above - value ? below : above;
   }
 
-  /// The value [by] whole steps from [value]. A value between steps first
-  /// goes to the neighbouring one. Without a [step], one step is a
-  /// twentieth of the range.
-  double _stepped(double value, int by) {
+  /// The value [by] whole steps from [value], as [StepLevel] moves it. A
+  /// value between steps first goes to the neighbouring one, and no step
+  /// goes past either end. Without a [step], one step is a twentieth of the
+  /// range.
+  double stepped(double value, int by) {
     if (by == 0) {
       return value;
     }
@@ -425,7 +426,7 @@ final class Level
       StepLevel(:final id, :final by) => _change(
         id,
         origin,
-        (item, current) => item._stepped(current, by),
+        (item, current) => item.stepped(current, by),
         limit: by == 0
             ? null
             : by > 0

@@ -69,6 +69,7 @@ Unreleased development snapshot.
   `SetLevel` and `StepLevel`, or previewed between `Grab` and `Drop`.
   `describe` puts announcements in the host's words, such as "7.5 of 9
   hours", and `kataLevelFormat` (`kata.level` version 1) saves the items.
+  `LevelItem.stepped` says where a step would land.
 - Add `FreeArrangement`: items placed anywhere on a canvas, moved with
   `MoveBy` and scaled with `ScaleBy` between `Grab` and `Drop`. Saved as
   `kata.free_arrangement` version 1 with `kataFreeArrangementFormat`.

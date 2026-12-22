@@ -258,16 +258,9 @@ class _KataArrangementGridState extends State<KataArrangementGrid> {
   }
 
   void _speak(String message) {
-    if (!widget.announce || message.isEmpty || !mounted) {
-      return;
+    if (widget.announce && mounted) {
+      _announce(context, message);
     }
-    unawaited(
-      SemanticsService.sendAnnouncement(
-        View.of(context),
-        message,
-        Directionality.of(context),
-      ),
-    );
   }
 
   // Focus nodes of removed tiles are disposed after the frame that
