@@ -187,7 +187,7 @@ void main() {
     perform('Move right');
     expect(arrangement.state.grabbed, isNull);
     expect(arrangement.state['moon']!.placement.x, 40);
-    expect(spoken(tester), ['Moon moved to the upper left.']);
+    expect(spoken(tester), ['Moon moved within the upper left.']);
 
     perform('Move up');
     expect(arrangement.state.grabbed, isNull);

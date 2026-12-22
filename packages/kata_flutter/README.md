@@ -52,8 +52,9 @@ itemSemanticLabel: (context, item) => saved.contains(item.id)
 
 `KataArrangementGrid` lays out an `Arrangement` on its column grid. Each
 tile is a focus stop: Space grabs it, arrows move it, Shift and arrows
-resize it, Space drops and Escape cancels. Long press and drag moves a tile
-by whole cells, and a `KataArrangementResizeHandle` in the tile resizes it.
+resize it, Space drops and Escape cancels. After a long
+press the tile follows the finger, the others make room for it, and it lands
+on whole cells. A `KataArrangementResizeHandle` in the tile resizes it.
 Screen readers get one node per tile with Move, Wider, Narrower, Taller,
 Shorter, Pick up, Drop and Cancel actions, and hear the arrangement's own
 announcement after each result.

@@ -636,7 +636,11 @@ final class FreeArrangement
         (proposal.centerX - from.centerX).abs() > 1e-6 ||
         (proposal.centerY - from.centerY).abs() > 1e-6;
     final what = [
-      if (moved || percent == 100) 'moved to ${_region(proposal)}',
+      if (moved || percent == 100)
+        // A short move can stay in the same ninth of the canvas.
+        _region(proposal) == _region(from)
+            ? 'moved within ${_region(proposal)}'
+            : 'moved to ${_region(proposal)}',
       if (percent != 100) 'scaled to $percent%',
     ].join(' and ');
     _release(

@@ -84,9 +84,11 @@ final class ArrangementActionLabels {
 ///   grabbed, arrows [Nudge] it, Shift and arrows [Resize] it, Space or
 ///   Enter drops and Escape cancels. Left and right follow the screen in a
 ///   right-to-left layout. Other keys reach ancestors.
-/// - **Touch and pointer.** Long press grabs a tile, dragging moves its
-///   proposal by whole cells and releasing drops it. A
-///   [KataArrangementResizeHandle] in a tile resizes it the same way.
+/// - **Touch and pointer.** Long press grabs a tile. It then follows the
+///   finger, while its proposal moves by whole cells and the other tiles
+///   make room for it. Releasing drops it, and a pointer the system cancels
+///   puts it back. A [KataArrangementResizeHandle] in a tile resizes it by
+///   whole cells.
 /// - **Screen readers.** Each tile is one semantics node, labelled by
 ///   [tileSemanticLabel], with the tile content excluded. Custom actions
 ///   pick up, move, resize, drop and cancel. While nothing is grabbed a
@@ -94,6 +96,9 @@ final class ArrangementActionLabels {
 ///   drops, so it lands as a single change. Every accepted result, and
 ///   every move refused at an edge, is announced with
 ///   [ArrangementState.announcement], whichever input or agent caused it.
+///
+/// Tiles are drawn where [ArrangementState.preview] puts them and slide
+/// there in [moveDuration], or jump when the platform asks for less motion.
 ///
 /// The caller owns the controller. Tile content should be presentational
 /// while [editable]; a long press inside it starts a drag.
@@ -106,6 +111,8 @@ class KataArrangementGrid extends StatefulWidget {
     required this.rowHeight,
     this.gap = 8,
     this.placeholderBuilder,
+    this.moveDuration = const Duration(milliseconds: 200),
+    this.moveCurve = Curves.easeOutCubic,
     this.tileSemanticLabel,
     this.tileSemanticActions,
     this.labels = const ArrangementActionLabels(),
@@ -117,14 +124,20 @@ class KataArrangementGrid extends StatefulWidget {
   /// The arrangement to show and change.
   final Arrangement controller;
 
-  /// Draws each tile at its placement, or the grabbed tile at its
-  /// proposal.
+  /// Draws each tile.
   final ArrangementTileBuilder tileBuilder;
 
-  /// Draws the committed slot of the grabbed tile while its proposal is
-  /// elsewhere. Nothing is drawn there by default.
+  /// Draws where the tile under the finger will land. Nothing is drawn
+  /// there by default.
   final Widget Function(BuildContext context, ArrangementTile tile)?
   placeholderBuilder;
+
+  /// How long a tile takes to slide to a new place. Pass [Duration.zero]
+  /// to jump.
+  final Duration moveDuration;
+
+  /// The easing of that slide.
+  final Curve moveCurve;
 
   /// The height of one row in logical pixels, without the gap.
   final double rowHeight;
@@ -161,8 +174,9 @@ class KataArrangementGrid extends StatefulWidget {
   State<KataArrangementGrid> createState() => _KataArrangementGridState();
 }
 
-// A drag in progress: which tile, and where it was when the drag started.
-typedef _Drag = ({String id, GridPlacement start});
+// A drag in progress: which tile, where it was when the drag started, and
+// how far the finger has moved since.
+typedef _Drag = ({String id, GridPlacement start, Offset offset});
 
 // Visual left, right, up and down as cell steps, before mirroring.
 final _arrowSteps = <LogicalKeyboardKey, (int, int)>{
@@ -188,6 +202,12 @@ class _KataArrangementGridState extends State<KataArrangementGrid> {
 
   Arrangement get _controller => widget.controller;
 
+  // An agent's grab does not count: a person can grab over it.
+  String? get _heldByPerson {
+    final state = _controller.state;
+    return state.grabbedBy == Origin.agent ? null : state.grabbed;
+  }
+
   @override
   void initState() {
     super.initState();
@@ -201,9 +221,12 @@ class _KataArrangementGridState extends State<KataArrangementGrid> {
   @override
   void didUpdateWidget(KataArrangementGrid oldWidget) {
     super.didUpdateWidget(oldWidget);
-    if (oldWidget.controller != widget.controller) {
+    final replaced = oldWidget.controller != widget.controller;
+    if (replaced || !widget.editable) {
+      _abandonDrag(oldWidget.controller);
+    }
+    if (replaced) {
       _subscription.cancel();
-      _drag = null;
       _listen();
       _pruneFocusNodes();
     }
@@ -211,11 +234,27 @@ class _KataArrangementGridState extends State<KataArrangementGrid> {
 
   @override
   void dispose() {
+    _abandonDrag(_controller);
     _subscription.cancel();
     for (final node in _focusNodes.values) {
       node.dispose();
     }
     super.dispose();
+  }
+
+  // Cancels a drag this widget can no longer finish. Waits for the end of
+  // the frame because other observers of the arrangement may rebuild.
+  void _abandonDrag(Arrangement arrangement) {
+    final id = _drag?.id;
+    if (id == null) {
+      return;
+    }
+    _drag = null;
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (!arrangement.isDisposed && arrangement.state.grabbed == id) {
+        arrangement.apply(const Cancel(), origin: Origin.pointer);
+      }
+    });
   }
 
   void _onTransition(Transition<ArrangementState, ArrangementIntent> event) {
@@ -231,7 +270,7 @@ class _KataArrangementGridState extends State<KataArrangementGrid> {
     if (event.intent == null && after.tiles != before.tiles) {
       _pruneFocusNodes();
     }
-    if (_drag case (:final id, start: _) when after.grabbed != id) {
+    if (_drag?.id case final id? when after.grabbed != id) {
       _drag = null;
     }
 
@@ -289,6 +328,8 @@ class _KataArrangementGridState extends State<KataArrangementGrid> {
   ResultCode _apply(ArrangementIntent intent, Origin origin) =>
       _controller.apply(intent, origin: origin);
 
+  bool get _isList => _controller.state.mode == ArrangementMode.list;
+
   bool get _rtl => Directionality.of(context) == TextDirection.rtl;
 
   // Cell steps that follow the screen: column zero is at the start edge.
@@ -309,7 +350,7 @@ class _KataArrangementGridState extends State<KataArrangementGrid> {
     }
 
     final key = event.logicalKey;
-    final grabbed = _controller.state.grabbed;
+    final grabbed = _heldByPerson;
     final focused = _focused;
     final onTile =
         focused != null && (_focusNodes[focused]?.hasPrimaryFocus ?? false);
@@ -357,10 +398,13 @@ class _KataArrangementGridState extends State<KataArrangementGrid> {
     if (!widget.editable) {
       return;
     }
-    if (_apply(Grab(id), Origin.pointer) != ResultCode.changed) {
+    // Unchanged means a person already picked this tile up with a key or an
+    // action, and now takes it with a finger.
+    final result = _apply(Grab(id), Origin.pointer);
+    if (result != ResultCode.changed && result != ResultCode.unchanged) {
       return;
     }
-    _drag = (id: id, start: _controller.state.proposal!);
+    _drag = (id: id, start: _controller.state.proposal!, offset: Offset.zero);
   }
 
   // Whole cells from the drag origin, clamped to the grid so a finger past
@@ -371,12 +415,15 @@ class _KataArrangementGridState extends State<KataArrangementGrid> {
     if (drag == null || drag.id != id || proposal == null) {
       return;
     }
+    setState(() => _drag = (id: id, start: drag.start, offset: offset));
     final (dx, dy) = _cellsIn(offset);
     final column = (drag.start.column + dx).clamp(
       0,
       _controller.state.columns - proposal.width,
     );
-    final row = math.max(0, drag.start.row + dy);
+    final row = _isList
+        ? (drag.start.row + dy).clamp(0, _controller.state.tiles.length - 1)
+        : math.max(0, drag.start.row + dy);
     if (column == proposal.column && row == proposal.row) {
       return;
     }
@@ -386,13 +433,10 @@ class _KataArrangementGridState extends State<KataArrangementGrid> {
     );
   }
 
-  void _onLongPressEnd(String id) {
-    if (_drag?.id != id) {
-      return;
-    }
-    _drag = null;
-    if (_controller.state.grabbed == id) {
-      _apply(const Drop(), Origin.pointer);
+  void _endDrag(String id, ArrangementIntent intent) {
+    if (_drag?.id == id) {
+      setState(() => _drag = null);
+      _apply(intent, Origin.pointer);
     }
   }
 
@@ -411,11 +455,8 @@ class _KataArrangementGridState extends State<KataArrangementGrid> {
   // cancels, so a screen reader user changes the layout in one action and
   // hears one sentence: where the tile landed, or why it could not move.
   void _step(String id, ArrangementIntent step) {
-    if (_controller.state.grabbed == id) {
+    if (_heldByPerson == id) {
       _apply(step, Origin.accessibility);
-      return;
-    }
-    if (_controller.state.grabbed != null) {
       return;
     }
 
@@ -442,7 +483,7 @@ class _KataArrangementGridState extends State<KataArrangementGrid> {
   Map<CustomSemanticsAction, VoidCallback> _arrangementActions(
     ArrangementTile tile,
   ) {
-    final grabbed = _controller.state.grabbed;
+    final grabbed = _heldByPerson;
     if (!widget.editable ||
         !tile.enabled ||
         (grabbed != null && grabbed != tile.id)) {
@@ -453,14 +494,18 @@ class _KataArrangementGridState extends State<KataArrangementGrid> {
     final id = tile.id;
     final (left, _) = _visual((-1, 0));
     final steps = <String, ArrangementIntent>{
-      labels.moveLeft: Nudge(dx: left),
-      labels.moveRight: Nudge(dx: -left),
+      if (!_isList) ...{
+        labels.moveLeft: Nudge(dx: left),
+        labels.moveRight: Nudge(dx: -left),
+      },
       labels.moveUp: const Nudge(dy: -1),
       labels.moveDown: const Nudge(dy: 1),
-      labels.wider: const Resize(dw: 1),
-      labels.narrower: const Resize(dw: -1),
-      labels.taller: const Resize(dh: 1),
-      labels.shorter: const Resize(dh: -1),
+      if (!_isList) ...{
+        labels.wider: const Resize(dw: 1),
+        labels.narrower: const Resize(dw: -1),
+        labels.taller: const Resize(dh: 1),
+        labels.shorter: const Resize(dh: -1),
+      },
     };
     return {
       if (grabbed == null)
@@ -491,13 +536,11 @@ class _KataArrangementGridState extends State<KataArrangementGrid> {
             ? pa.row.compareTo(pb.row)
             : pa.column.compareTo(pb.column);
       });
-    var rows = 0;
-    for (final tile in state.tiles) {
-      rows = math.max(rows, tile.placement.bottom);
-    }
-    if (state.proposal case final proposal?) {
-      rows = math.max(rows, proposal.bottom);
-    }
+    final landing = {for (final tile in state.preview) tile.id: tile.placement};
+    final rows = landing.values.fold(
+      0,
+      (rows, placement) => math.max(rows, placement.bottom),
+    );
 
     return Focus(
       canRequestFocus: false,
@@ -514,7 +557,14 @@ class _KataArrangementGridState extends State<KataArrangementGrid> {
           final columns = state.columns;
           final gap = widget.gap;
           final cell = math.max(0, (width - gap * (columns - 1)) / columns);
-          _pitch = Size(cell + gap, widget.rowHeight + gap);
+          final pitch = Size(cell + gap, widget.rowHeight + gap);
+          // Tiles slide when the layout changes, not when the screen does.
+          final duration =
+              pitch != _pitch ||
+                  (MediaQuery.maybeDisableAnimationsOf(context) ?? false)
+              ? Duration.zero
+              : widget.moveDuration;
+          _pitch = pitch;
 
           Rect rectOf(GridPlacement placement) {
             final start = placement.column * _pitch.width;
@@ -527,28 +577,38 @@ class _KataArrangementGridState extends State<KataArrangementGrid> {
             );
           }
 
-          final grabbed = state.grabbed;
+          final drag = _drag;
           final children = <Widget>[];
           Widget? lifted;
           for (final (order, tile) in ordered.indexed) {
-            final proposal = tile.id == grabbed ? state.proposal : null;
-            final positioned = Positioned.fromRect(
-              key: ValueKey(tile.id),
-              rect: rectOf(proposal ?? tile.placement),
-              child: _buildTile(context, tile, order, proposal),
+            final id = tile.id;
+            final carried = drag?.id == id;
+            final target = rectOf(landing[id]!);
+            final positioned = AnimatedPositioned.fromRect(
+              key: ValueKey(id),
+              rect: carried ? rectOf(drag!.start).shift(drag.offset) : target,
+              duration: carried ? Duration.zero : duration,
+              curve: widget.moveCurve,
+              child: _buildTile(
+                context,
+                tile,
+                order,
+                id == state.grabbed ? state.proposal : null,
+              ),
             );
-            if (proposal == null) {
+            if (id != state.grabbed) {
               children.add(positioned);
               continue;
             }
             // The grabbed tile is drawn last, above the others.
             lifted = positioned;
             final placeholder = widget.placeholderBuilder;
-            if (placeholder != null && proposal != tile.placement) {
-              children.add(
+            if (placeholder != null && carried) {
+              children.insert(
+                0,
                 Positioned.fromRect(
-                  key: ValueKey(('placeholder', tile.id)),
-                  rect: rectOf(tile.placement),
+                  key: ValueKey(('placeholder', id)),
+                  rect: target,
                   child: ExcludeSemantics(child: placeholder(context, tile)),
                 ),
               );
@@ -607,18 +667,23 @@ class _KataArrangementGridState extends State<KataArrangementGrid> {
           child: _ArrangementTileScope(
             grid: this,
             id: id,
-            child: GestureDetector(
-              behavior: HitTestBehavior.opaque,
-              onLongPressStart: (_) => _onLongPressStart(id),
-              onLongPressMoveUpdate: (details) =>
-                  _onLongPressMove(id, details.offsetFromOrigin),
-              onLongPressEnd: (_) => _onLongPressEnd(id),
-              child: widget.tileBuilder(
-                context,
-                tile,
-                focused: focused,
-                grabbed: proposal != null,
-                proposal: proposal,
+            // The recognizer says nothing when the system cancels a pointer
+            // after the long press began.
+            child: Listener(
+              onPointerCancel: (_) => _endDrag(id, const Cancel()),
+              child: GestureDetector(
+                behavior: HitTestBehavior.opaque,
+                onLongPressStart: (_) => _onLongPressStart(id),
+                onLongPressMoveUpdate: (details) =>
+                    _onLongPressMove(id, details.offsetFromOrigin),
+                onLongPressEnd: (_) => _endDrag(id, const Drop()),
+                child: widget.tileBuilder(
+                  context,
+                  tile,
+                  focused: focused,
+                  grabbed: proposal != null,
+                  proposal: proposal,
+                ),
               ),
             ),
           ),
@@ -686,7 +751,7 @@ class _KataArrangementResizeHandleState
     if (!grid.widget.editable) {
       return;
     }
-    if (controller.state.grabbed == null) {
+    if (grid._heldByPerson == null) {
       grid._apply(Grab(scope.id), Origin.pointer);
     }
     _start = controller.state.grabbed == scope.id
@@ -717,14 +782,14 @@ class _KataArrangementResizeHandleState
     );
   }
 
-  void _onEnd() {
+  void _onEnd(ArrangementIntent intent) {
     if (_start == null) {
       return;
     }
     _start = null;
     final scope = _scope;
     if (scope.grid._controller.state.grabbed == scope.id) {
-      scope.grid._apply(const Drop(), Origin.pointer);
+      scope.grid._apply(intent, Origin.pointer);
     }
   }
 
@@ -737,8 +802,8 @@ class _KataArrangementResizeHandleState
         _onStart();
       },
       onPanUpdate: (details) => _onUpdate(details.globalPosition - _origin),
-      onPanEnd: (_) => _onEnd(),
-      onPanCancel: _onEnd,
+      onPanEnd: (_) => _onEnd(const Drop()),
+      onPanCancel: () => _onEnd(const Cancel()),
       child: widget.child,
     ),
   );

@@ -322,7 +322,7 @@ final _arrangementIntentDecoders = <String, _IntentDecoder>{
 
 /// One revision of an [Arrangement].
 final class ArrangementState {
-  const ArrangementState._({
+  ArrangementState._({
     required this.mode,
     required this.columns,
     required this.tiles,
@@ -357,6 +357,25 @@ final class ArrangementState {
   /// tiles until the drop resolves the collision. In list mode its row is
   /// the target position. Null when nothing is grabbed.
   final GridPlacement? proposal;
+
+  /// The tiles as they would be after [Drop], in the order of [tiles], with
+  /// the grabbed tile at its [proposal] and the others out of its way. Draw
+  /// these during a drag to show what it will do. The same as [tiles] when
+  /// nothing is grabbed.
+  late final List<ArrangementTile> preview = switch ((grabbed, proposal)) {
+    (final id?, final proposal?) => switch (mode) {
+      ArrangementMode.grid => _settleBelow(
+        tiles,
+        _tileIn(tiles, id)!._placedAt(proposal),
+      ),
+      ArrangementMode.list => _reinsert(
+        tiles,
+        _tileIn(tiles, id)!,
+        at: proposal.row,
+      ),
+    },
+    _ => tiles,
+  };
 
   final int revision;
 
@@ -500,13 +519,9 @@ final class Arrangement
 
   // The grabbed tile plus every tile whose placement a drop would change.
   List<String> _dropTargets() {
-    final proposal = state.proposal;
-    if (proposal == null) {
-      return const [];
-    }
     final before = {for (final tile in state.tiles) tile.id: tile.placement};
     return [
-      for (final tile in _landing(proposal))
+      for (final tile in state.preview)
         if (tile.id == state.grabbed || tile.placement != before[tile.id])
           tile.id,
     ];
@@ -691,7 +706,7 @@ final class Arrangement
     return ResultCode.changed;
   }
 
-  /// Commit the proposal (see [_landing]). With no net change the layout
+  /// Commit the [ArrangementState.preview]. With no net change the layout
   /// stays, but releasing the grab is still a change.
   ResultCode _drop() {
     final proposal = state.proposal;
@@ -700,7 +715,7 @@ final class Arrangement
     }
 
     final dropped = _grabbedTile;
-    final tiles = _landing(proposal);
+    final tiles = state.preview;
     if (_sameTiles(state.tiles, tiles)) {
       _write(
         grabbed: null,
@@ -732,27 +747,6 @@ final class Arrangement
     return ResultCode.changed;
   }
 
-  /// The committed tiles if the grabbed one landed at [proposal]: pushed
-  /// down on a grid (see [_settleBelow]), reinserted in a list.
-  List<ArrangementTile> _landing(GridPlacement proposal) {
-    final grabbed = _grabbedTile;
-    return switch (state.mode) {
-      ArrangementMode.grid => _settleBelow(grabbed._placedAt(proposal)),
-      ArrangementMode.list => _reinsert(grabbed, at: proposal.row),
-    };
-  }
-
-  /// The list with [item] taken out and put back at position [at]. Every
-  /// item between the old and new positions shifts by one.
-  List<ArrangementTile> _reinsert(ArrangementTile item, {required int at}) {
-    final others = [
-      for (final tile in state.tiles)
-        if (tile.id != item.id) tile,
-    ];
-    others.insert(at, item);
-    return List.unmodifiable(_inListOrder(others));
-  }
-
   ResultCode _cancel() {
     if (state.grabbed == null) {
       return ResultCode.unavailable;
@@ -765,60 +759,6 @@ final class Arrangement
       announcement: '${tile.label} returned to ${_where(tile.placement)}',
     );
     return ResultCode.changed;
-  }
-
-  /// Resolve collisions after a drop. Returns the tiles in their original
-  /// order.
-  ///
-  /// The dropped tile keeps its place. The other tiles settle one at a
-  /// time, top to bottom, then left to right, then in tile order. A tile
-  /// that overlaps an already settled tile moves down to the bottom edge
-  /// of that tile, repeating until it fits. Tiles only move down, never
-  /// sideways, so a push cascades through the column below the drop.
-  List<ArrangementTile> _settleBelow(ArrangementTile dropped) {
-    final others = [
-      for (final (index, tile) in state.tiles.indexed)
-        if (tile.id != dropped.id) (index: index, tile: tile),
-    ];
-    others.sort((a, b) {
-      final pa = a.tile.placement;
-      final pb = b.tile.placement;
-      if (pa.row != pb.row) {
-        return pa.row.compareTo(pb.row);
-      }
-      if (pa.column != pb.column) {
-        return pa.column.compareTo(pb.column);
-      }
-      return a.index.compareTo(b.index);
-    });
-
-    final settled = <String, ArrangementTile>{dropped.id: dropped};
-    for (final (index: _, :tile) in others) {
-      var placement = tile.placement;
-      while (true) {
-        final blocker = _firstOverlap(placement, settled.values);
-        if (blocker == null) {
-          break;
-        }
-        placement = placement._copyWith(row: blocker.bottom);
-      }
-      settled[tile.id] = tile._placedAt(placement);
-    }
-    return List.unmodifiable([
-      for (final tile in state.tiles) settled[tile.id]!,
-    ]);
-  }
-
-  GridPlacement? _firstOverlap(
-    GridPlacement placement,
-    Iterable<ArrangementTile> settled,
-  ) {
-    for (final tile in settled) {
-      if (tile.placement.overlaps(placement)) {
-        return tile.placement;
-      }
-    }
-    return null;
   }
 
   ArrangementTile get _grabbedTile => _tileIn(state.tiles, state.grabbed!)!;
@@ -949,4 +889,73 @@ List<ArrangementTile> _validateTiles(
     result.add(tile);
   }
   return List.unmodifiable(result);
+}
+
+/// The list with [item] taken out and put back at position [at]. Every
+/// item between the old and new positions shifts by one.
+List<ArrangementTile> _reinsert(
+  List<ArrangementTile> tiles,
+  ArrangementTile item, {
+  required int at,
+}) {
+  final others = [
+    for (final tile in tiles)
+      if (tile.id != item.id) tile,
+  ];
+  others.insert(at, item);
+  return List.unmodifiable(_inListOrder(others));
+}
+
+/// Resolve collisions after a drop. Returns [tiles] in their order.
+///
+/// The dropped tile keeps its place. The other tiles settle one at a
+/// time, top to bottom, then left to right, then in tile order. A tile
+/// that overlaps an already settled tile moves down to the bottom edge
+/// of that tile, repeating until it fits. Tiles only move down, never
+/// sideways, so a push cascades through the column below the drop.
+List<ArrangementTile> _settleBelow(
+  List<ArrangementTile> tiles,
+  ArrangementTile dropped,
+) {
+  final others = [
+    for (final (index, tile) in tiles.indexed)
+      if (tile.id != dropped.id) (index: index, tile: tile),
+  ];
+  others.sort((a, b) {
+    final pa = a.tile.placement;
+    final pb = b.tile.placement;
+    if (pa.row != pb.row) {
+      return pa.row.compareTo(pb.row);
+    }
+    if (pa.column != pb.column) {
+      return pa.column.compareTo(pb.column);
+    }
+    return a.index.compareTo(b.index);
+  });
+
+  final settled = <String, ArrangementTile>{dropped.id: dropped};
+  for (final (index: _, :tile) in others) {
+    var placement = tile.placement;
+    while (true) {
+      final blocker = _firstOverlap(placement, settled.values);
+      if (blocker == null) {
+        break;
+      }
+      placement = placement._copyWith(row: blocker.bottom);
+    }
+    settled[tile.id] = tile._placedAt(placement);
+  }
+  return List.unmodifiable([for (final tile in tiles) settled[tile.id]!]);
+}
+
+GridPlacement? _firstOverlap(
+  GridPlacement placement,
+  Iterable<ArrangementTile> settled,
+) {
+  for (final tile in settled) {
+    if (tile.placement.overlaps(placement)) {
+      return tile.placement;
+    }
+  }
+  return null;
 }

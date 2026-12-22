@@ -73,6 +73,8 @@ Unreleased development snapshot.
 - Add `FreeArrangement`: items placed anywhere on a canvas, moved with
   `MoveBy` and scaled with `ScaleBy` between `Grab` and `Drop`. Saved as
   `kata.free_arrangement` version 1 with `kataFreeArrangementFormat`.
+- Add `ArrangementState.preview`: the tiles as a drop would leave them, to
+  draw during a drag.
 - A person's `Grab` now takes over from an agent's, and an agent can no
   longer move, drop or cancel what a person holds. `ArrangementState` gains
   `grabbedBy`.

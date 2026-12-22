@@ -103,6 +103,35 @@ void main() {
     );
   });
 
+  testWidgets('should follow the finger while the others make room', (
+    tester,
+  ) async {
+    final list = Arrangement.list(const [
+      Choice('news', 'News'),
+      Choice('mail', 'Mail'),
+      Choice('music', 'Music'),
+    ]);
+    addTearDown(list.dispose);
+    await mountBoard(tester, list);
+
+    final gesture = await tester.startGesture(
+      tester.getCenter(find.text('News')),
+    );
+    await tester.pump(kLongPressTimeout + const Duration(milliseconds: 50));
+    await gesture.moveBy(const Offset(7, 90));
+    await tester.pumpAndSettle();
+    expect(tester.getTopLeft(find.text('News grabbed')), const Offset(7, 90));
+    expect(tester.getTopLeft(find.text('Mail')), Offset.zero);
+    expect(list.state.tiles.first.id, 'news');
+
+    // The system takes the touch away, for a call or a system gesture.
+    await gesture.cancel();
+    await tester.pumpAndSettle();
+    expect(list.state.grabbed, isNull);
+    expect(tester.getTopLeft(find.text('News')), Offset.zero);
+    expect(tester.getTopLeft(find.text('Mail')), const Offset(0, 100));
+  });
+
   testWidgets('should resize a tile in one step from a semantics action', (
     tester,
   ) async {

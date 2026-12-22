@@ -6,7 +6,8 @@ Unreleased development snapshot.
 - Add fixed-extent lazy lists and ordered and spatial focus regions.
 - Add `KataArrangementGrid`, which lays out an `Arrangement` and moves and
   resizes tiles by keyboard, long press and drag, and screen reader actions,
-  announcing each result. `KataArrangementResizeHandle` resizes by drag.
+  announcing each result. The other tiles make room during a move and slide
+  to their new places. `KataArrangementResizeHandle` resizes by drag.
 - Add `KataLevelControl`, which turns one value of a `Level` into a slider the
   host draws: drag along either axis, step by keys, or adjust it as a native
   slider with a screen reader.
