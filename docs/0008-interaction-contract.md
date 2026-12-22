@@ -56,12 +56,30 @@ same rule that decides the move, so the text cannot drift from behavior and
 is testable in pure Dart. A move refused at an edge changes only the
 announcement and keeps the revision.
 
+`Arrangement.grid` and `Arrangement.list` are one controller in two modes:
+they share the intents, the grab and the grant, and differ only in where a
+drop lands and in the words. A list reuses `Nudge(dy:)` for steps rather
+than adding `MoveTo(index)`, so bindings and agents speak one vocabulary and
+a relative step cannot name a position made stale by a concurrent change.
+`Resize` and horizontal nudges are `unavailable` in a list.
+
+The committed layout (`state.layout`, never the grab or proposal) saves as
+a `kata.arrangement` version 1 envelope and comes back through
+`Arrangement.restore`:
+
+```json
+{"format": "kata.arrangement", "version": 1,
+ "body": {"mode": "list", "columns": 1, "tiles": [{"id": "weather",
+   "label": "Weather", "column": 0, "row": 0, "width": 1, "height": 1}]}}
+```
+
 ## Agent grants
 
 A controller's `grant(visible:, writable:, intents:)` returns a `Grant`: a
 scoped view of its state plus the intent types an agent may apply. An intent
 may change only writable IDs, and the grant counts every ID it would touch,
-so a `Drop` that would push a read-only tile is denied. Hidden IDs read as
+so a `Drop` that would push a read-only tile, or shift a read-only list
+item to a new position, is denied. Hidden IDs read as
 `denied`, never `unknown`, so an agent cannot probe for them. A grant closes
 when the host replaces the controller's data or disposes it.
 

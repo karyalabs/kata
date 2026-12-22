@@ -1,3 +1,5 @@
+import 'dart:convert';
+
 import 'package:kata/kata.dart';
 import 'package:test/test.dart';
 
@@ -32,6 +34,19 @@ const calendar = ArrangementTile(
 
 Arrangement dashboard() =>
     Arrangement.grid(tiles: const [news, weather, stocks, calendar]);
+
+// The same board on a phone, as one list. Calendar is still pinned.
+Arrangement phoneList() => Arrangement.list(const [
+  news,
+  weather,
+  stocks,
+  calendar,
+  Choice('notes', 'Notes'),
+]);
+
+List<String> order(Arrangement list) => [
+  for (final tile in list.state.tiles) tile.id,
+];
 
 GridPlacement placementOf(Arrangement board, String id) =>
     board.state.tiles.firstWhere((tile) => tile.id == id).placement;
@@ -147,6 +162,92 @@ void main() {
     expect(board.state.announcement, 'Weather is no longer available.');
     expect(transitions.single.intent, isNull);
     expect(() => board.replaceTiles(const [news, news]), throwsArgumentError);
+  });
+
+  test('should reorder a list and announce the new position', () {
+    final list = phoneList();
+
+    expect(list.apply(const Grab('weather')), ResultCode.changed);
+    expect(list.state.announcement, 'Weather grabbed at position 2 of 5.');
+    expect(list.apply(const Nudge(dy: 2)), ResultCode.changed);
+    expect(list.state.announcement, 'Weather at position 4 of 5.');
+    expect(order(list), ['news', 'weather', 'stocks', 'calendar', 'notes']);
+
+    expect(list.apply(const Drop()), ResultCode.changed);
+    expect(order(list), ['news', 'stocks', 'calendar', 'weather', 'notes']);
+    expect(
+      list.state.tiles[3].placement,
+      const GridPlacement(column: 0, row: 3),
+    );
+    expect(list.state.announcement, 'Weather moved to position 4 of 5.');
+  });
+
+  test('should stop a list item at either end and refuse grid moves', () {
+    final list = phoneList()..apply(const Grab('news'));
+    final revision = list.revision;
+
+    expect(list.apply(const Nudge(dy: -1)), ResultCode.unchanged);
+    expect(list.state.announcement, 'News is at the top.');
+    expect(list.apply(const Nudge(dy: 5)), ResultCode.unchanged);
+    expect(list.state.announcement, 'News is at the bottom.');
+    expect(list.apply(const Nudge(dx: 1)), ResultCode.unavailable);
+    expect(list.apply(const Resize(dw: 1)), ResultCode.unavailable);
+    expect(list.revision, revision);
+  });
+
+  test('should deny an agent a list drop that shifts a read-only item', () {
+    final list = phoneList();
+    final grant = list.grant(
+      visible: order(list),
+      writable: const ['news', 'weather'],
+    );
+
+    // Moving Weather down past Stocks shifts Stocks up one position.
+    list
+      ..apply(const Grab('weather'))
+      ..apply(const Nudge(dy: 1));
+    expect(
+      grant.apply(const Drop(), revision: list.revision),
+      ResultCode.denied,
+    );
+
+    list.apply(const Nudge(dy: -2));
+    expect(
+      grant.apply(const Drop(), revision: list.revision),
+      ResultCode.changed,
+    );
+    expect(order(list).take(2), ['weather', 'news']);
+  });
+
+  test('should restore a saved layout without the transient grab', () {
+    final board = dashboard()
+      ..apply(const Grab('weather'))
+      ..apply(const Nudge(dy: 1))
+      ..apply(const Drop())
+      ..apply(const Grab('news'))
+      ..apply(const Nudge(dx: 1));
+
+    final saved = jsonDecode(
+      jsonEncode(kataArrangementFormat.encode(board.state.layout)),
+    );
+    final restored = Arrangement.restore(
+      kataArrangementFormat.decode(saved).body,
+    );
+
+    expect(restored.state.tiles, board.state.tiles);
+    expect(restored.state.columns, 12);
+    expect(restored.state.grabbed, isNull);
+    expect(
+      () => kataArrangementFormat.decode({
+        ...kataArrangementFormat.encode(board.state.layout),
+        'body': {
+          'mode': 'grid',
+          'columns': 2,
+          'tiles': [news.toJson()],
+        },
+      }),
+      throwsA(isA<DecodeException>()),
+    );
   });
 
   test('should round-trip every arrangement intent through JSON', () {

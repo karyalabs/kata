@@ -36,7 +36,7 @@ sealed class KataIntent {
         source: json,
       );
     }
-    return decoder(_IntentReader(json));
+    return decoder(_FieldReader(json));
   }
 
   /// A kiso schema for the fields of each wire type, without `type`
@@ -174,7 +174,7 @@ mixin _Transitions<S, I extends KataIntent> {
   }
 }
 
-typedef _IntentDecoder = KataIntent Function(_IntentReader body);
+typedef _IntentDecoder = KataIntent Function(_FieldReader body);
 
 // Each family registers its wire types here. Keep in step with the sealed
 // classes: the intent tests round-trip every entry.
@@ -187,10 +187,13 @@ final _intentDecoders = <String, _IntentDecoder>{
   ..._commandsIntentDecoders,
 };
 
-/// Strict field access for one intent body. Every field must be read
-/// exactly once; [done] rejects the rest.
-final class _IntentReader {
-  _IntentReader(this._body) : _unread = {..._body.keys}..remove('type');
+/// Strict field access for one JSON object, such as an intent body or a
+/// saved tile. Every field must be read exactly once; [done] rejects the
+/// rest. An intent's `type` counts as read, since it chose the decoder.
+final class _FieldReader {
+  _FieldReader(this._body) : _unread = {..._body.keys}..remove('type');
+
+  _FieldReader.object(this._body) : _unread = {..._body.keys};
 
   final JsonMap _body;
   final Set<String> _unread;
@@ -229,7 +232,10 @@ final class _IntentReader {
   int integer(String key, {int? fallback}) =>
       _read<int>(key, fallback: fallback, optional: fallback != null);
 
-  bool flag(String key) => _read<bool>(key, fallback: false, optional: true);
+  bool flag(String key, {bool fallback = false}) =>
+      _read<bool>(key, fallback: fallback, optional: true);
+
+  List<Object?> list(String key) => _read<List<Object?>>(key);
 
   List<String> ids(String key) {
     final values = _read<List<Object?>>(key);
@@ -275,7 +281,7 @@ final class _IntentReader {
     );
   }
 
-  K done<K extends KataIntent>(K intent) {
+  T done<T>(T value) {
     if (_unread.isNotEmpty) {
       throw DecodeException(
         'Unexpected field "${_unread.first}".',
@@ -283,7 +289,7 @@ final class _IntentReader {
         source: _body,
       );
     }
-    return intent;
+    return value;
   }
 }
 

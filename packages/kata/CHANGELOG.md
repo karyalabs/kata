@@ -31,6 +31,15 @@ Unreleased development snapshot.
   `description`.
 - Add `KataIntent.schemas`: a named kiso `ObjectSchema` for each intent
   wire type, for models with guided generation.
+- Add `Arrangement.list(items)` for reordering a vertical list with the same
+  `Grab`, `Nudge(dy:)`, `Drop` and `Cancel` intents ("Weather moved to
+  position 4 of 5."), and `ArrangementState.mode`. A list grant counts every
+  item whose position a drop would change.
+- Save and restore arrangements: `GridPlacement`, `ArrangementTile` and the
+  new `ArrangementLayout` gain `toJson` and strict `fromJson`,
+  `ArrangementState.layout` reads the committed layout, `kataArrangementFormat`
+  (`kata.arrangement` version 1) saves it, and `Arrangement.restore(layout)`
+  starts from it.
 
 Earlier checkouts with exhaustive switches on `SelectionAction` need a
 `replace` case. Use `replaceItems` for collection updates and review scope
