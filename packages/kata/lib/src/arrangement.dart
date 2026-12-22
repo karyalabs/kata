@@ -245,6 +245,12 @@ final class ArrangementLayout {
 
 /// The saved form of an [ArrangementLayout], `kata.arrangement` version 1.
 ///
+/// ```dart
+/// final saved = jsonEncode(kataArrangementFormat.encode(board.state.layout));
+/// final layout = kataArrangementFormat.decode(jsonDecode(saved)).body;
+/// final restored = Arrangement.restore(layout);
+/// ```
+///
 /// ```json
 /// {"format": "kata.arrangement", "version": 1,
 ///  "body": {"mode": "grid", "columns": 8, "tiles": [{"id": "weather",
@@ -274,8 +280,9 @@ sealed class ArrangementIntent extends KataIntent {
 /// step cannot name a position that a concurrent change made stale.
 ///
 /// Without an [id] this moves the grabbed tile. With one it is a whole
-/// change: grab that tile, move it and drop it, in one transition. If the
-/// sender already holds that tile, only the proposal moves.
+/// change: grab that tile, move it and drop it, in one transition. If a
+/// person, or for an agent's request an agent, already holds that tile, only
+/// the proposal moves.
 final class Nudge extends ArrangementIntent {
   const Nudge({this.dx = 0, this.dy = 0, this.id});
 
@@ -503,6 +510,9 @@ final class Arrangement
   /// an agent cannot displace a tile it may not move, even by reordering
   /// around it. A [Nudge] or [Resize] that names its tile drops it too, so
   /// it needs [Drop] in [intents] and counts the same tiles.
+  ///
+  /// Placements in the view are the real ones, so a hidden tile shows as a
+  /// gap: an agent can tell that something is there, but not what.
   Grant grant({
     required Iterable<String> visible,
     Iterable<String> writable = const [],
@@ -631,28 +641,38 @@ final class Arrangement
   }
 
   ResultCode _change(ArrangementIntent step) => switch (step) {
-    Nudge(:final dx, :final dy) || Resize(dw: final dx, dh: final dy)
-        when state.grabbed != null && (_isTooFar(dx) || _isTooFar(dy)) =>
-      ResultCode.invalid,
     Nudge(:final dx, :final dy) => _nudge(dx: dx, dy: dy),
     Resize(:final dw, :final dh) => _resize(dw: dw, dh: dh),
     Grab() || Drop() || Cancel() => throw ArgumentError.value(step, 'step'),
   };
 
   /// Replace the tiles in one transition with no intent: new tiles are host
-  /// data. Tiles are kept as given; overlaps resolve on the next drop. In
-  /// list mode the order of [tiles] is their position and their placements
-  /// are ignored.
+  /// data. Tiles are kept as given; overlaps resolve on the next drop.
+  ///
+  /// A list takes any [Item], as [Arrangement.list] does: the order is their
+  /// position and placements are ignored. A grid needs [ArrangementTile]s.
   ///
   /// A person's grab survives if its tile is still present and enabled,
   /// keeping its proposal. Otherwise the grab is cancelled, as is an
   /// agent's, whose grant closes. Blank or duplicate IDs and
   /// placements outside the grid throw [ArgumentError].
-  ResultCode replaceTiles(Iterable<ArrangementTile> tiles) {
+  ResultCode replaceTiles(Iterable<Item> tiles) {
     _checkWritable();
     final before = state;
     final next = _validateTiles(
-      before.mode == ArrangementMode.list ? _inListOrder(tiles) : tiles,
+      before.mode == ArrangementMode.list
+          ? _inListOrder(tiles)
+          : [
+              for (final tile in tiles)
+                if (tile is ArrangementTile)
+                  tile
+                else
+                  throw ArgumentError.value(
+                    tile,
+                    'tiles',
+                    'Expected an ArrangementTile in a grid',
+                  ),
+            ],
       columns: before.columns,
       mode: before.mode,
     );
@@ -728,6 +748,9 @@ final class Arrangement
     if (from == null) {
       return ResultCode.unavailable;
     }
+    if (_isTooFar(from, dx, dy)) {
+      return ResultCode.invalid;
+    }
     final list = state.mode == ArrangementMode.list;
     if (list && dx != 0) {
       return ResultCode.unavailable;
@@ -785,6 +808,9 @@ final class Arrangement
     final from = state.proposal;
     if (from == null || state.mode == ArrangementMode.list) {
       return ResultCode.unavailable;
+    }
+    if (_isTooFar(from, dw, dh)) {
+      return ResultCode.invalid;
     }
     if (dw == 0 && dh == 0) {
       return ResultCode.unchanged;
@@ -945,7 +971,17 @@ bool _sameTiles(List<ArrangementTile> before, List<ArrangementTile> after) {
 
 // Far past any real board, and small enough that sums of cells stay exact on
 // every platform.
-bool _isTooFar(int cells) => cells.abs() > 1000000000;
+const _mostCells = 1000000000;
+
+// Whether a step of this size leaves a board anyone could mean.
+bool _isTooFar(GridPlacement from, int across, int down) =>
+    across.abs() > _mostCells ||
+    down.abs() > _mostCells ||
+    from.bottom + down > _mostCells;
+
+// A drop can push a tile past what a step may reach, and that board must
+// still save and restore.
+const _lastRow = 1000 * 1000 * _mostCells;
 
 GridPlacement _listPlacement(int position) =>
     GridPlacement(column: 0, row: position);
@@ -982,8 +1018,8 @@ List<ArrangementTile> _validateTiles(
         placement.row < 0 ||
         placement.width < 1 ||
         placement.height < 1 ||
-        _isTooFar(placement.row) ||
-        _isTooFar(placement.height) ||
+        placement.row > _lastRow ||
+        placement.height > _lastRow ||
         placement.column > columns - placement.width) {
       throw ArgumentError.value(
         placement,

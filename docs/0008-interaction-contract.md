@@ -91,7 +91,7 @@ import 'package:kata/kata.dart';
 void main() {
   final level = Level(
     [LevelItem(id: 'sleep', label: 'Sleep', value: 6, max: 12, step: 0.5)],
-    describe: (item, value) => '$value of 9 hours',
+    describe: (item, value) => '${item.numberFor(value)} of 9 hours',
   )..apply(const SetLevel('sleep', 7.5));
   print(level.state.announcement); // Sleep set to 7.5 of 9 hours.
 }
@@ -280,8 +280,8 @@ demo reads `next`, waits as long as it likes and steps.
   skipped, and the report is not a match.
 - *Agent steps* run through a grant that replay makes for that one intent,
   so they keep `Origin.agent` and a person's grab still wins. Requests that
-  the original grant refused as `denied` or `stale` never changed anything.
-  They are recorded and skipped, which does not count
+  the original grant refused as `denied`, `stale` or `unavailable` never
+  changed anything. They are recorded and skipped, which does not count
   against `isMatch` unless something recorded reacted to one.
 - *The starting state* is the host's to save, for example with
   `kataArrangementFormat`.

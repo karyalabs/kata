@@ -139,9 +139,9 @@ mixin _Transitions<S, I extends KataIntent> {
 
   // Set only while a [Grant] applies an intent it has already scoped.
   bool _agentScoped = false;
-  Grant? _applyingFor;
+  _ControllerGrant<S, I>? _applyingFor;
 
-  ResultCode _applyAsAgent(I intent, [Grant? grant]) {
+  ResultCode _applyAsAgent(I intent, [_ControllerGrant<S, I>? grant]) {
     _agentScoped = true;
     _applyingFor = grant;
     try {
@@ -167,8 +167,17 @@ mixin _Transitions<S, I extends KataIntent> {
       return;
     }
     _grabbedThrough = null;
-    if (_grabbedBy == Origin.agent) {
+    if (_grabbedBy != Origin.agent) {
+      return;
+    }
+    // Follows from the closed grant and from no other attempt, so a replay,
+    // which has grants of its own, repeats it.
+    final cause = _delivering;
+    _delivering = null;
+    try {
       _applyAsAgent(const Cancel() as I);
+    } finally {
+      _delivering = cause;
     }
   }
 
@@ -218,7 +227,7 @@ mixin _Transitions<S, I extends KataIntent> {
     if (intent == null && result == ResultCode.changed) {
       _closeGrants();
     }
-    if (intent is Grab && result.isAccepted) {
+    if (intent is Grab && result == ResultCode.changed) {
       _grabbedThrough = _applyingFor;
     }
     final cause = _delivering;

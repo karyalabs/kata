@@ -291,6 +291,23 @@ void main() {
     expect(search('layoffs'), search('nothing like this'));
   });
 
+  test('should not hint that a hidden choice matches a search', () {
+    String? cursorAfterSearch({required String hidden}) {
+      final picker = PickerController([
+        Choice('hidden', hidden),
+        const Choice('report', 'Salary report'),
+      ]);
+      addTearDown(picker.dispose);
+      final grant = picker.grant(visible: ['report'], writable: ['report'])
+        ..apply(const OpenPicker(), revision: 0)
+        ..apply(const Search('salary'), revision: 1);
+      return grant.view()['active'] as String?;
+    }
+
+    expect(cursorAfterSearch(hidden: 'Picnic'), 'report');
+    expect(cursorAfterSearch(hidden: 'Salary cuts'), 'report');
+  });
+
   test('should give hidden, unknown and read-only IDs the same denial', () {
     final list = projects();
     final session = connect(list);

@@ -69,7 +69,8 @@ Unreleased development snapshot.
   `SetLevel` and `StepLevel`, or previewed between `Grab` and `Drop`.
   `describe` puts announcements in the host's words, such as "7.5 of 9
   hours", and `kataLevelFormat` (`kata.level` version 1) saves the items.
-  `LevelItem.stepped` says where a step would land.
+  `LevelItem.stepped` says where a step would land, and
+  `LevelItem.numberFor` writes a value without its unit.
 - Add `FreeArrangement`: items placed anywhere on a canvas, moved with
   `MoveTo` or `MoveBy` and scaled with `ScaleBy` between `Grab` and `Drop`.
   Saved as `kata.free_arrangement` version 1 with `kataFreeArrangementFormat`.
@@ -87,8 +88,10 @@ Unreleased development snapshot.
 - Decoding accepts a whole number written as `1.0` for an integer field, and
   rejects a field that is present but null, as `KataIntent.schemas` does.
 - An agent can no longer find a hidden choice by searching a picker, or a
-  hidden item by dropping others on it. A picker grant that adds
-  `MoveActive` can still count hidden matches.
+  hidden item by dropping others on it: an agent's search puts the cursor on
+  a match it can see. A picker grant that adds `MoveActive` can still count
+  hidden matches.
+- `Arrangement.replaceTiles` takes any `Item` for a list.
 
 Earlier checkouts with exhaustive switches on `SelectionAction` need a
 `replace` case. Use `replaceItems` for collection updates and review scope

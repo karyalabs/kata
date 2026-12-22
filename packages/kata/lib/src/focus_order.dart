@@ -26,8 +26,10 @@ final class KataFocusOrder<T extends Object> {
       return null;
     }
 
-    final next = index + delta;
-    return stops[wrap ? next % stops.length : next.clamp(0, stops.length - 1)];
+    // Limit the step before adding, so a large one cannot overflow.
+    return stops[wrap
+        ? (index + delta.remainder(stops.length)) % stops.length
+        : index + delta.clamp(-index, stops.length - 1 - index)];
   }
 
   // Layout positions include unavailable slots. Search eligible stops by

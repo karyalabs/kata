@@ -85,7 +85,7 @@ final class LevelItem implements Item {
   String get text => textFor(value);
 
   /// [value] with this item's precision and [unit].
-  String textFor(double value) => '${_written(value)}$unit';
+  String textFor(double value) => '${numberFor(value)}$unit';
 
   /// The nearest value this item can hold.
   double nearest(double value) {
@@ -151,7 +151,9 @@ final class LevelItem implements Item {
   // The most a few double operations on this range can be off by.
   double get _noise => 1e-13 * math.max(min.abs(), max.abs());
 
-  String _written(double value) {
+  /// [value] as [textFor] writes it, without the [unit]: `9`, not `9.0`. For
+  /// a [Level.describe] in the host's own words.
+  String numberFor(double value) {
     final rounded = double.parse(value.toStringAsFixed(_digits));
     // "9.0 hours" reads worse than "9 hours", and a tiny negative rounds to
     // "-0".

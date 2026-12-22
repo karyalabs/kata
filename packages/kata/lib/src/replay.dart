@@ -49,7 +49,11 @@ final class ReplayedStep {
 // request could succeed, so a replay leaves it out.
 bool _isRefusedByGrant(RecordedStep step) =>
     step.origin == Origin.agent &&
-    (step.result == ResultCode.denied || step.result == ResultCode.stale);
+    const {
+      ResultCode.denied,
+      ResultCode.stale,
+      ResultCode.unavailable,
+    }.contains(step.result);
 
 /// What a replay has shown so far.
 final class ReplayReport {
@@ -223,6 +227,7 @@ final class KataReplayer {
     KataIntent intent,
   ) {
     final intents = {intent.runtimeType};
+    // An arrangement change that names its item also drops it.
     final grant = switch (controller) {
       SelectionController() => controller.grant(
         visible: _ids(controller.state.items),
@@ -237,12 +242,12 @@ final class KataReplayer {
       Arrangement() => controller.grant(
         visible: _ids(controller.state.tiles),
         writable: _ids(controller.state.tiles),
-        intents: intents,
+        intents: {...intents, Drop},
       ),
       FreeArrangement() => controller.grant(
         visible: _ids(controller.state.items),
         writable: _ids(controller.state.items),
-        intents: intents,
+        intents: {...intents, Drop},
       ),
       Level() => controller.grant(
         visible: _ids(controller.state.items),

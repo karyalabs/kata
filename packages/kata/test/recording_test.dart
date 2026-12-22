@@ -150,6 +150,47 @@ void main() {
     expect(fresh.state.announcement, original.state.announcement);
   });
 
+  test('should repeat what agents did and nothing they were refused', () {
+    ({Commands commands, Arrangement board, Grant grant}) connected() {
+      final commands = registry();
+      final arrangement = board();
+      final grant = arrangement.grant(
+        visible: ['weather'],
+        writable: ['weather'],
+      );
+      // This command stops the agent.
+      commands.transitions.listen((_) => grant.revoke());
+      return (commands: commands, board: arrangement, grant: grant);
+    }
+
+    final original = connected();
+    final recorder = KataRecorder({
+      'commands': original.commands,
+      'board': original.board,
+    });
+    final blind = original.board.grant(visible: const []);
+    original.grant
+      ..apply(const Nudge(dy: 1, id: 'weather'), revision: 0)
+      ..apply(const Grab('weather'), revision: 1);
+    expect(
+      blind.apply(const Cancel(), revision: 2),
+      ResultCode.unavailable,
+      reason: 'it cannot see what is held',
+    );
+    original.grant.apply(const Grab(' '), revision: 2);
+    original.commands.apply(const RunCommand('board.edit'));
+
+    final saved = jsonEncode(kataRecordingFormat.encode(recorder.stop()));
+    final fresh = connected();
+    final report = replay(kataRecordingFormat.decode(jsonDecode(saved)).body, {
+      'commands': fresh.commands,
+      'board': fresh.board,
+    });
+    expect(report.isMatch, isTrue, reason: '${report.divergences}');
+    expect(fresh.board.state.grabbed, isNull);
+    expect(fresh.board.state.tiles, original.board.state.tiles);
+  });
+
   test('should keep a run as its own step without its palette', () {
     final commands = registry();
     final recorder = KataRecorder({'commands': commands});

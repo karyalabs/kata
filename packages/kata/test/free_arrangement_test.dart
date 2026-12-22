@@ -114,6 +114,8 @@ void main() {
 
     controller.apply(const Drop());
     expect(controller.state.announcement, 'Moon scaled to 44%.');
+    controller.apply(const ScaleBy(1.004, id: 'moon'));
+    expect(controller.state.announcement, 'Moon scaled to 100%.');
   });
 
   test('there and back is no change', () {

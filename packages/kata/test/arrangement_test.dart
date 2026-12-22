@@ -182,6 +182,19 @@ void main() {
     expect(list.state.announcement, 'Weather moved to position 4 of 5.');
   });
 
+  test('should take any item as new list data', () {
+    final list = phoneList()
+      ..replaceTiles([
+        ...phoneList().state.tiles,
+        const Choice('todo', 'To do'),
+      ]);
+    expect(placementOf(list, 'todo').row, 5);
+    expect(
+      () => dashboard().replaceTiles([const Choice('todo', 'To do')]),
+      throwsArgumentError,
+    );
+  });
+
   test('should stop a list item at either end and refuse grid moves', () {
     final list = phoneList()..apply(const Grab('news'));
     final revision = list.revision;
@@ -293,6 +306,24 @@ void main() {
     board.apply(const Grab('weather'));
     expect(board.apply(const Nudge(dx: 2000000000)), ResultCode.invalid);
     expect(board.apply(const Resize(dh: 2000000000)), ResultCode.invalid);
+
+    // Even the longest steps leave a board that restores.
+    const far = 999999990;
+    board
+      ..apply(const Cancel())
+      ..apply(const Nudge(dy: far, id: 'weather'));
+    expect(
+      board.apply(const Nudge(dy: far, id: 'weather')),
+      ResultCode.invalid,
+    );
+    board.apply(const Resize(dh: far, id: 'news'));
+    expect(
+      kataArrangementFormat
+          .decode(kataArrangementFormat.encode(board.state.layout))
+          .body
+          .tiles,
+      board.state.tiles,
+    );
   });
 
   test('should restore a saved layout without the transient grab', () {

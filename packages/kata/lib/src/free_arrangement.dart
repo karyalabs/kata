@@ -273,8 +273,8 @@ sealed class FreeArrangementIntent extends KataIntent {
 /// Positive [dy] moves down. The item stops at the edges of the canvas.
 ///
 /// With an [id] this is a whole change: grab that item, move it and drop
-/// it, in one transition. If the sender already holds that item, only the
-/// proposal moves.
+/// it, in one transition. If a person, or for an agent's request an agent,
+/// already holds that item, only the proposal moves.
 ///
 /// To follow a finger use [MoveTo], which needs no count of the distance an
 /// edge refused.
@@ -748,7 +748,8 @@ final class FreeArrangement
     final label = _grabbedItem.label;
     if (to._isNear(from)) {
       if (dx.abs() < _slack && dy.abs() < _slack) {
-        return (wanted - 1).abs() < _scaleSlack
+        // Too small a change to show, or a limit.
+        return (wanted - 1).abs() < _slack || (allowed - 1).abs() > _scaleSlack
             ? ResultCode.unchanged
             : _refuse(_atSizeLimit(wanted));
       }
@@ -838,12 +839,12 @@ final class FreeArrangement
         (proposal.centerX - from.centerX).abs() > _slack ||
         (proposal.centerY - from.centerY).abs() > _slack;
     final what = [
-      if (moved || percent == 100)
+      if (moved)
         // A short move can stay in the same ninth of the canvas.
         _region(proposal) == _region(from)
             ? 'moved within ${_region(proposal)}'
             : 'moved to ${_region(proposal)}',
-      if (percent != 100) 'scaled to $percent%',
+      if (!moved || percent != 100) 'scaled to $percent%',
     ].join(' and ');
     _release(
       '${item.label} $what.',

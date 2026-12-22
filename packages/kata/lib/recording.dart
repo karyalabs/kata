@@ -281,7 +281,7 @@ final class KataRecorder {
   }
 
   void _record(String controller, _Event event) {
-    if (event.intent case final intent? when !isJson(intent.toJson())) {
+    if (event.intent case final intent? when !_isReadable(intent)) {
       return;
     }
     if (!_family.includes(event)) {
@@ -293,6 +293,21 @@ final class KataRecorder {
       }
     }
     _family.add(controller, event, _clock());
+  }
+
+  // Requests such as a blank ID or a value that is not a number changed
+  // nothing, and would make the saved recording unreadable.
+  static bool _isReadable(KataIntent intent) {
+    final json = intent.toJson();
+    if (!isJson(json)) {
+      return false;
+    }
+    try {
+      KataIntent.fromJson(json);
+      return true;
+    } on DecodeException {
+      return false;
+    }
   }
 
   int _excess(int length) {

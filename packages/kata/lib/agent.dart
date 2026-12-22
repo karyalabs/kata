@@ -78,6 +78,10 @@ final class AgentSession {
   bool _revoked = false;
 
   /// Measured with elapsed time. Null keeps the session until revocation.
+  ///
+  /// The session has no timer: it closes at the first call after this time.
+  /// If an agent may stop calling while it holds an item, call [revoke] when
+  /// the time is up, so that the item does not stay lifted on the screen.
   final Duration? lifetime;
 
   /// The session ID that every request must carry.
