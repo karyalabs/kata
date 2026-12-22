@@ -1,7 +1,7 @@
 /// Opt-in, read-only diagnostics for trusted local tools.
 ///
 /// No service is registered. Never substitute these views for a scoped
-/// [SelectionPort]. Even redacted events reveal activity and item counts.
+/// [Grant]. Even redacted events reveal activity and item counts.
 library;
 
 import 'dart:async';
@@ -336,6 +336,57 @@ final class InteractionInspector {
         id: id,
         before: event.before.revision,
         after: event.after.revision,
+      );
+    }, onDone: () => _targets.remove(target.id));
+    return target.id;
+  }
+
+  /// Observe any [Interaction], such as an [Arrangement], [Commands] or a
+  /// [FocusGraph], from its current revision onwards.
+  ///
+  /// History records each attempt's intent wire type, such as
+  /// `arrangement.grab` (or `replace` for a host data change), with its
+  /// origin, result and revisions. Intent fields and IDs are left out.
+  /// Snapshots report [label] as the kind, or `interaction` without one,
+  /// plus the revision, focus and history; choice fields stay empty.
+  /// [readFocus] has the same lifetime as in [watchSelection].
+  int watch(
+    Interaction<Object?, KataIntent> controller, {
+    String? label,
+    bool? Function()? readFocus,
+  }) {
+    final target = _register(const [], readFocus);
+    target.snapshot = ({required summary}) => InspectionSnapshot._(
+      isSummary: summary,
+      target: target.id,
+      kind: label ?? 'interaction',
+      visibleCount: 0,
+      selectedCount: 0,
+      revision: controller.revision,
+      hasFocus: readFocus?.call(),
+      active: null,
+      activeSelected: false,
+      anchor: null,
+      isOpen: null,
+      visible: const [],
+      selected: const [],
+      actions: const [],
+      history: target._history,
+    );
+
+    // Transitions carry states, not revisions. Every transition is
+    // delivered synchronously, so the last one seen is the one before.
+    var revision = controller.revision;
+    target.subscription = controller.transitions.listen((event) {
+      final before = revision;
+      revision = controller.revision;
+      target.record(
+        action: event.intent?.type ?? 'replace',
+        origin: event.origin,
+        outcome: event.result,
+        id: null,
+        before: before,
+        after: revision,
       );
     }, onDone: () => _targets.remove(target.id));
     return target.id;

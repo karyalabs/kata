@@ -29,6 +29,11 @@ abstract final class Grant {
   /// any text that could name them, are left out.
   JsonMap view();
 
+  /// The key in [view] that holds the grant's item list, such as `items`
+  /// or `tiles`. Each entry is a JSON object with an `id`. A session pages
+  /// this list and keeps every other key of the view whole.
+  String get itemsKey;
+
   /// Applies [intent] for the agent if the grant allows it.
   ///
   /// Returns [ResultCode.revoked] once closed, [ResultCode.denied] for an
@@ -50,6 +55,7 @@ final class _ControllerGrant<S, I extends KataIntent> extends Grant {
     required Set<Type> intents,
     required Iterable<String> visible,
     required Iterable<String> writable,
+    required this.itemsKey,
     required this._targets,
     required this._view,
   }) : _visible = Set.unmodifiable(visible) {
@@ -87,6 +93,9 @@ final class _ControllerGrant<S, I extends KataIntent> extends Grant {
 
   @override
   final String kind;
+
+  @override
+  final String itemsKey;
 
   @override
   int get revision => _controller.revision;

@@ -195,6 +195,7 @@ final class Commands
     return _ControllerGrant<CommandsState, CommandsIntent>(
       this,
       kind: 'commands',
+      itemsKey: 'commands',
       family: _commandsIntentTypes,
       intents: const {RunCommand},
       visible: ids,

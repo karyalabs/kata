@@ -40,6 +40,17 @@ Unreleased development snapshot.
   `ArrangementState.layout` reads the committed layout, `kataArrangementFormat`
   (`kata.arrangement` version 1) saves it, and `Arrangement.restore(layout)`
   starts from it.
+- `AgentSession` now pages large grants (`page(grant, limit:, after:)`
+  and `describe(limit:)`, with stale cursors rejected) and applies batches
+  (`intents` in a `kata.agent` body: checked up front, then applied in
+  order until the first rejection, with per-intent `results`). `Grant`
+  gains `itemsKey`. A selection grant can allow `UpdateMembership` for
+  atomic membership edits.
+- Deprecate `SelectionSession`, `SelectionPort`, `SelectionSnapshot`,
+  `SelectionOffer`, `SelectionRequest`, `SelectionPage` and `PortItem`.
+  Use `AgentSession` with `SelectionController.grant`.
+- Add `InteractionInspector.watch`, which inspects any `Interaction` by
+  intent wire type, origin, result and revision.
 
 Earlier checkouts with exhaustive switches on `SelectionAction` need a
 `replace` case. Use `replaceItems` for collection updates and review scope

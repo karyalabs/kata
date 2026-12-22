@@ -326,6 +326,10 @@ final class SelectionController
   ///
   /// An intent may change only writable items: [Extend], [SelectAll] and an
   /// extending [MoveActive] count every item they could reach.
+  ///
+  /// Allow [UpdateMembership] for atomic membership edits that leave the
+  /// cursor and range anchor in place: every ID must be writable and
+  /// enabled, or nothing changes.
   Grant grant({
     required Iterable<String> visible,
     Iterable<String> writable = const [],
@@ -334,6 +338,7 @@ final class SelectionController
     return _ControllerGrant<SelectionState, SelectionIntent>(
       this,
       kind: 'selection',
+      itemsKey: 'items',
       family: _selectionIntentTypes,
       intents: intents,
       visible: visible,
@@ -428,8 +433,17 @@ final class SelectionController
         intent: intent,
         selection: ids,
       ),
+      // Membership edits need a scope: the grant has already checked that
+      // every ID is writable.
+      UpdateMembership(:final values) when _agentScoped => _apply(
+        _SelectionAction.setSelection,
+        null,
+        origin,
+        intent: intent,
+        membership: values,
+      ),
       UpdateMembership() => throw ArgumentError(
-        'Use a scoped SelectionPort to update membership.',
+        'Use a selection grant with UpdateMembership to update membership.',
       ),
     };
   }
@@ -621,6 +635,7 @@ final class SelectionController
 }
 
 /// A visible choice and its next absolute write, if authorized.
+@Deprecated('Use AgentSession with SelectionController.grant')
 typedef PortItem = ({
   String id,
   String label,
@@ -630,6 +645,7 @@ typedef PortItem = ({
 
 /// Host-owned capability. Only explicitly exposed items can be read or written.
 /// Keep this object in trusted code and pass only snapshots to the model.
+@Deprecated('Use AgentSession with SelectionController.grant')
 final class SelectionPort {
   SelectionPort(
     this._controller, {

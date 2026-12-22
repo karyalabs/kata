@@ -495,6 +495,7 @@ final class Arrangement
     return _ControllerGrant<ArrangementState, ArrangementIntent>(
       this,
       kind: 'arrangement',
+      itemsKey: 'tiles',
       family: _arrangementIntentTypes,
       intents: intents,
       visible: visible,

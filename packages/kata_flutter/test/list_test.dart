@@ -273,11 +273,9 @@ void main() {
     await tester.pumpAndSettle();
     a.apply(const MoveActive(by: 1));
     expect(tester.binding.hasScheduledFrame, isFalse);
-    SelectionPort(
-      b,
-      visible: ['c'],
-      writable: ['c'],
-    ).setSelected('c', selected: true, revision: 0);
+    b
+        .grant(visible: ['c'], writable: ['c'])
+        .apply(const Select('c'), revision: 0);
     await tester.pump();
     expect(find.textContaining('Last  chosen'), findsOneWidget);
     expect(b.state.active, 'a');

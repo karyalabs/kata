@@ -117,7 +117,7 @@ events inside the app. A DevTools extension is planned.
 
 ## Usage
 
-The same experiment works in pure Dart. Give the agent a port limited to
+The same experiment works in pure Dart. Give the agent a grant limited to
 Orbit. When the user selects Atlas, the revision changes and the agent's
 earlier request becomes stale.
 
@@ -129,11 +129,11 @@ void main() {
     Choice('atlas', 'Atlas'),
     Choice('orbit', 'Orbit'),
   ]);
-  final port = SelectionPort(projects, visible: ['orbit'], writable: ['orbit']);
-  final revision = port.snapshot()['revision']! as int;
+  final grant = projects.grant(visible: ['orbit'], writable: ['orbit']);
+  final revision = grant.revision;
 
   projects.apply(const Toggle('atlas'));
-  final result = port.setSelected('orbit', selected: true, revision: revision);
+  final result = grant.apply(const Select('orbit'), revision: revision);
   assert(result == ResultCode.stale);
   assert(projects.state.selected.single == 'atlas');
   projects.dispose();
@@ -143,8 +143,10 @@ void main() {
 Keep the controller and full event stream in trusted app code. Give the
 agent access only to the operations and projects it needs.
 
-For a queued or serialized action, use a [versioned selection session](docs/0004-selection-sessions.md).
-It checks both the session and the revision when applying a request.
+For a queued or serialized action, put grants in an `AgentSession` from
+`package:kata/agent.dart` ([RFC 0008](docs/0008-interaction-contract.md#agent-grants)).
+It checks the session and the revision of every request, pages large
+views and applies batches.
 
 ### Updating a list
 
@@ -154,8 +156,7 @@ Kata tries the next surviving enabled item in the old order, then the previous
 one, then the first enabled item in the new list. Disabled or missing items
 lose selection. An empty list has no cursor.
 
-A change to order, labels, IDs or eligibility closes existing selection ports
-and their agent sessions. Issue fresh grants after reviewing the new list.
+A change to order, labels, IDs or eligibility closes existing grants. Issue fresh grants after reviewing the new list.
 Equivalent input leaves the revision and grants intact.
 
 ### Moving between Flutter controls

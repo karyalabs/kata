@@ -1,3 +1,7 @@
+// The lab still demonstrates the v1 selection session protocol until it
+// moves to AgentSession.
+// ignore_for_file: deprecated_member_use
+
 import 'package:kata/agent.dart';
 import 'package:kata/kata.dart';
 

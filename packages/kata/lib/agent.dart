@@ -1,8 +1,9 @@
 /// Scoped, revocable agent access to kata controllers.
 ///
 /// [AgentSession] combines [Grant]s from any controllers and speaks one
-/// versioned JSON protocol. [SelectionSession] is the older selection-only
-/// surface with paging and batches.
+/// versioned JSON protocol, with paging for large views and batches of
+/// intents. [SelectionSession] is the older, deprecated selection-only
+/// surface.
 ///
 /// The session ID prevents accidental replay across controller lifetimes.
 /// Host code still chooses the session and authorizes the caller.
@@ -43,6 +44,10 @@ String _newSessionId() {
 ///  "body": {"session": "…", "grant": "board",
 ///           "intent": {"type": "arrangement.grab", "id": "weather"}}}
 /// ```
+///
+/// A body may carry `intents`, a nonempty list, in place of `intent`; see
+/// [apply]. Read a large grant in slices with [page], or pass a limit to
+/// [describe].
 final class AgentSession {
   AgentSession({required Map<String, Grant> grants, this.lifetime})
     : _grants = Map.unmodifiable(grants) {
@@ -93,7 +98,11 @@ final class AgentSession {
   /// What the agent can see and do now, as a `kata.session` envelope.
   /// Closed grants are listed with `"closed": true` and nothing else.
   /// Throws [StateError] once the session expires or is revoked.
-  JsonMap describe() {
+  ///
+  /// With a [limit], each grant lists only its first [limit] items, as
+  /// for [page], and a `page` object with a cursor to continue from.
+  JsonMap describe({int? limit}) {
+    _checkLimit(limit);
     if (_closed case final reason?) {
       throw StateError(reason.code);
     }
@@ -104,28 +113,124 @@ final class AgentSession {
         'session': _id,
         'grants': {
           for (final MapEntry(:key, :value) in _grants.entries)
-            key: _describe(value),
+            key: _describe(value, limit: limit),
         },
       },
     ).toJson();
   }
 
-  JsonMap _describe(Grant grant) {
+  JsonMap _describe(Grant grant, {int offset = 0, int? limit}) {
     if (grant.isClosed) {
       return {'closed': true};
     }
-    return {
+    final state = grant.view();
+    final description = {
       'kind': grant.kind,
       'revision': grant.revision,
       'intents': grant.intents,
       'writable': grant.writable,
-      'state': grant.view(),
+      'state': state,
     };
+    if (limit == null) {
+      return description;
+    }
+
+    // Slice only the item list. Writable IDs follow the slice, so a page
+    // of a large grant stays small.
+    final items = state[grant.itemsKey]! as List<Object?>;
+    final total = items.length;
+    final start = min<int>(offset, total);
+    final end = start + min<int>(limit, total - start);
+    final slice = items.sublist(start, end);
+    final ids = {for (final item in slice) (item! as JsonMap)['id']};
+    return {
+      ...description,
+      'writable': [
+        for (final id in grant.writable)
+          if (ids.contains(id)) id,
+      ],
+      'state': {...state, grant.itemsKey: slice},
+      'page': {
+        'offset': start,
+        'total': total,
+        if (end < total) 'after': '$_id.${grant.revision}.$end',
+      },
+    };
+  }
+
+  static void _checkLimit(int? limit) {
+    if (limit != null && limit <= 0) {
+      throw RangeError.value(limit, 'limit', 'Expected a positive page size');
+    }
+  }
+
+  /// Reads up to [limit] items of the grant named [grant], with its scalar
+  /// state, intents and the writable IDs among those items.
+  ///
+  /// The value's `page` object has the zero-based `offset`, the `total`
+  /// number of visible items and, while more remain, an opaque `after`
+  /// cursor. Pass it back as [after] to continue at the same revision.
+  /// Continuing past the last item yields an empty page. The host chooses
+  /// [limit]; a nonpositive one throws [RangeError].
+  ///
+  /// An accepted page is [ResultCode.unchanged]. Rejections:
+  /// [ResultCode.stale] when the grant's revision moved since the cursor
+  /// was issued (read the first page again), [ResultCode.wrongSession] for
+  /// another session's cursor, [ResultCode.invalid] for a malformed one,
+  /// [ResultCode.denied] for an unknown grant, and [ResultCode.expired] or
+  /// [ResultCode.revoked] once the session or grant has closed.
+  Result<JsonMap> page(String grant, {required int limit, String? after}) {
+    _checkLimit(limit);
+    if (_closed case final reason?) {
+      return Result.rejected(reason);
+    }
+    final target = _grants[grant];
+    if (target == null) {
+      return Result.rejected(ResultCode.denied);
+    }
+    if (target.isClosed) {
+      return Result.rejected(ResultCode.revoked);
+    }
+
+    var offset = 0;
+    if (after != null) {
+      final parts = after.split('.');
+      final revision = parts.length == 3 ? int.tryParse(parts[1]) : null;
+      final start = parts.length == 3 ? int.tryParse(parts[2]) : null;
+      if (revision == null || start == null || start < 0) {
+        return Result.rejected(ResultCode.invalid, 'Unknown cursor');
+      }
+      if (parts[0] != _id) {
+        return Result.rejected(ResultCode.wrongSession);
+      }
+      if (revision != target.revision) {
+        return Result.rejected(ResultCode.stale);
+      }
+      offset = start;
+    }
+    return Result.unchanged(_describe(target, offset: offset, limit: limit));
   }
 
   /// Checks a decoded `kata.agent` request and applies its intent through
   /// the named grant. An accepted result carries that grant's fresh
   /// description, so the agent can continue at the new revision.
+  ///
+  /// A body with `intents` applies a batch to one grant. Kata cannot undo
+  /// an intent across controllers, so a batch is checked first and then
+  /// applied in order, stopping at the first rejection:
+  ///
+  /// 1. Every intent must decode, or the request is [ResultCode.invalid].
+  /// 2. Every intent type must be allowed by the grant, or it is
+  ///    [ResultCode.denied], and the revision must be current, or it is
+  ///    [ResultCode.stale]. Nothing has been applied yet.
+  /// 3. Each intent then runs at the revision the previous one left, with
+  ///    the same scope checks as a single request.
+  ///
+  /// The accepted value adds `results`, the wire codes of the intents that
+  /// ran, in order; a list shorter than the batch ends with the rejection
+  /// that stopped it. The batch is [ResultCode.changed] when any intent
+  /// changed state, so an agent must check `results` before going on. When
+  /// nothing changed, the stopping rejection is the result.
   ///
   /// Rejections: [ResultCode.invalid] for a malformed request or unknown
   /// intent, [ResultCode.unsupportedVersion], [ResultCode.wrongSession],
@@ -156,10 +261,11 @@ final class AgentSession {
         body.length != 3 ||
         body['session'] is! String ||
         body['grant'] is! String ||
-        !body.containsKey('intent')) {
+        body.containsKey('intent') == body.containsKey('intents')) {
       return Result.rejected(
         ResultCode.invalid,
-        'Expected a revision and a body with session, grant and intent',
+        'Expected a revision and a body with session, grant and either '
+        'intent or intents',
       );
     }
     if (body['session'] != _id) {
@@ -169,6 +275,9 @@ final class AgentSession {
     final grant = _grants[body['grant']];
     if (grant == null) {
       return Result.rejected(ResultCode.denied);
+    }
+    if (body.containsKey('intents')) {
+      return _applyBatch(grant, body['intents'], revision: revision);
     }
     final KataIntent intent;
     try {
@@ -185,6 +294,67 @@ final class AgentSession {
     };
   }
 
+  Result<JsonMap> _applyBatch(
+    Grant grant,
+    Object? value, {
+    required int revision,
+  }) {
+    if (value is! List<Object?> || value.isEmpty) {
+      return Result.rejected(
+        ResultCode.invalid,
+        'Expected a nonempty intents list',
+      );
+    }
+    final intents = <KataIntent>[];
+    for (final (index, item) in value.indexed) {
+      try {
+        intents.add(KataIntent.fromJson(item));
+      } on DecodeException catch (error) {
+        return Result.rejected(
+          ResultCode.invalid,
+          'intents/$index: ${error.message}',
+        );
+      }
+    }
+
+    // Reject what can be known up front before anything changes. Scope
+    // checks that depend on state, such as a drop's pushed tiles, run as
+    // each intent is applied.
+    if (grant.isClosed) {
+      return Result.rejected(ResultCode.revoked);
+    }
+    final allowed = grant.intents.toSet();
+    if (!intents.every((intent) => allowed.contains(intent.type))) {
+      return Result.rejected(ResultCode.denied);
+    }
+    if (revision != grant.revision) {
+      return Result.rejected(ResultCode.stale);
+    }
+
+    final results = <ResultCode>[];
+    for (final intent in intents) {
+      final code = grant.apply(intent, revision: grant.revision);
+      results.add(code);
+      if (!code.isAccepted) {
+        break;
+      }
+    }
+
+    if (!results.contains(ResultCode.changed)) {
+      final last = results.last;
+      if (!last.isAccepted) {
+        return Result.rejected(last, 'intents/${results.length - 1}');
+      }
+    }
+    final description = {
+      ..._describe(grant),
+      'results': [for (final code in results) code.code],
+    };
+    return results.contains(ResultCode.changed)
+        ? Result.changed(description)
+        : Result.unchanged(description);
+  }
+
   /// Ends the session and revokes every grant in it. Safe to call again.
   void revoke() {
     _revoked = true;
@@ -197,6 +367,7 @@ final class AgentSession {
 
 /// A complete absolute operation. Send [toJson] and retain the original
 /// session and revision on retries. A changed revision needs a new offer.
+@Deprecated('Use AgentSession with SelectionController.grant')
 final class SelectionRequest {
   const SelectionRequest._(this.session, this.revision, this.id, this.selected);
 
@@ -233,6 +404,7 @@ final class SelectionRequest {
 }
 
 /// One visible choice. An empty offer means that it is currently read-only.
+@Deprecated('Use AgentSession with SelectionController.grant')
 final class SelectionOffer {
   const SelectionOffer._(this.id, this.label, this.selected, this.request);
 
@@ -250,6 +422,7 @@ final class SelectionOffer {
 }
 
 /// Authorized data only. No cursor, anchor, hidden choices or raw events.
+@Deprecated('Use AgentSession with SelectionController.grant')
 final class SelectionSnapshot {
   SelectionSnapshot._(
     this.session,
@@ -271,6 +444,7 @@ final class SelectionSnapshot {
 
 /// A slice of a session's visible choices. Keep the page in trusted code
 /// for [SelectionSession.snapshotPage] and send [toJson] to the caller.
+@Deprecated('Use AgentSession with SelectionController.grant')
 final class SelectionPage {
   const SelectionPage._(this.snapshot, this.offset, this.total);
 
@@ -297,6 +471,7 @@ final class SelectionPage {
 /// Revoking this adapter leaves the controller and other sessions intact.
 /// A change to the collection through [SelectionController.replaceItems]
 /// closes all sessions, including sessions that cannot see the changed rows.
+@Deprecated('Use AgentSession with SelectionController.grant')
 final class SelectionSession {
   SelectionSession(
     SelectionController controller, {

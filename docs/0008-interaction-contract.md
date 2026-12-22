@@ -101,8 +101,36 @@ final session = AgentSession(
           "intent": {"type": "arrangement.grab", "id": "weather"}}}
 ```
 
-Selection, picker, arrangement and commands offer grants today. `SelectionSession`
-remains for paging and batch edits until `AgentSession` covers them.
+Selection, picker, arrangement and commands offer grants today.
+
+**Paging.** Every grant names the key of its item list in its view
+(`itemsKey`: `items`, `results`, `tiles` or `commands`). The host calls
+`session.page('list', limit: 50, after: cursor)`, or `describe(limit: 50)`
+for the first page of every grant. A page keeps the view's other keys
+whole, slices the items, lists only the writable IDs on the page and adds
+`{"offset", "total", "after"?}`. The opaque `after` cursor binds the
+session and revision: a cursor from before any change is `stale`, so the
+agent starts again from the first page.
+
+**Batches.** A request body may carry `intents: [...]` instead of `intent`.
+Kata cannot roll back across controllers, so a batch is not all or
+nothing. It is checked first (every intent decodes, every type is allowed,
+the revision is current; otherwise nothing runs), then applied in order,
+each at the revision the last one left, stopping at the first rejection.
+The value adds `results`, the codes of the intents that ran. A batch that
+changed anything is `changed`, even when it stopped early; one that
+changed nothing returns the stopping rejection. For an atomic selection
+edit, allow `UpdateMembership` on the grant.
+
+`SelectionSession` and `SelectionPort` are deprecated; see RFC 0004.
+
+## Inspection
+
+`InteractionInspector.watch(controller, label:)` observes any
+`Interaction`, such as an `Arrangement`, `Commands` or a `FocusGraph`. Its
+history records each attempt's intent wire type, origin, result and
+revisions, never intent fields or IDs. `watchSelection`, `watchPicker` and
+`watchGrouped` keep their richer, controller-specific views.
 
 ## Commands
 

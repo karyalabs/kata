@@ -462,6 +462,7 @@ final class PickerController
     return _ControllerGrant<PickerState, PickerIntent>(
       this,
       kind: 'picker',
+      itemsKey: 'results',
       family: _pickerIntentTypes,
       intents: intents,
       visible: visible,

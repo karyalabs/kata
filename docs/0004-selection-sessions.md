@@ -2,6 +2,17 @@
 
 **Experimental v1** · [Agent interoperability](https://github.com/karyalabs/kata/milestone/3)
 
+> **Deprecated.** `SelectionSession`, `SelectionPort` and their snapshot,
+> offer, request and page types are deprecated in favor of `AgentSession`
+> with `SelectionController.grant` (see
+> [RFC 0008](0008-interaction-contract.md#agent-grants)).
+> `AgentSession.page` replaces `snapshotPage`, with the same stale
+> continuation rule. A `kata.agent` request with `intents` replaces
+> `applyBatch`, and a grant that allows `UpdateMembership` replaces
+> `SelectionPort.setSelectedBatch`: it stays atomic and keeps the cursor
+> and anchor in place. This document describes the v1 protocol for
+> existing hosts.
+
 A request can outlive its controller. A new list might have the same IDs
 and the same revision number, even when the user is in another workspace.
 Create a fresh session for each scope and keep the session object in the host.

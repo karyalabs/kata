@@ -451,4 +451,46 @@ void main() {
     expect(jsonEncode(frame), isNot(contains('private-three')));
     expect(port.snapshot(), before);
   });
+
+  test('any interaction records intent types, origins and revisions', () {
+    final board = Arrangement.grid(
+      tiles: const [
+        ArrangementTile(
+          id: 'private-tile',
+          label: 'Confidential',
+          placement: GridPlacement(column: 0, row: 0, width: 2),
+        ),
+      ],
+    );
+    addTearDown(board.dispose);
+    final id = inspector.watch(board, label: 'board');
+    board.apply(const Grab('private-tile'));
+    board.apply(const Grab('missing'));
+    final frame = inspector.read(id)!;
+
+    expect(frame.kind, 'board');
+    expect(frame.revision, board.revision);
+    expect(
+      [for (final event in frame.history) event.toJson()],
+      [
+        {
+          'action': 'arrangement.grab',
+          'origin': 'app',
+          'outcome': 'changed',
+          'target': null,
+          'before': 0,
+          'after': 1,
+        },
+        {
+          'action': 'arrangement.grab',
+          'origin': 'app',
+          'outcome': 'unknown',
+          'target': null,
+          'before': 1,
+          'after': 1,
+        },
+      ],
+    );
+    expect(jsonEncode(frame), isNot(contains('private')));
+  });
 }
