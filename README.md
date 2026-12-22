@@ -182,6 +182,22 @@ For irregular layouts, try [spatial focus](docs/0006-spatial-focus.md).
 Open **Spatial** in the Flutter lab. Select flips the board while keeping
 the same title focused. The next arrow follows the new positions.
 
+### Values, placement and playback
+
+The **Light** page of the Flutter lab moves lamps around a room. It is five
+controllers in one [plain Dart file](example/lib/light_room.dart):
+
+- `FreeArrangement` places the lamps, shown by `KataFreeCanvas`. Hold a lamp
+  to move it and pinch to change its reach.
+- `Level` holds how bright each one is, shown by `KataLevelControl`.
+- `Commands` runs a scene from a tap or the keys 1 to 3.
+- `Arrangement.list` orders the scenes, shown by `KataArrangementGrid`.
+- An `AgentSession` lets a scripted agent dim two of the three lamps.
+
+**Play it back** repeats everything you and the agent did in a new room,
+using `package:kata/recording.dart`. [RFC 0008](docs/0008-interaction-contract.md)
+describes each piece.
+
 ## Project layout
 
 | Directory | Responsibility |
