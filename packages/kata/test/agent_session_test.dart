@@ -1,3 +1,5 @@
+import 'dart:convert';
+
 import 'package:kata/agent.dart';
 import 'package:kata/kata.dart';
 import 'package:test/test.dart';
@@ -32,6 +34,38 @@ JsonMap request(
   'revision': revision,
   'body': {'session': session.id, 'grant': grant, 'intent': intent.toJson()},
 };
+
+JsonMap grantIn(AgentSession session, String name) {
+  final body = session.describe()['body']! as JsonMap;
+  return (body['grants']! as JsonMap)[name]! as JsonMap;
+}
+
+// Secret is hidden from the agent, Mesa is read-only and Lumen is writable
+// but disabled.
+SelectionController projects() {
+  final list = SelectionController(const [
+    Choice('secret', 'Confidential'),
+    Choice('orbit', 'Orbit'),
+    Choice('mesa', 'Mesa'),
+    Choice('lumen', 'Lumen', enabled: false),
+    Choice('nova', 'Nova'),
+  ]);
+  addTearDown(list.dispose);
+  return list;
+}
+
+AgentSession connect(SelectionController list, {Duration? lifetime}) {
+  return AgentSession(
+    grants: {
+      'list': list.grant(
+        visible: ['nova', 'lumen', 'mesa', 'orbit'],
+        writable: ['nova', 'lumen', 'orbit'],
+        intents: {Select, Deselect, UpdateMembership},
+      ),
+    },
+    lifetime: lifetime,
+  );
+}
 
 void main() {
   late Arrangement board;
@@ -108,6 +142,38 @@ void main() {
 
   test('should reject malformed, foreign and closed requests', () {
     final valid = request(session, const Grab('weather'), revision: 0);
+    final body = valid['body']! as JsonMap;
+    final events = <Object>[];
+    board.transitions.listen(events.add);
+    for (final malformed in <Object?>[
+      null,
+      'grab',
+      {...valid, 'revision': -1},
+      {...valid}..remove('revision'),
+      {...valid, 'authority': 'owner'},
+      {
+        ...valid,
+        'body': {...body, 'authority': 'owner'},
+      },
+      {
+        ...valid,
+        'body': {
+          ...body,
+          'intent': {'type': 'arrangement.grab', 'id': ' '},
+        },
+      },
+      {
+        ...valid,
+        'body': {
+          'session': session.id,
+          'grant': 'board',
+          'intents': [body['intent'], null],
+        },
+      },
+    ]) {
+      expect(session.apply(malformed).code, ResultCode.invalid);
+    }
+    expect(events, isEmpty);
     expect(
       session.apply({...valid, 'version': 2}).code,
       ResultCode.unsupportedVersion,
@@ -119,7 +185,7 @@ void main() {
     expect(
       session.apply({
         ...valid,
-        'body': {...valid['body']! as JsonMap, 'session': 'other'},
+        'body': {...body, 'session': 'other'},
       }).code,
       ResultCode.wrongSession,
     );
@@ -142,9 +208,7 @@ void main() {
           .code,
       ResultCode.revoked,
     );
-    final grants =
-        (session.describe()['body']! as JsonMap)['grants']! as JsonMap;
-    expect(grants['board'], {'closed': true});
+    expect(grantIn(session, 'board'), {'closed': true});
 
     session.revoke();
     expect(session.apply(valid).code, ResultCode.revoked);
@@ -188,6 +252,241 @@ void main() {
     expect(picker.state.selected, {'a'});
   });
 
+  test('should keep hidden tiles out of every announcement', () {
+    String? heard() =>
+        (grantIn(session, 'board')['state']! as JsonMap)['announcement']
+            as String?;
+
+    board.apply(const Grab('weather'));
+    expect(heard(), startsWith('Weather grabbed'));
+    board.apply(const Cancel());
+
+    // The sentence about Calendar outlives the grab.
+    board.apply(const Grab('calendar'));
+    board.apply(const Drop());
+    expect(board.state.announcement, startsWith('Calendar'));
+    expect(heard(), isNull);
+
+    // Weather lands on Calendar and pushes it down.
+    board.apply(const Grab('weather'));
+    board.apply(const Nudge(dx: 5));
+    board.apply(const Drop());
+    expect(board.state.announcement, contains('Moved down: Calendar'));
+    expect(heard(), isNull);
+  });
+
+  test('should give hidden, unknown and read-only IDs the same denial', () {
+    final list = projects();
+    final session = connect(list);
+    final description = grantIn(session, 'list');
+    expect(jsonEncode(description), isNot(contains('secret')));
+    expect(jsonEncode(description), isNot(contains('Confidential')));
+    expect(description['writable'], ['orbit', 'nova']);
+
+    final seen = <(Origin, ResultCode)>[];
+    list.transitions.listen((event) => seen.add((event.origin, event.result)));
+    for (final id in ['secret', 'missing', 'mesa']) {
+      for (final intent in [
+        Select(id),
+        UpdateMembership({'orbit': true, id: true}),
+      ]) {
+        final result = session.apply(
+          request(session, intent, revision: 0, grant: 'list'),
+        );
+        expect(result.code, ResultCode.denied);
+        expect(result.value, isNull);
+      }
+    }
+    expect(
+      session
+          .apply(
+            request(session, const Select('lumen'), revision: 0, grant: 'list'),
+          )
+          .code,
+      ResultCode.disabled,
+    );
+    expect(list.revision, 0);
+
+    // The host still sees each refused attempt.
+    expect(seen, [
+      for (var i = 0; i < 6; i++) (Origin.agent, ResultCode.denied),
+      (Origin.agent, ResultCode.disabled),
+    ]);
+  });
+
+  test('should count every item a bulk intent would reach', () {
+    final list = projects();
+    const bulk = [SelectAll(), Extend('nova'), MoveActive(by: 1, extend: true)];
+    final grant = list.grant(
+      visible: ['orbit', 'nova'],
+      writable: ['orbit', 'nova'],
+      intents: {SelectAll, Extend, MoveActive},
+    );
+    for (final intent in bulk) {
+      expect(grant.apply(intent, revision: 0), ResultCode.denied);
+    }
+    expect(list.state.selected, isEmpty);
+  });
+
+  test('should reject a grant that names an unknown item', () {
+    final list = projects();
+    expect(
+      () => list.grant(visible: ['orbit', 'missing']),
+      throwsArgumentError,
+    );
+    expect(
+      () => list.grant(visible: ['orbit'], writable: ['mesa']),
+      throwsArgumentError,
+    );
+  });
+
+  test('should apply a retried request once and leave the cursor alone', () {
+    final list = projects();
+    final session = connect(list);
+    list.apply(const Toggle('mesa'));
+    final queued = jsonDecode(
+      jsonEncode(
+        request(
+          session,
+          const Select('orbit'),
+          revision: list.revision,
+          grant: 'list',
+        ),
+      ),
+    );
+
+    // Equivalent rows keep the request alive.
+    list.replaceItems([...list.state.items]);
+    expect(session.apply(queued).code, ResultCode.changed);
+    expect(session.apply(queued).code, ResultCode.stale);
+    expect(list.state.selected, {'orbit', 'mesa'});
+    expect(list.state.active, 'mesa');
+    expect(list.state.anchor, 'mesa');
+
+    // The same list opened again starts at revision zero with a new session.
+    final reopened = connect(projects());
+    expect(reopened.apply(queued).code, ResultCode.wrongSession);
+  });
+
+  test('should close every session before observers see new items', () {
+    final list = projects();
+    late final AgentSession session;
+    late final Grant grant;
+    final original = list.state.items;
+    var notified = 0;
+    // This observer was here before the grants.
+    list.transitions.listen((_) {
+      notified++;
+      expect(grantIn(session, 'list'), {'closed': true});
+      expect(grant.view, throwsStateError);
+    });
+    session = connect(list);
+    grant = list.grant(visible: const []);
+
+    // Only a hidden label changes, then the original rows come back.
+    list.replaceItems([const Choice('secret', 'Renamed'), ...original.skip(1)]);
+    list.replaceItems(original);
+    expect(notified, 2);
+    expect(
+      session
+          .apply(
+            request(
+              session,
+              const Select('orbit'),
+              revision: list.revision,
+              grant: 'list',
+            ),
+          )
+          .code,
+      ResultCode.revoked,
+    );
+    expect(list.state.selected, isEmpty);
+
+    final board = Arrangement.grid(tiles: tiles);
+    final disposed = board.grant(visible: ['news']);
+    board.dispose();
+    expect(disposed.isClosed, isTrue);
+  });
+
+  test('should close command grants before palettes update', () {
+    final commands = Commands([const Command('open', 'Open')]);
+    addTearDown(commands.dispose);
+    final grant = commands.grant(allowed: ['open']);
+    var closed = false;
+    commands.palette().transitions.listen((_) => closed = grant.isClosed);
+
+    commands.replaceCommands([const Command('open', 'Open secret plan')]);
+    expect(closed, isTrue);
+  });
+
+  test('should hold a typed intent to the same checks', () {
+    final list = projects();
+    final session = connect(list);
+    Result<JsonMap> apply(String id, {String? from, int revision = 0}) =>
+        session.applyIntent(
+          Select(id),
+          session: from ?? session.id,
+          grant: 'list',
+          revision: revision,
+        );
+
+    expect(apply('orbit', from: 'other').code, ResultCode.wrongSession);
+    expect(apply('secret').code, ResultCode.denied);
+    expect(apply('orbit', revision: 1).code, ResultCode.stale);
+    final applied = apply('orbit');
+    expect(applied.code, ResultCode.changed);
+    expect(applied.value!['revision'], 1);
+    session.revoke();
+    expect(apply('orbit', revision: 1).code, ResultCode.revoked);
+  });
+
+  test('should refuse reads and writes once the lifetime has passed', () {
+    final list = projects();
+    final session = connect(list, lifetime: Duration.zero);
+    expect(session.describe, throwsStateError);
+    expect(session.page('list', limit: 1).code, ResultCode.expired);
+    expect(
+      session
+          .apply(
+            request(session, const Select('orbit'), revision: 0, grant: 'list'),
+          )
+          .code,
+      ResultCode.expired,
+    );
+    expect(list.revision, 0);
+  });
+
+  test('should update membership atomically around private rows', () {
+    final list = projects();
+    list.apply(const Toggle('secret'));
+    list.apply(const MoveActive(by: 2, extend: true));
+    final before = list.state;
+    expect(before.selected, {'secret', 'orbit', 'mesa'});
+    final session = connect(list);
+    ResultCode update(Map<String, bool> values, {int? revision}) => session
+        .apply(
+          request(
+            session,
+            UpdateMembership(values),
+            revision: revision ?? list.revision,
+            grant: 'list',
+          ),
+        )
+        .code;
+
+    expect(update({'nova': true, 'secret': false}), ResultCode.denied);
+    expect(update({'nova': true, 'lumen': false}), ResultCode.disabled);
+    expect(update({'nova': true}, revision: 0), ResultCode.stale);
+    expect(update({'orbit': true, 'nova': false}), ResultCode.unchanged);
+    expect(list.state, same(before));
+
+    expect(update({'orbit': false, 'nova': true}), ResultCode.changed);
+    expect(list.state.revision, before.revision + 1);
+    expect(list.state.selected, {'secret', 'mesa', 'nova'});
+    expect(list.state.active, 'mesa');
+    expect(list.state.anchor, 'secret');
+  });
+
   test('should page a large grant and reject a stale continuation', () {
     final list = SelectionController([
       for (var i = 0; i < 5; i++) Choice('item-$i', 'Item $i'),
@@ -225,6 +524,37 @@ void main() {
       ResultCode.stale,
     );
     expect(paged.page('list', limit: 2).code, ResultCode.unchanged);
+    expect(() => paged.page('list', limit: 0), throwsRangeError);
+  });
+
+  test('should bind a cursor to its session and grant', () {
+    final list = projects();
+    final session = AgentSession(
+      grants: {
+        'list': list.grant(visible: ['orbit', 'mesa']),
+        'other': list.grant(visible: ['nova', 'mesa']),
+        'empty': list.grant(visible: const []),
+      },
+    );
+    final first = session.page('list', limit: 1).value!;
+    final after = (first['page']! as JsonMap)['after']! as String;
+
+    expect(
+      session.page('other', limit: 1, after: after).code,
+      ResultCode.invalid,
+    );
+    expect(
+      session.page('list', limit: 1, after: 'nonsense').code,
+      ResultCode.invalid,
+    );
+    expect(
+      connect(list).page('list', limit: 1, after: after).code,
+      ResultCode.wrongSession,
+    );
+    expect(session.page('empty', limit: 1).value!['page'], {
+      'offset': 0,
+      'total': 0,
+    });
   });
 
   test('should apply a batch in order and stop at the first rejection', () {

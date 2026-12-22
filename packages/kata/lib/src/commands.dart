@@ -164,6 +164,8 @@ final class Commands
       return _emit(before, null, Origin.app, ResultCode.unchanged);
     }
     _state = CommandsState._(next, before.revision + 1, before.lastRun);
+    // Palette observers hear of the new commands first.
+    _closeGrants();
     final choices = [for (final command in next) command._choice];
     for (final palette in _palettes) {
       palette.replaceItems(choices);
@@ -196,6 +198,7 @@ final class Commands
       this,
       kind: 'commands',
       itemsKey: 'commands',
+      items: (state) => state.commands,
       family: _commandsIntentTypes,
       intents: const {RunCommand},
       visible: ids,

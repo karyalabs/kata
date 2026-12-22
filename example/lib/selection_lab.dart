@@ -1,9 +1,8 @@
-// The lab still demonstrates the v1 selection session protocol until it
-// moves to AgentSession.
-// ignore_for_file: deprecated_member_use
-
 import 'package:kata/agent.dart';
 import 'package:kata/kata.dart';
+
+/// One project as the agent sees it, read from the session's JSON.
+typedef AgentRow = ({String id, String label, bool selected, bool writable});
 
 /// Both views run the same local simulation. Only the host sees raw events.
 final class SelectionLab {
@@ -24,21 +23,46 @@ final class SelectionLab {
     Choice('nova', 'Nova'),
   ]);
 
-  late SelectionSession _session = _connect();
+  late AgentSession _session = _connect();
   int _generation = 1;
-  SelectionRequest? _pending;
+
+  // The queued intent, with the session and revision it was decided on.
+  ({KataIntent intent, String session, int revision})? _pending;
   ResultCode? _lastResult;
 
-  SelectionSession _connect() => SelectionSession(
-    controller,
-    visible: ['orbit', 'mesa'],
-    writable: ['orbit'],
+  AgentSession _connect() => AgentSession(
+    grants: {
+      'projects': controller.grant(
+        visible: ['orbit', 'mesa'],
+        writable: ['orbit'],
+        intents: {Select, Deselect},
+      ),
+    },
   );
 
   final _history = <SelectionTransition>[];
 
+  // All the agent knows comes from this description.
+  JsonMap get _description {
+    final body = _session.describe()['body']! as JsonMap;
+    return (body['grants']! as JsonMap)['projects']! as JsonMap;
+  }
+
   /// Public example data comes from the authorized projection alone.
-  SelectionSnapshot get agentView => _session.snapshot();
+  List<AgentRow> get agentView {
+    final description = _description;
+    final writable = description['writable']! as List<Object?>;
+    final items = (description['state']! as JsonMap)['items']! as List<Object?>;
+    return [
+      for (final item in items.whereType<JsonMap>())
+        (
+          id: item['id']! as String,
+          label: item['label']! as String,
+          selected: item['selected'] == true,
+          writable: writable.contains(item['id']),
+        ),
+    ];
+  }
 
   String get agentLabel => 'Agent view · session $_generation';
 
@@ -55,13 +79,11 @@ final class SelectionLab {
   /// Clear the visible event log without resetting selection or permissions.
   void clearHistory() => _history.clear();
 
-  String get requestLabel {
-    final queued = _pending;
-    if (queued == null) {
-      return 'Queue Orbit request';
-    }
-    return queued.selected ? 'Apply · select Orbit' : 'Apply · deselect Orbit';
-  }
+  String get requestLabel => switch (_pending?.intent) {
+    null => 'Queue Orbit request',
+    Select() => 'Apply · select Orbit',
+    _ => 'Apply · deselect Orbit',
+  };
 
   String get status {
     final queued = _pending;
@@ -85,12 +107,23 @@ final class SelectionLab {
     final queued = _pending;
     if (queued != null) {
       _pending = null;
-      _lastResult = _session.apply(queued.toJson());
+      _lastResult = _session
+          .applyIntent(
+            queued.intent,
+            session: queued.session,
+            grant: 'projects',
+            revision: queued.revision,
+          )
+          .code;
       return;
     }
 
-    final orbit = agentView.items.singleWhere((item) => item.id == 'orbit');
-    _pending = orbit.request!;
+    final orbit = agentView.singleWhere((item) => item.id == 'orbit');
+    _pending = (
+      intent: orbit.selected ? const Deselect('orbit') : const Select('orbit'),
+      session: _session.id,
+      revision: _description['revision']! as int,
+    );
     _lastResult = null;
   }
 
@@ -101,13 +134,13 @@ final class SelectionLab {
 }
 
 /// Both hosts present the same permissions and membership.
-extension AgentRow on SelectionOffer {
+extension AgentRowText on AgentRow {
   String get description {
     final membership = selected ? 'Selected' : 'Unselected';
-    final permission = switch (request?.selected) {
-      true => 'can select',
-      false => 'can deselect',
-      null => 'read only',
+    final permission = switch ((writable, selected)) {
+      (false, _) => 'read only',
+      (true, false) => 'can select',
+      (true, true) => 'can deselect',
     };
     return '$membership · $permission';
   }

@@ -6,23 +6,23 @@ void main() {
     final list = SelectionController([
       for (var i = 0; i < size; i++) Choice('$i', 'Row $i'),
     ]);
-    final port = SelectionPort(list, visible: [last], writable: [last]);
+    final grant = list.grant(visible: [last], writable: [last]);
     try {
       list.apply(const SelectAll());
       final revision = list.state.revision;
       _measure(
         size,
         'select',
-        () => port.setSelected(last, selected: true, revision: revision),
+        () => grant.apply(Select(last), revision: revision),
       );
       _measure(size, 'selectAll', () => list.apply(const SelectAll()));
 
-      port.setSelected(last, selected: false, revision: revision);
+      grant.apply(Deselect(last), revision: revision);
       final nextRevision = list.state.revision;
       _measure(
         size,
         'deselect',
-        () => port.setSelected(last, selected: false, revision: nextRevision),
+        () => grant.apply(Deselect(last), revision: nextRevision),
       );
     } finally {
       list.dispose();

@@ -370,6 +370,7 @@ final class ArrangementState {
     required this.proposal,
     required this.revision,
     required this.announcement,
+    this._announced = const {},
   });
 
   final ArrangementMode mode;
@@ -402,11 +403,15 @@ final class ArrangementState {
   /// match the move.
   final String announcement;
 
+  // The tiles [announcement] names. A grant that hides one of them hides
+  // the sentence too.
+  final Set<String> _announced;
+
   ArrangementState _copyWith({
     List<ArrangementTile>? tiles,
     required String? grabbed,
     required GridPlacement? proposal,
-    String? announcement,
+    ({String text, Set<String> names})? announcement,
     required int revision,
   }) {
     return ArrangementState._(
@@ -416,7 +421,8 @@ final class ArrangementState {
       grabbed: grabbed,
       proposal: proposal,
       revision: revision,
-      announcement: announcement ?? this.announcement,
+      announcement: announcement?.text ?? this.announcement,
+      announced: announcement?.names ?? _announced,
     );
   }
 }
@@ -496,6 +502,7 @@ final class Arrangement
       this,
       kind: 'arrangement',
       itemsKey: 'tiles',
+      items: (state) => state.tiles,
       family: _arrangementIntentTypes,
       intents: intents,
       visible: visible,
@@ -517,8 +524,7 @@ final class Arrangement
           'grabbed': grabbed,
           if (grabbed != null && state.proposal != null)
             'proposal': state.proposal!.toJson(),
-          // An announcement can name a hidden tile that was grabbed.
-          if (grabbed != null || state.grabbed == null)
+          if (visible.containsAll(state._announced))
             'announcement': state.announcement,
         };
       },
@@ -576,13 +582,16 @@ final class Arrangement
 
     var grabbed = before.grabbed;
     var proposal = before.proposal;
-    String? announcement;
+    ({String text, Set<String> names})? announcement;
     if (grabbed != null) {
       final tile = _tileIn(next, grabbed);
       if (tile == null || !tile.enabled) {
-        announcement =
-            '${_tileIn(before.tiles, grabbed)!.label} '
-            'is no longer available.';
+        announcement = (
+          text:
+              '${_tileIn(before.tiles, grabbed)!.label} '
+              'is no longer available.',
+          names: {grabbed},
+        );
         grabbed = null;
         proposal = null;
       } else if (before.mode == ArrangementMode.list &&
@@ -738,15 +747,17 @@ final class Arrangement
             for (final (index, tile) in tiles.indexed)
               if (tile.id != dropped.id &&
                   tile.placement != state.tiles[index].placement)
-                tile.label,
+                tile,
           ]
-        : const <String>[];
-    final moved = pushed.isEmpty ? '' : ' Moved down: ${pushed.join(', ')}.';
+        : const <ArrangementTile>[];
+    final labels = [for (final tile in pushed) tile.label].join(', ');
+    final moved = pushed.isEmpty ? '' : ' Moved down: $labels.';
     _write(
       tiles: tiles,
       grabbed: null,
       proposal: null,
       announcement: '${dropped.label} moved to ${_where(proposal)}$moved',
+      pushed: [for (final tile in pushed) tile.id],
     );
     return ResultCode.changed;
   }
@@ -856,12 +867,16 @@ final class Arrangement
     required String? grabbed,
     required GridPlacement? proposal,
     required String announcement,
+    List<String> pushed = const [],
   }) {
     _state = state._copyWith(
       tiles: tiles,
       grabbed: grabbed,
       proposal: proposal,
-      announcement: announcement,
+      announcement: (
+        text: announcement,
+        names: {?state.grabbed, ?grabbed, ...pushed},
+      ),
       revision: state.revision + 1,
     );
   }
@@ -872,7 +887,7 @@ final class Arrangement
     _state = state._copyWith(
       grabbed: state.grabbed,
       proposal: state.proposal,
-      announcement: announcement,
+      announcement: (text: announcement, names: {?state.grabbed}),
       revision: state.revision,
     );
   }

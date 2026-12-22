@@ -439,17 +439,15 @@ void main() {
     expect(jsonEncode(snapshot), isNot(contains('private-three')));
   });
 
-  test('a denied request remains local and never expands the port view', () {
-    final port = SelectionPort(list, visible: ['private-one']);
+  test('a denied request is recorded without its target', () {
+    final grant = list.grant(visible: ['private-one']);
     final id = inspector.watchSelection(list);
-    final before = port.snapshot();
-    port.setSelected('private-three', selected: true, revision: 0);
+    grant.apply(const Select('private-three'), revision: 0);
     final frame = inspector.read(id)!;
 
     expect(frame.history.single.origin, Origin.agent);
     expect(frame.history.single.outcome, ResultCode.denied);
     expect(jsonEncode(frame), isNot(contains('private-three')));
-    expect(port.snapshot(), before);
   });
 
   test('any interaction records intent types, origins and revisions', () {

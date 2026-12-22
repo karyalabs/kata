@@ -131,6 +131,21 @@ mixin _Transitions<S, I extends KataIntent> {
     }
   }
 
+  // Reports an agent request that its grant refused, so the host's log and
+  // inspector show every attempt. The state stays as it is.
+  ResultCode _rejectAsAgent(I intent, ResultCode result) {
+    _checkWritable();
+    return _emit(state, intent, Origin.agent, result);
+  }
+
+  // Counts host data changes. A grant from an earlier count is closed.
+  int _generation = 0;
+
+  /// Closes every grant on this controller. [_emit] calls it before
+  /// observers hear of a data change, so none can read new data through an
+  /// old grant.
+  void _closeGrants() => _generation++;
+
   void _checkOrigin(Origin origin) {
     if (origin == Origin.agent && !_agentScoped) {
       throw ArgumentError('Use a grant for agent requests');
@@ -151,6 +166,9 @@ mixin _Transitions<S, I extends KataIntent> {
   }
 
   ResultCode _emit(S before, I? intent, Origin origin, ResultCode result) {
+    if (intent == null && result == ResultCode.changed) {
+      _closeGrants();
+    }
     _notifying = true;
     try {
       _transitions.add(

@@ -62,7 +62,7 @@ Set `KATA_BROWSER` to `firefox` or `webkit` to repeat the browser checks.
 
 - **Identity.** Each controller owns a fixed ordered collection. IDs are
   unique, nonblank strings. Labels may repeat. Replacing the controller starts
-  a new session. Discard pending commands and revoke the old port first.
+  a new session. Discard pending commands and revoke old grants first.
 - **Navigation.** Active means the keyboard cursor inside a collection. Flutter
   separately owns actual focus. Arrows stop at boundaries. Disabled rows never
   receive the cursor. A collection with no enabled rows has no active ID.
@@ -73,7 +73,7 @@ Set `KATA_BROWSER` to `firefox` or `webkit` to repeat the browser checks.
 - **Observation.** A synchronous broadcast carries the before and after states,
   action, target, origin and outcome. Subscribers may inspect state but cannot
   synchronously dispatch again. Subscribe after reading current state. The
-  controller retains no history. The lab keeps four entries. A revoked port
+  controller retains no history. The lab keeps four entries. A closed grant
   returns before reaching the controller and emits no controller event.
 - **Ownership.** The app creates and disposes the controller. The Flutter
   binding owns its focus node and subscription. Replacing the binding's
@@ -85,23 +85,24 @@ Set `KATA_BROWSER` to `firefox` or `webkit` to repeat the browser checks.
 
 ## Authority and privacy
 
-A port is an object held by trusted code. The host explicitly supplies the IDs
-visible to that port and a subset it can write. The default write set is
-empty. Projected items advertise an applicable absolute action. The host can
-also retry an absolute write as a no-op at the current revision. Requests for
-hidden and unknown IDs both return denied. A disabled item cannot be changed.
-Each request carries the revision from a snapshot of that same live port.
+A grant is an object held by trusted code. The host explicitly supplies the
+IDs visible to that grant, a subset it can write and the intent types it
+allows. The default write set is empty. An absolute write can be retried as a
+no-op at the current revision. Requests for hidden and unknown IDs both return
+denied. A disabled item cannot be changed. Each request carries the revision
+from that same live grant. [RFC 0008](0008-interaction-contract.md#agent-grants)
+describes grants and the sessions that carry them.
 
 The revision covers the whole controller, including navigation. It can reveal
 that something else changed. A stricter privacy boundary needs a separate
 controller. The raw event stream contains targets, including rejected ones.
 Keep it local. Never hand an untrusted client the controller, raw events or a
-choice of port. An origin label is diagnostic only.
+choice of grant. An origin label is diagnostic only.
 
-There is no remote protocol, authentication, durable undo or transaction
-across controllers. A network adapter would need session-bound references,
-validated message types, host authorization and appropriate confirmation for
-external effects. Snapshot labels are data. The lab makes no external changes.
+There is no transport, authentication, durable undo or transaction across
+controllers. `AgentSession` validates messages and binds them to one session.
+A network adapter still needs host authorization and appropriate confirmation
+for external effects. Snapshot labels are data. The lab makes no external changes.
 
 ## Costs, limitations and open decisions
 
@@ -201,7 +202,7 @@ the same IDs in any order preserves the range and revision.
 The constructor rejects invalid defaults with an ArgumentError. Later writes
 return ResultCode.unknown or ResultCode.disabled for the first invalid ID and leave
 the entire value intact. A successful change advances the revision once.
-Scoped ports remain open and must read again before writing.
+Grants remain open, and an agent must read again before writing.
 
 ## Selecting a finite collection
 

@@ -80,8 +80,11 @@ scoped view of its state plus the intent types an agent may apply. An intent
 may change only writable IDs, and the grant counts every ID it would touch,
 so a `Drop` that would push a read-only tile, or shift a read-only list
 item to a new position, is denied. Hidden IDs read as
-`denied`, never `unknown`, so an agent cannot probe for them. A grant closes
-when the host replaces the controller's data or disposes it.
+`denied`, never `unknown`, so an agent cannot probe for them. An announcement
+that names a hidden tile is left out of the view. `writable` lists only
+enabled items, and an ID the controller does not have is an `ArgumentError`
+for the host. A grant closes when the host replaces the controller's data or
+disposes it, and a closed grant can no longer be read.
 
 `AgentSession` (in `package:kata/agent.dart`) names grants behind one
 session ID and a lifetime. `describe()` returns a `kata.session` envelope;
@@ -101,6 +104,11 @@ final session = AgentSession(
           "intent": {"type": "arrangement.grab", "id": "weather"}}}
 ```
 
+An agent in the same isolate can pass a typed intent to
+`session.applyIntent(const Grab('weather'), session:, grant:, revision:)`
+instead. [RFC 0004](0004-agent-sessions.md) covers trust, retries and what
+each result means.
+
 Selection, picker, arrangement and commands offer grants today.
 
 **Paging.** Every grant names the key of its item list in its view
@@ -109,8 +117,9 @@ Selection, picker, arrangement and commands offer grants today.
 for the first page of every grant. A page keeps the view's other keys
 whole, slices the items, lists only the writable IDs on the page and adds
 `{"offset", "total", "after"?}`. The opaque `after` cursor binds the
-session and revision: a cursor from before any change is `stale`, so the
-agent starts again from the first page.
+session, grant and revision: a cursor from before any change is `stale`, so
+the agent starts again from the first page. Paging bounds what the agent
+receives. The host still builds the whole visible view for each page.
 
 **Batches.** A request body may carry `intents: [...]` instead of `intent`.
 Kata cannot roll back across controllers, so a batch is not all or
@@ -120,9 +129,9 @@ each at the revision the last one left, stopping at the first rejection.
 The value adds `results`, the codes of the intents that ran. A batch that
 changed anything is `changed`, even when it stopped early; one that
 changed nothing returns the stopping rejection. For an atomic selection
-edit, allow `UpdateMembership` on the grant.
-
-`SelectionSession` and `SelectionPort` are deprecated; see RFC 0004.
+edit, allow `UpdateMembership` on the grant. It checks every ID before
+changing any row, keeps rows it does not name, including private ones, and
+leaves the cursor and range anchor in place.
 
 ## Inspection
 

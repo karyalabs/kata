@@ -4,7 +4,7 @@ Unreleased development snapshot.
 
 - Add selection, range extension and item replacement by stable ID.
 - Support single, multiple and command pickers with shared filtering.
-- Add ordered and spatial focus, scoped selection sessions and opt-in inspection.
+- Add ordered and spatial focus and opt-in inspection.
 - Add `FocusGraph`, a pure Dart tree of linear and spatial focus regions with
   per-region memory, bubbling and recovery. `SpatialDirection` is now
   `FocusDirection`, and focus group IDs are strings.
@@ -22,8 +22,8 @@ Unreleased development snapshot.
 - Depend on kiso's `main` branch through git during development.
 - Add `Grant`s for selection, picker and arrangement, and `AgentSession`,
   which combines named grants behind one session and speaks `kata.session`
-  and `kata.agent` envelopes. `apply` with `Origin.agent` now throws unless
-  it comes through a grant.
+  and `kata.agent` envelopes. `applyIntent` takes a typed intent instead of
+  JSON. `apply` with `Origin.agent` throws unless it comes through a grant.
 - Add `Commands`: named actions with availability, a palette built on
   the picker, and an agent grant.
 - Add the `Item` contract (id, label, enabled, description), implemented
@@ -46,12 +46,13 @@ Unreleased development snapshot.
   order until the first rejection, with per-intent `results`). `Grant`
   gains `itemsKey`. A selection grant can allow `UpdateMembership` for
   atomic membership edits.
-- Deprecate `SelectionSession`, `SelectionPort`, `SelectionSnapshot`,
-  `SelectionOffer`, `SelectionRequest`, `SelectionPage` and `PortItem`.
-  Use `AgentSession` with `SelectionController.grant`.
+- Remove the selection-only agent types (sessions, ports, offers, requests,
+  snapshots and pages). `AgentSession` with `SelectionController.grant`
+  replaces them.
+- Tighten grants. They close before observers see replaced data, cannot be
+  read once closed, reject unknown visible IDs, list only enabled items as
+  `writable` and in display order, and hide an arrangement announcement that
+  names a hidden tile. A stale or denied agent request now emits a
+  transition, like any other attempt. A page cursor is bound to its grant.
 - Add `InteractionInspector.watch`, which inspects any `Interaction` by
   intent wire type, origin, result and revision.
-
-Earlier checkouts with exhaustive switches on `SelectionAction` need a
-`replace` case. Use `replaceItems` for collection updates and review scope
-before issuing fresh ports after a change.

@@ -47,7 +47,7 @@ The benchmark alternates a single label across two snapshots, with every
 other row disabled and all enabled rows selected. It reports the median of
 seven refreshes in microseconds after warmup. IDs and enabled flags stay
 in order, allowing the controller to keep the selection and focus order.
-A changed label still advances the revision and revokes existing ports.
+A changed label still advances the revision and closes existing grants.
 The second timing includes a full inspector read after each replacement.
 Registration and the warmup read are outside the measured samples.
 
@@ -128,27 +128,31 @@ dart compile exe packages/kata/benchmark/retry.dart -o build/retry-bench
 ./build/retry-bench
 ```
 
-Each sample sends 20 unchanged requests at the current revision. The first two
-cases start with all rows selected. The third leaves only the last row
-unselected. The median of five samples excludes setup and observers.
-Repeated select and deselect requests check membership before copying it.
-Select All can use the enabled count when there is no range anchor to clear.
+Each sample sends 20 unchanged requests at the current revision, through a
+grant for select and deselect. The first two cases start with all rows
+selected. The third leaves only the last row unselected. The median of five samples excludes setup and observers.
 Repeated select and deselect requests check membership before copying it.
 Select All can use the enabled count when there is no range anchor to clear.
 
-## Sparse port and session grants
+## Agent sessions
 
 ```sh
 mkdir -p build
-dart compile exe packages/kata/benchmark/port_grant.dart -o build/port-grant-bench
-./build/port-grant-bench
+dart compile exe packages/kata/benchmark/session.dart -o build/session-bench
+dart compile exe packages/kata/benchmark/session_page.dart -o build/session-page-bench
+./build/session-bench
+./build/session-page-bench
 ```
 
-Each trial constructs 100 two-row grants (`[last, '0']`, with `last` writable)
-and performs one `read()` or `snapshot()`, reporting the median of five trials
-after warmup and excluding controller setup. Sparse grants sort visible indices
-in `O(|visible| log |visible|)` without scanning the whole collection, and
-reads index directly into the immutable row list.
+The first reports 20 `describe` calls on a two-row grant (`[last, '0']`, with
+`last` writable), then 20 rounds of opening a new session and describing it.
+The second reports 20 reads of the final 20 rows of a fully visible grant.
+Both report the median of five trials after a warmup and exclude controller
+setup and JSON encoding.
+
+Every read builds the visible view from the current state, so its cost grows
+with the whole list, not only with the grant or the page. Paging bounds what
+an agent receives, not what the host scans.
 
 ## Editing a large selection
 

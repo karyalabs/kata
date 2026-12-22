@@ -22,11 +22,13 @@ abstract final class Grant {
   /// `arrangement.nudge`.
   List<String> get intents;
 
-  /// IDs the agent may change, in display order.
+  /// IDs the agent may change now, in display order. Leaves out disabled
+  /// items, and is empty once the grant closes.
   List<String> get writable;
 
   /// The visible part of the controller's state as JSON. Hidden items, and
-  /// any text that could name them, are left out.
+  /// any text that could name them, are left out. Throws [StateError] once
+  /// the grant closes.
   JsonMap view();
 
   /// The key in [view] that holds the grant's item list, such as `items`
@@ -41,6 +43,10 @@ abstract final class Grant {
   /// outside [writable], and [ResultCode.stale] when [revision] is not the
   /// current one. Otherwise the controller's result, with
   /// [ResultCode.unknown] reported as denied so hidden IDs cannot be probed.
+  ///
+  /// The host sees each attempt as a [Transition] with [Origin.agent], even
+  /// a stale or denied one. Only a closed grant, or an intent for another
+  /// kind of controller, is refused without one.
   ResultCode apply(KataIntent intent, {required int revision});
 
   /// Closes the grant. Safe to call again.
@@ -56,10 +62,17 @@ final class _ControllerGrant<S, I extends KataIntent> extends Grant {
     required Iterable<String> visible,
     required Iterable<String> writable,
     required this.itemsKey,
+    required this._items,
     required this._targets,
     required this._view,
-  }) : _visible = Set.unmodifiable(visible) {
-    _writable = Set.unmodifiable(writable);
+  }) : _generation = _controller._generation,
+       _visible = Set.unmodifiable(visible),
+       _writable = Set.unmodifiable(writable) {
+    final unknown = {..._visible}
+      ..removeAll([for (final item in _items(_controller.state)) item.id]);
+    if (unknown.isNotEmpty) {
+      throw ArgumentError.value(unknown, 'visible', 'Unknown $kind items');
+    }
     for (final id in _writable) {
       if (!_visible.contains(id)) {
         throw ArgumentError.value(id, 'writable', 'Must also be visible');
@@ -72,24 +85,21 @@ final class _ControllerGrant<S, I extends KataIntent> extends Grant {
       }
       _allowed.add(wire);
     }
-    _subscription = _controller.transitions.listen((transition) {
-      if (transition.intent == null &&
-          transition.result == ResultCode.changed) {
-        revoke();
-      }
-    }, onDone: revoke);
   }
 
   final _Transitions<S, I> _controller;
+  final int _generation;
   final Set<String> _visible;
-  late final Set<String> _writable;
+  final Set<String> _writable;
   final _allowed = <String>{};
+
+  // Every item, in display order.
+  final Iterable<Item> Function(S state) _items;
 
   // The IDs an intent would change, read before applying it.
   final Iterable<String> Function(S state, I intent) _targets;
   final JsonMap Function(S state, Set<String> visible) _view;
-  late final StreamSubscription<Transition<S, I>> _subscription;
-  bool _closed = false;
+  bool _revoked = false;
 
   @override
   final String kind;
@@ -101,44 +111,59 @@ final class _ControllerGrant<S, I extends KataIntent> extends Grant {
   int get revision => _controller.revision;
 
   @override
-  bool get isClosed => _closed;
+  bool get isClosed =>
+      _revoked ||
+      _controller.isDisposed ||
+      _generation != _controller._generation;
 
   @override
   List<String> get intents => List.unmodifiable(_allowed);
 
   @override
-  List<String> get writable => List.unmodifiable(_writable);
+  List<String> get writable => List.unmodifiable([
+    if (!isClosed)
+      for (final item in _items(_controller.state))
+        if (item.enabled && _writable.contains(item.id)) item.id,
+  ]);
 
   @override
-  JsonMap view() => _view(_controller.state, _visible);
+  JsonMap view() {
+    if (isClosed) {
+      throw StateError('The $kind grant is closed');
+    }
+    return _view(_controller.state, _visible);
+  }
 
   @override
   ResultCode apply(KataIntent intent, {required int revision}) {
-    if (_closed) {
+    if (isClosed) {
       return ResultCode.revoked;
     }
-    if (intent is! I || !_allowed.contains(intent.type)) {
+    if (intent is! I) {
+      return ResultCode.denied;
+    }
+
+    final rejection = _rejection(intent, revision: revision);
+    if (rejection != null) {
+      return _controller._rejectAsAgent(intent, rejection);
+    }
+    final result = _controller._applyAsAgent(intent);
+    return result == ResultCode.unknown ? ResultCode.denied : result;
+  }
+
+  ResultCode? _rejection(I intent, {required int revision}) {
+    if (!_allowed.contains(intent.type)) {
       return ResultCode.denied;
     }
     if (revision != _controller.revision) {
       return ResultCode.stale;
     }
     final targets = _targets(_controller.state, intent);
-    if (!targets.every(_writable.contains)) {
-      return ResultCode.denied;
-    }
-    final result = _controller._applyAsAgent(intent);
-    return result == ResultCode.unknown ? ResultCode.denied : result;
+    return targets.every(_writable.contains) ? null : ResultCode.denied;
   }
 
   @override
-  void revoke() {
-    if (_closed) {
-      return;
-    }
-    _closed = true;
-    unawaited(_subscription.cancel());
-  }
+  void revoke() => _revoked = true;
 }
 
 JsonMap _choiceJson(Choice item, Set<String> selected) => {

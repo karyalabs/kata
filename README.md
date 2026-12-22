@@ -144,9 +144,11 @@ Keep the controller and full event stream in trusted app code. Give the
 agent access only to the operations and projects it needs.
 
 For a queued or serialized action, put grants in an `AgentSession` from
-`package:kata/agent.dart` ([RFC 0008](docs/0008-interaction-contract.md#agent-grants)).
+`package:kata/agent.dart`, as the [lab](example/lib/selection_lab.dart) does.
 It checks the session and the revision of every request, pages large
-views and applies batches.
+views and applies batches. See [agent sessions](docs/0004-agent-sessions.md)
+for trust and retries, and [RFC 0008](docs/0008-interaction-contract.md#agent-grants)
+for the message format.
 
 ### Updating a list
 
@@ -184,7 +186,7 @@ the same title focused. The next arrow follows the new positions.
 
 | Directory | Responsibility |
 | --- | --- |
-| [kata](packages/kata/lib/kata.dart) | Selection and picker rules, immutable snapshots, events and revocable ports. Pure Dart; its only dependency is the pure Dart [kiso](https://github.com/karyalabs/kiso) base package. |
+| [kata](packages/kata/lib/kata.dart) | Selection and picker rules, immutable snapshots, events and revocable agent grants. Pure Dart; its only dependency is the pure Dart [kiso](https://github.com/karyalabs/kiso) base package. |
 | [inspection](packages/kata/lib/inspection.dart) | Opt-in local diagnostics with bounded history. [Inspect a controller](docs/0003-inspection.md). |
 | [kata_flutter](packages/kata_flutter/lib/kata_flutter.dart) | Keyboard, pointer, focus and accessibility bindings. Supply a row builder without importing Material or Cupertino. |
 | [example](example/lib/main.dart) | The interaction lab, its visual design and an inspector showing the last four events. |

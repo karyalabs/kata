@@ -1,4 +1,3 @@
-import 'package:kata/agent.dart';
 import 'package:kata/kata.dart';
 import 'package:test/test.dart';
 
@@ -18,12 +17,7 @@ void main() {
         Choice('orbit', 'Orbit'),
       ]);
       addTearDown(list.dispose);
-      final agent = SelectionSession(
-        list,
-        visible: ['orbit'],
-        writable: ['orbit'],
-      );
-      addTearDown(agent.revoke);
+      final agent = list.grant(visible: ['orbit'], writable: ['orbit']);
       final events = <SelectionTransition>[];
       final subscription = list.transitions.listen(events.add);
       addTearDown(subscription.cancel);
@@ -34,9 +28,10 @@ void main() {
       for (final selected in [true, false]) {
         final revision = list.state.revision;
         if (origin == Origin.agent) {
-          final offer = agent.snapshot().items.single.request!;
-          expect(offer.selected, selected);
-          expect(agent.apply(offer.toJson()), ResultCode.changed);
+          final intent = selected
+              ? const Select('orbit')
+              : const Deselect('orbit');
+          expect(agent.apply(intent, revision: revision), ResultCode.changed);
         } else {
           final target = origin == Origin.keyboard
               ? list.state.active
@@ -46,7 +41,6 @@ void main() {
 
         expect(list.state.revision, revision + 1);
         expect(list.state.selected.contains('orbit'), selected);
-        expect(agent.snapshot().items.single.selected, selected);
         expect(events.last.origin, origin);
         expect(
           events.last.intent,

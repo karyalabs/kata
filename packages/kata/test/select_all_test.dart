@@ -66,46 +66,6 @@ void main() {
     expect(events.last.before, same(events.last.after));
   });
 
-  test('scoped no-ops preserve a range and still report each attempt', () {
-    list.apply(const MoveActive(by: 1, extend: true));
-    final before = list.state;
-    final port = SelectionPort(
-      list,
-      visible: ['atlas', 'mesa'],
-      writable: ['atlas', 'mesa'],
-    );
-    final events = <SelectionTransition>[];
-    final subscription = list.transitions.listen(events.add);
-    addTearDown(subscription.cancel);
-
-    for (final (id, selected) in [('atlas', true), ('mesa', false)]) {
-      expect(
-        port.setSelected(id, selected: selected, revision: before.revision),
-        ResultCode.unchanged,
-      );
-    }
-    expect(list.state, same(before));
-    expect(events.map((event) => event.intent), [
-      isA<Select>(),
-      isA<Deselect>(),
-    ]);
-    for (final event in events) {
-      expect(event.origin, Origin.agent);
-      expect(event.result, ResultCode.unchanged);
-      expect(event.before, same(before));
-      expect(event.after, same(before));
-    }
-
-    expect(
-      port.setSelected('atlas', selected: true, revision: before.revision - 1),
-      ResultCode.stale,
-    );
-    expect(
-      port.setSelected('orbit', selected: true, revision: before.revision),
-      ResultCode.denied,
-    );
-  });
-
   test('select all applies only to the current collection', () {
     list.apply(const SelectAll());
     list.replaceItems(const [..._projects, Choice('nova', 'Nova')]);
@@ -115,24 +75,6 @@ void main() {
     expect(list.apply(const SelectAll()), ResultCode.unchanged);
     expect(list.state.selected, isEmpty);
     expect(list.state.active, isNull);
-  });
-
-  test('bulk selection is local to the app', () {
-    final port = SelectionPort(list, visible: ['atlas'], writable: ['atlas']);
-    final offer = port.read();
-    expect(offer.items.single.action, isA<Select>());
-    expect(
-      () => list.apply(const SelectAll(), origin: Origin.agent),
-      throwsArgumentError,
-    );
-    expect(list.state.selected, isEmpty);
-
-    list.apply(const SelectAll());
-    expect(
-      port.setSelected('atlas', selected: false, revision: offer.revision),
-      ResultCode.stale,
-    );
-    expect(port.read().items.single.action, isA<Deselect>());
   });
 
   test('inspection offers one list action only while eligible rows exist', () {

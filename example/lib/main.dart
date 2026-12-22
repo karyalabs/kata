@@ -213,8 +213,7 @@ class _WorkbenchState extends State<Workbench> {
         rule,
         const SizedBox(height: 22),
         Text(lab.agentLabel, style: heading(21)),
-        for (final item in lab.agentView.items)
-          label(item.label, item.description),
+        for (final item in lab.agentView) label(item.label, item.description),
         const SizedBox(height: 8),
         Semantics(liveRegion: true, child: Text(lab.status, style: muted)),
         const SizedBox(height: 16),

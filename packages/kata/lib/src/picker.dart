@@ -463,6 +463,7 @@ final class PickerController
       this,
       kind: 'picker',
       itemsKey: 'results',
+      items: (state) => state.items,
       family: _pickerIntentTypes,
       intents: intents,
       visible: visible,
