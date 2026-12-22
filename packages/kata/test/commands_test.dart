@@ -64,4 +64,26 @@ void main() {
     );
     expect(performed, ['tile.refresh']);
   });
+
+  test('should run what an agent commits in a palette it was granted', () {
+    final palette = commands.palette();
+    final grant = palette.grant(
+      visible: ['tile.refresh'],
+      writable: ['tile.refresh'],
+    );
+    grant.apply(const OpenPicker(), revision: palette.revision);
+
+    expect(
+      grant.apply(const Commit('board.edit'), revision: palette.revision),
+      ResultCode.denied,
+    );
+    expect(
+      grant.apply(const Commit('tile.refresh'), revision: palette.revision),
+      ResultCode.changed,
+    );
+    expect(performed, ['tile.refresh']);
+
+    palette.dispose();
+    expect(commands.replaceCommands(const []), ResultCode.changed);
+  });
 }

@@ -164,13 +164,20 @@ final class Commands
       return _emit(before, null, Origin.app, ResultCode.unchanged);
     }
     _state = CommandsState._(next, before.revision + 1, before.lastRun);
-    // Palette observers hear of the new commands first.
-    _closeGrants();
     final choices = [for (final command in next) command._choice];
-    for (final palette in _palettes) {
-      palette.replaceItems(choices);
-    }
-    return _emit(before, null, Origin.app, ResultCode.changed);
+    return _emit(
+      before,
+      null,
+      Origin.app,
+      ResultCode.changed,
+      updateDependents: () {
+        for (final palette in [..._palettes]) {
+          if (!palette.isDisposed) {
+            palette.replaceItems(choices);
+          }
+        }
+      },
+    );
   }
 
   /// A command-mode picker over these commands. Committing a result runs
@@ -184,10 +191,17 @@ final class Commands
     _palettes.add(picker);
     picker.transitions.listen((event) {
       final id = event.committed;
-      if (id != null && !isDisposed) {
-        apply(RunCommand(id), origin: event.origin);
+      if (id == null || isDisposed) {
+        return;
       }
-    });
+      final run = RunCommand(id);
+      if (event.origin == Origin.agent) {
+        // The palette's grant has already allowed this commit.
+        _applyAsAgent(run);
+      } else {
+        apply(run, origin: event.origin);
+      }
+    }, onDone: () => _palettes.remove(picker));
     return picker;
   }
 
@@ -221,7 +235,7 @@ final class Commands
     if (isDisposed) {
       return;
     }
-    for (final palette in _palettes) {
+    for (final palette in [..._palettes]) {
       if (!palette.isDisposed) {
         palette.dispose();
       }

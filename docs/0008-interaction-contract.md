@@ -25,6 +25,8 @@ abstract interface class Interaction<S, I extends KataIntent> {
 - Host data changes (`replaceItems`, `FocusGraph.replace`,
   `Arrangement.replaceTiles`) are methods, not intents. Their transitions
   carry a null intent.
+- An attempt made by an observer of another attempt, on any controller,
+  names it in `Transition.cause`.
 - Results are kiso's `ResultCode`s, shared with tagflow and seisei.
 
 `SelectionController`, `PickerController`, `GroupedCursor`, `FocusGraph` and
@@ -150,3 +152,88 @@ host performs the effect when it sees the accepted transition. `palette()`
 returns a command-mode `PickerController` whose commits run commands, and
 `grant(allowed:)` lets an agent run a named subset. Changing availability
 goes through `replaceCommands`, which updates palettes and closes grants.
+
+## Recording and replay
+
+`package:kata/recording.dart` records what happened on several named
+controllers and replays it: a test that a session still behaves the same, a
+demo, or a bug report. It is pure Dart and a separate import.
+
+```dart
+import 'dart:convert';
+
+import 'package:kata/kata.dart';
+import 'package:kata/recording.dart';
+
+Commands createCommands() => Commands(const [
+  Command('tile.refresh', 'Refresh tile'),
+  Command('board.edit', 'Edit board'),
+]);
+
+void main() {
+  final commands = createCommands();
+  final palette = commands.palette();
+  final recorder = KataRecorder({'commands': commands, 'palette': palette});
+  palette
+    ..apply(const OpenPicker(), origin: Origin.keyboard)
+    ..apply(const Search('edit'), origin: Origin.keyboard)
+    ..apply(const Commit(), origin: Origin.keyboard);
+  final saved = jsonEncode(kataRecordingFormat.encode(recorder.stop()));
+
+  final recording = kataRecordingFormat.decode(jsonDecode(saved)).body;
+  final fresh = createCommands();
+  final report = replay(recording, {
+    'commands': fresh,
+    'palette': fresh.palette(),
+  });
+  print(report.isMatch); // true
+  print(fresh.state.lastRun); // board.edit
+}
+```
+
+**Steps and effects.** A step holds the controller's name, the intent, the
+origin, the result and the time since the start. The commit above also ran a
+command, which is an attempt on `commands`. Kata knows the cause, so the
+recording nests the run under the commit as an effect:
+
+```json
+{"controller": "palette",
+ "intent": {"type": "picker.commit", "id": "board.edit"},
+ "origin": "keyboard", "result": "changed", "elapsedMicros": 2150000,
+ "effects": [{"controller": "commands",
+   "intent": {"type": "commands.run", "id": "board.edit"},
+   "origin": "keyboard", "result": "changed", "elapsedMicros": 2150000}]}
+```
+
+Replay applies only top-level steps and checks that their effects follow, so
+the command runs once. The fresh controllers must therefore be connected as
+the originals were; a missing or extra effect is a divergence. If the
+palette is not recorded, the run is a step of its own and is applied. Work
+that an observer starts after an `await` has no cause and is also a step of
+its own, so disconnect such observers during a replay.
+
+**Comparing.** `replay` returns a `ReplayReport` with every step as
+matched, diverged or skipped, and `divergences` with the expected and actual
+attempt. `KataReplayer` takes one `step()` at a time. Kata has no timers: a
+demo reads `next`, waits as long as it likes and steps.
+
+**What replay cannot repeat by itself.**
+
+- *Host changes* have a null intent, and the new data is not in the
+  recording. The host repeats them in `onHostChange`; without it they are
+  skipped, and the report is not a match.
+- *Agent steps* run as `Origin.app`, shown by `ReplayedStep.ranAsApp`. The
+  replay is trusted host code without the agent's grant, and `Origin.agent`
+  outside a grant still throws. `UpdateMembership` exists only in a grant,
+  so replay makes one for exactly its IDs and closes it. Requests that a
+  grant refused never reached a controller and are not recorded.
+- *The starting state* is the host's to save, for example with
+  `kataArrangementFormat`.
+
+**Bounds.** `KataRecorder(maxSteps:)` keeps the newest steps and counts the
+others in `dropped`. The state such a recording starts from is unknown, so
+`isComplete` is false and replaying it throws `ArgumentError`.
+
+**Privacy.** Inspection leaves IDs out; a recording cannot. It holds item
+IDs, selections and search text in full. Record only when the person knows
+about it, and review a recording before it leaves the device.

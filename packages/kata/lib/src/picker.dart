@@ -470,7 +470,11 @@ final class PickerController
       writable: writable,
       targets: (state, intent) => switch (intent) {
         OpenPicker() || DismissPicker() || Search() || MoveActive() => const [],
-        Commit(:final id) => [?(id ?? state.active)],
+        // A single picker replaces the selection it had.
+        Commit(:final id) => {
+          ?(id ?? state.active),
+          if (mode == PickerMode.single) ...state.selected,
+        },
         RemoveTag(:final id) => [id],
         SetSelection(:final ids) => {...ids, ...state.selected},
       },

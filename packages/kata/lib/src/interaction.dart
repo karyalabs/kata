@@ -98,6 +98,7 @@ final class Transition<S, I extends KataIntent> {
     this.intent,
     required this.origin,
     required this.result,
+    this.cause,
   });
 
   final S before;
@@ -107,7 +108,18 @@ final class Transition<S, I extends KataIntent> {
   final I? intent;
   final Origin origin;
   final ResultCode result;
+
+  /// The transition whose observers made this attempt, such as the palette
+  /// commit behind a [RunCommand]. Null for an attempt made on its own.
+  ///
+  /// Follows synchronous work only: after an `await`, an observer's
+  /// attempts have no cause.
+  final Transition<Object?, KataIntent>? cause;
 }
+
+// The transition being delivered, on any controller. Delivery is
+// synchronous, so its observers made every attempt that happens meanwhile.
+Transition<Object?, KataIntent>? _delivering;
 
 /// Shared bookkeeping for [Interaction]s: revision, synchronous transitions,
 /// the observer write guard and disposal.
@@ -165,22 +177,34 @@ mixin _Transitions<S, I extends KataIntent> {
     }
   }
 
-  ResultCode _emit(S before, I? intent, Origin origin, ResultCode result) {
+  /// Delivers one transition. [updateDependents] writes to controllers that
+  /// mirror this one, so their transitions name this one as the cause.
+  ResultCode _emit(
+    S before,
+    I? intent,
+    Origin origin,
+    ResultCode result, {
+    void Function()? updateDependents,
+  }) {
     if (intent == null && result == ResultCode.changed) {
       _closeGrants();
     }
+    final cause = _delivering;
+    final transition = Transition(
+      before: before,
+      after: state,
+      intent: intent,
+      origin: origin,
+      result: result,
+      cause: cause,
+    );
     _notifying = true;
+    _delivering = transition;
     try {
-      _transitions.add(
-        Transition(
-          before: before,
-          after: state,
-          intent: intent,
-          origin: origin,
-          result: result,
-        ),
-      );
+      updateDependents?.call();
+      _transitions.add(transition);
     } finally {
+      _delivering = cause;
       _notifying = false;
     }
     return result;

@@ -188,6 +188,7 @@ the same title focused. The next arrow follows the new positions.
 | --- | --- |
 | [kata](packages/kata/lib/kata.dart) | Selection and picker rules, immutable snapshots, events and revocable agent grants. Pure Dart; its only dependency is the pure Dart [kiso](https://github.com/karyalabs/kiso) base package. |
 | [inspection](packages/kata/lib/inspection.dart) | Opt-in local diagnostics with bounded history. [Inspect a controller](docs/0003-inspection.md). |
+| [recording](packages/kata/lib/recording.dart) | Record a session across controllers as JSON and [replay it](docs/0008-interaction-contract.md#recording-and-replay) for tests, demos and bug reports. |
 | [kata_flutter](packages/kata_flutter/lib/kata_flutter.dart) | Keyboard, pointer, focus and accessibility bindings. Supply a row builder without importing Material or Cupertino. |
 | [example](example/lib/main.dart) | The interaction lab, its visual design and an inspector showing the last four events. |
 

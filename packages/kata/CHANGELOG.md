@@ -56,3 +56,16 @@ Unreleased development snapshot.
   transition, like any other attempt. A page cursor is bound to its grant.
 - Add `InteractionInspector.watch`, which inspects any `Interaction` by
   intent wire type, origin, result and revision.
+- Add `package:kata/recording.dart`: `KataRecorder` records every attempt
+  on several named controllers, `kataRecordingFormat` (`kata.recording`
+  version 1) saves the `KataRecording`, and `replay` or a step-by-step
+  `KataReplayer` applies it to fresh controllers and reports divergences.
+  A recording holds IDs and search text.
+- Add `Transition.cause`: the transition whose observers made this attempt,
+  such as the palette commit behind a `RunCommand`. A palette updated by
+  `Commands.replaceCommands` now names the registry's change as its cause,
+  and its observers can no longer write to the registry during that change.
+
+Earlier checkouts with exhaustive switches on `SelectionAction` need a
+`replace` case. Use `replaceItems` for collection updates and review scope
+before issuing fresh ports after a change.
