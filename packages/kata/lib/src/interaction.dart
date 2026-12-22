@@ -167,17 +167,8 @@ mixin _Transitions<S, I extends KataIntent> {
       return;
     }
     _grabbedThrough = null;
-    if (_grabbedBy != Origin.agent) {
-      return;
-    }
-    // Follows from the closed grant and from no other attempt, so a replay,
-    // which has grants of its own, repeats it.
-    final cause = _delivering;
-    _delivering = null;
-    try {
+    if (_grabbedBy == Origin.agent) {
       _applyAsAgent(const Cancel() as I);
-    } finally {
-      _delivering = cause;
     }
   }
 

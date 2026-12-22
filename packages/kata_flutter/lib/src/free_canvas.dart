@@ -79,7 +79,7 @@ final class FreeCanvasActionLabels {
 ///   Escape cancels. Other keys reach ancestors.
 /// - **Screen readers.** Each item is one node, labelled by
 ///   [itemSemanticLabel]. While [editable] its content is not read; otherwise
-///   it is read after the label and its controls can be used. Actions pick up,
+///   it is read and its controls can be used. Actions pick up,
 ///   move, scale, drop and cancel. While nothing is grabbed, a move or
 ///   scale action is a whole change: it grabs, moves and drops, and one
 ///   sentence says where the item landed.
@@ -125,7 +125,8 @@ class KataFreeCanvas extends StatefulWidget {
 
   /// The spoken label of an item. Defaults to [FreeItem.label]. Use it to
   /// add what the item shows, since item content is not read while
-  /// [editable].
+  /// [editable]. Otherwise the content speaks for itself: there is no default
+  /// label, and one given here is read before the content.
   final String Function(BuildContext context, FreeItem item)? itemSemanticLabel;
 
   /// Host actions for an item's semantics node, such as Remove, offered
@@ -138,7 +139,8 @@ class KataFreeCanvas extends StatefulWidget {
 
   /// Opens or uses an enabled item: a tap, Enter, or a screen reader's double
   /// tap. Space still grabs, and while an item is grabbed Enter drops it.
-  /// Works when not [editable] too, where Space also activates.
+  /// Works when not [editable] too, where Space also activates. Does nothing
+  /// while a person holds an item.
   final ValueChanged<FreeItem>? onActivate;
 
   /// Names of the canvas's own actions. English by default.
@@ -393,7 +395,9 @@ class _KataFreeCanvasState extends State<KataFreeCanvas>
     host: this,
     item: item,
     turn: turn,
-    label: widget.itemSemanticLabel?.call(context, item) ?? item.label,
+    label:
+        widget.itemSemanticLabel?.call(context, item) ??
+        (widget.editable ? item.label : null),
     actions: {
       ..._actionsFor(item),
       ...?widget.itemSemanticActions?.call(context, item),

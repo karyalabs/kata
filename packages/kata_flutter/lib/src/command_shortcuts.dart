@@ -75,15 +75,46 @@ class KataCommandShortcuts extends StatelessWidget {
           onInvoke: (intent) => intent.open(),
         ),
       },
-      child: Focus(
-        autofocus: autofocus,
-        canRequestFocus: autofocus,
-        skipTraversal: true,
-        includeSemantics: false,
-        child: child,
-      ),
+      child: autofocus ? _LastAutofocus(child: child) : child,
     ),
   );
+}
+
+/// Takes focus if nothing inside asked for it.
+class _LastAutofocus extends StatefulWidget {
+  const _LastAutofocus({required this.child});
+
+  final Widget child;
+
+  @override
+  State<_LastAutofocus> createState() => _LastAutofocusState();
+}
+
+class _LastAutofocusState extends State<_LastAutofocus> {
+  final _node = FocusNode(debugLabel: 'Kata shortcuts', skipTraversal: true);
+
+  @override
+  void initState() {
+    super.initState();
+    // The first to ask gets it, and a text field asks after its first frame.
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      scheduleMicrotask(() {
+        if (mounted) {
+          FocusScope.of(context).autofocus(_node);
+        }
+      });
+    });
+  }
+
+  @override
+  void dispose() {
+    _node.dispose();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) =>
+      Focus(focusNode: _node, includeSemantics: false, child: widget.child);
 }
 
 // The intents carry all their action needs. The innermost Actions widget

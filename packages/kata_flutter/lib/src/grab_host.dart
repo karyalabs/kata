@@ -404,7 +404,8 @@ class _GrabItem extends StatefulWidget {
   /// This item's place in the reading order.
   final int turn;
 
-  final String label;
+  /// Null when the content says it all.
+  final String? label;
   final Map<CustomSemanticsAction, VoidCallback> actions;
   final Widget Function(BuildContext context, FocusNode focus) builder;
 
@@ -438,20 +439,26 @@ class _GrabItemState extends State<_GrabItem> {
     final _GrabItem(:host, :item, :label, :actions) = widget;
     final turn = widget.turn.toDouble();
     final canFocus = _focus.canRequestFocus;
-    final activate = item.enabled ? host.activationOf(item) : null;
-    final content = widget.builder(context, _focus);
+    final editable = host.editableOf(host.widget);
+    // A tap must not open something behind an item that is held.
+    final activate = item.enabled && host.heldByPerson == null
+        ? host.activationOf(item)
+        : null;
     return FocusTraversalOrder(
       order: NumericFocusOrder(turn),
       child: Semantics(
         sortKey: OrdinalSortKey(turn),
         container: true,
-        excludeSemantics: host.editableOf(host.widget),
+        excludeSemantics: editable,
         button: activate == null ? null : true,
         onTap: activate,
         label: label,
         enabled: item.enabled,
         focusable: canFocus,
-        focused: canFocus ? _focus.hasFocus : null,
+        // Controls inside report their own focus when they are read.
+        focused: canFocus
+            ? (editable ? _focus.hasFocus : _focus.hasPrimaryFocus)
+            : null,
         onFocus: canFocus ? _focus.requestFocus : null,
         customSemanticsActions: actions,
         child: Focus(
@@ -459,14 +466,12 @@ class _GrabItemState extends State<_GrabItem> {
           includeSemantics: false,
           onKeyEvent: (node, event) => host.onKey(item, node, event),
           onFocusChange: (_) => setState(() {}),
-          child: activate == null
-              ? content
-              : GestureDetector(
-                  behavior: HitTestBehavior.opaque,
-                  excludeFromSemantics: true,
-                  onTap: activate,
-                  child: content,
-                ),
+          child: GestureDetector(
+            behavior: HitTestBehavior.opaque,
+            excludeFromSemantics: true,
+            onTap: activate,
+            child: widget.builder(context, _focus),
+          ),
         ),
       ),
     );

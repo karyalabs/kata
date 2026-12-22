@@ -90,7 +90,6 @@ Widget rowsOf(
   Key? key,
   bool editable = true,
   ValueChanged<ArrangementTile>? onActivate,
-  String? label,
   Widget? child,
 }) => KataArrangementGrid(
   key: key,
@@ -99,7 +98,6 @@ Widget rowsOf(
   gap: 0,
   editable: editable,
   onActivate: onActivate,
-  tileSemanticLabel: label == null ? null : (_, _) => label,
   tileBuilder: (_, tile, {required focused, required grabbed, proposal}) =>
       child ?? Text(tile.label),
 );
@@ -464,6 +462,9 @@ void main() {
     // Space still picks it up, and Enter then puts it down.
     await tester.sendKeyEvent(LogicalKeyboardKey.space);
     expect(list.state.grabbed, '0');
+    await tester.pump();
+    await tester.tap(find.text('Item 1'));
+    expect(opened, ['1', '1', '0'], reason: 'nothing opens over a held tile');
     await tester.sendKeyEvent(LogicalKeyboardKey.enter);
     expect(list.state.grabbed, isNull);
 
@@ -492,12 +493,7 @@ void main() {
       builder: (_, _) => Column(
         children: [
           for (final (index, list) in lists.indexed)
-            rowsOf(
-              list,
-              editable: editable,
-              label: 'Board $index',
-              child: index == 0 ? light : const SizedBox(),
-            ),
+            rowsOf(list, editable: editable, child: index == 0 ? light : null),
         ],
       ),
     );
@@ -512,8 +508,34 @@ void main() {
         for (final node in tester.semantics.simulatedAccessibilityTraversal())
           node.label,
       ],
-      ['Board 0', 'Light', 'Board 1'],
+      ['', 'Light', 'Item 0'],
     );
+  });
+
+  testWidgets('should finish a drag while the host changes what a tap does', (
+    tester,
+  ) async {
+    final list = listOf(3);
+    addTearDown(list.dispose);
+    await tester.pumpWidget(
+      WidgetsApp(
+        color: const Color(0xffffffff),
+        builder: (_, _) => StreamBuilder(
+          stream: list.transitions,
+          builder: (_, _) => rowsOf(
+            list,
+            onActivate: list.state.grabbed == null ? (_) {} : null,
+          ),
+        ),
+      ),
+    );
+    final gesture = await longPress(tester, const Offset(10, 10));
+    await tester.pump();
+    await gesture.moveBy(const Offset(0, 100));
+    await gesture.up();
+    expect(list.state.grabbed, isNull);
+    expect(list.state.tiles[1].id, '0');
+    await tester.pumpAndSettle();
   });
 
   testWidgets('should announce a move made by a button', (tester) async {

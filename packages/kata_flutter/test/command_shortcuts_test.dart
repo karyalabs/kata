@@ -45,6 +45,35 @@ void main() {
     expect(removeHandled, isFalse);
   });
 
+  testWidgets('should leave focus to a field that asks for it', (tester) async {
+    final commands = Commands(const []);
+    final focus = FocusNode();
+    final text = TextEditingController();
+    addTearDown(commands.dispose);
+    addTearDown(focus.dispose);
+    addTearDown(text.dispose);
+    await tester.pumpWidget(
+      WidgetsApp(
+        color: const Color(0xffffffff),
+        builder: (_, _) => KataCommandShortcuts(
+          commands: commands,
+          bindings: const {},
+          autofocus: true,
+          child: EditableText(
+            controller: text,
+            focusNode: focus,
+            autofocus: true,
+            style: const TextStyle(),
+            cursorColor: const Color(0xff000000),
+            backgroundCursorColor: const Color(0xff000000),
+          ),
+        ),
+      ),
+    );
+    await tester.pump();
+    expect(focus.hasFocus, isTrue);
+  });
+
   testWidgets('should run each nested shortcut in its own registry', (
     tester,
   ) async {

@@ -306,6 +306,14 @@ void main() {
 
     expect(cursorAfterSearch(hidden: 'Picnic'), 'report');
     expect(cursorAfterSearch(hidden: 'Salary cuts'), 'report');
+
+    // A person keeps a cursor when the agent finds nothing it can see.
+    final picker = PickerController(const [Choice('atlas', 'Atlas')]);
+    addTearDown(picker.dispose);
+    picker.grant(visible: const [])
+      ..apply(const OpenPicker(), revision: 0)
+      ..apply(const Search('at'), revision: 1);
+    expect(picker.state.active, 'atlas');
   });
 
   test('should give hidden, unknown and read-only IDs the same denial', () {

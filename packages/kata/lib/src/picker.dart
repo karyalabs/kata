@@ -609,7 +609,9 @@ final class PickerController
     final index = matches.indexWhere(
       (item) => item.enabled && seen.contains(item.id),
     );
-    return index < 0 ? null : index;
+    // With nothing to show the agent, its view has no cursor either way, and
+    // the person keeps theirs.
+    return index < 0 ? cursor : index;
   }
 
   ({List<Choice> matches, int activeIndex, int? firstEnabled})

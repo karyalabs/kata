@@ -283,6 +283,12 @@ demo reads `next`, waits as long as it likes and steps.
   the original grant refused as `denied`, `stale` or `unavailable` never
   changed anything. They are recorded and skipped, which does not count
   against `isMatch` unless something recorded reacted to one.
+- *What a grant hid* is not in the recording. An agent's search puts the
+  cursor on a match that agent could see, and replay can see them all. A
+  `Commit` still names its choice, so the selection comes out the same.
+- *Revoking a grant* from an observer, such as a command that stops the
+  agent, cannot reach the grants replay makes. The cancelled grab is reported
+  as a missing effect.
 - *The starting state* is the host's to save, for example with
   `kataArrangementFormat`.
 

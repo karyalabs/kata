@@ -49,11 +49,13 @@ final class ReplayedStep {
 // request could succeed, so a replay leaves it out.
 bool _isRefusedByGrant(RecordedStep step) =>
     step.origin == Origin.agent &&
-    const {
-      ResultCode.denied,
-      ResultCode.stale,
-      ResultCode.unavailable,
-    }.contains(step.result);
+    (const {
+          ResultCode.denied,
+          ResultCode.stale,
+          ResultCode.unavailable,
+        }.contains(step.result) ||
+        // What a grant answers when the cursor is on a hidden choice.
+        (step.intent == const Commit() && step.result == ResultCode.unchanged));
 
 /// What a replay has shown so far.
 final class ReplayReport {
