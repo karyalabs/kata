@@ -18,7 +18,8 @@ Unreleased development snapshot.
   announcing where each one lands.
 - In all three, set `editable: false` to show without changing, and a grab the
   widget can no longer finish is cancelled. The grid and the canvas scroll the
-  page when a drag nears its edge or a key moves an item out of view, and a
+  page when a drag nears its edge or a key moves an item out of view, also
+  from inside a list that does not scroll itself, and a
   drag announces only its grab and its end.
 - Add `KataCommandShortcuts`, which runs `Commands` from host-bound keys and
   can open a command palette. Nested ones each keep to their own registry.

@@ -155,10 +155,7 @@ final class _ControllerGrant<S, I extends KataIntent> extends Grant {
     if (rejection != null) {
       return _controller._rejectAsAgent(intent, rejection);
     }
-    final result = _controller._applyAsAgent(intent);
-    if (intent is Grab && result == ResultCode.changed) {
-      _controller._grabbedThrough = this;
-    }
+    final result = _controller._applyAsAgent(intent, this);
     return result == ResultCode.unknown ? ResultCode.denied : result;
   }
 
@@ -179,12 +176,8 @@ final class _ControllerGrant<S, I extends KataIntent> extends Grant {
 
   @override
   void revoke() {
-    final holds = !isClosed && identical(_controller._grabbedThrough, this);
     _revoked = true;
-    // An observer cannot write. The next grab then takes over instead.
-    if (holds && !_controller._notifying) {
-      _controller._releaseAgentGrab();
-    }
+    _controller._releaseClosedGrab();
   }
 }
 

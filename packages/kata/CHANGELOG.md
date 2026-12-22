@@ -77,7 +77,7 @@ Unreleased development snapshot.
   draw during a drag.
 - A person's grab or change now takes over what an agent holds, and an
   agent can no longer move, drop or cancel what a person holds. An agent's
-  grab ends with its grant. `ArrangementState` gains `grabbedBy`,
+  grab ends with its grant or session. `ArrangementState` gains `grabbedBy`,
   `placementOf(id)` and `state[id]`.
 - `ArrangementTile` gains `description`, and `Arrangement.list` keeps it.
 - `Interaction` gains `isDisposed`, and `dispose` is safe to call again on
@@ -85,7 +85,8 @@ Unreleased development snapshot.
 - Decoding accepts a whole number written as `1.0` for an integer field, and
   rejects a field that is present but null, as `KataIntent.schemas` does.
 - An agent can no longer find a hidden choice by searching a picker, or a
-  hidden item by dropping others on it.
+  hidden item by dropping others on it. A picker grant that adds
+  `MoveActive` can still count hidden matches.
 
 Earlier checkouts with exhaustive switches on `SelectionAction` need a
 `replace` case. Use `replaceItems` for collection updates and review scope

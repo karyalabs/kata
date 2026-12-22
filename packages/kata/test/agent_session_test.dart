@@ -472,6 +472,18 @@ void main() {
     expect(list.revision, 0);
   });
 
+  test('should let go of what an agent holds when its session expires', () {
+    final grant = board.grant(visible: ['weather'], writable: ['weather'])
+      ..apply(const Grab('weather'), revision: 0);
+    expect(board.state.grabbed, 'weather');
+
+    AgentSession(
+      grants: {'board': grant},
+      lifetime: Duration.zero,
+    ).page('board', limit: 1);
+    expect(board.state.grabbed, isNull);
+  });
+
   test('should update membership atomically around private rows', () {
     final list = projects();
     list.apply(const Toggle('secret'));

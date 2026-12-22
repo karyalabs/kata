@@ -302,8 +302,14 @@ class _KataArrangementGridState extends State<KataArrangementGrid>
     (drag.rows + (_isList ? 0 : drag.start.height)) * _pitch.height,
   );
 
+  // The tile under a mouse that is down. A finger has no Escape key, and a
+  // focus indicator would only distract it.
+  FocusNode? _mouseFocus;
+
   void _startDrag(String id, Offset pointer, {bool resizes = false}) {
     if (pickUp(id)) {
+      // Escape needs focus to cancel.
+      _mouseFocus?.requestFocus();
       startDrag(
         _TileDrag(
           id,
@@ -553,6 +559,8 @@ class _KataArrangementGridState extends State<KataArrangementGrid>
         // The recognizer says nothing when the system cancels a pointer
         // after the long press began.
         child: Listener(
+          onPointerDown: (event) => _mouseFocus =
+              event.kind == PointerDeviceKind.mouse ? focus : null,
           onPointerCancel: (_) => _endMove(id, const Cancel()),
           child: GestureDetector(
             behavior: HitTestBehavior.opaque,

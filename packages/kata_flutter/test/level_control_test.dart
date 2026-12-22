@@ -228,6 +228,45 @@ void main() {
     expect(spoken(tester), ['Treble set to 60%.']);
     await bass.up();
     expect(spoken(tester), ['Bass set to 50%.']);
+
+    // The second finger has no grab of its own, but its drag still ends
+    // when the host takes the item away.
+    final first = await tester.startGesture(const Offset(50, 150));
+    await first.moveBy(const Offset(0, -20));
+    final second = await tester.startGesture(const Offset(150, 150));
+    await second.moveBy(const Offset(0, -20));
+    await tester.pump();
+    expect(find.text('Treble grabbed'), findsOneWidget);
+    level.replaceItems([
+      level.state['Bass']!,
+      LevelItem(id: 'Treble', label: 'Treble', value: 0, enabled: false),
+    ]);
+    await tester.pump();
+    expect(find.text('Treble'), findsOneWidget);
+    await first.up();
+    await second.up();
+  });
+
+  testWidgets('should keep a drag that ends the grab of an agent', (
+    tester,
+  ) async {
+    final level = Level([
+      LevelItem(id: 'light', label: 'Light', value: 40, max: 100, step: 10),
+      LevelItem(id: 'fan', label: 'Fan', value: 0),
+    ])..apply(const Grab('fan'));
+    addTearDown(level.dispose);
+    await mountControl(tester, level);
+    final gesture = await startDrag(tester, const Offset(0, -20));
+    level.apply(const Drop());
+    level
+        .grant(visible: ['light'], writable: ['light'], intents: {Grab})
+        .apply(const Grab('light'), revision: level.revision);
+    expect(level.state.grabbed, 'light');
+
+    await gesture.moveBy(const Offset(0, -20));
+    await gesture.moveBy(const Offset(0, -20));
+    await gesture.up();
+    expect(level.state['light']!.value, 60);
   });
 
   testWidgets('should be read but not changed when it is not editable', (

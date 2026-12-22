@@ -135,7 +135,8 @@ final class LevelItem implements Item {
     if (value <= min) {
       return min;
     }
-    if (value >= max) {
+    // 49 * (1 / 49) falls just short of 1.
+    if (value >= max - math.min(_noise, step! / 2)) {
       return max;
     }
     // 3 * 0.1 is 0.30000000000000004. Take the short number if that is all
@@ -386,7 +387,8 @@ final class Level
     );
   }
 
-  /// Says a value in the host's words.
+  /// Says a value in the host's words. Only reads: it must not change this
+  /// level.
   final String Function(LevelItem item, double value)? describe;
 
   late LevelState _state;
@@ -448,11 +450,7 @@ final class Level
   }
 
   @override
-  void _releaseAgentGrab() {
-    if (_state.grabbedBy == Origin.agent) {
-      _applyAsAgent(const Cancel());
-    }
-  }
+  Origin? get _grabbedBy => _state.grabbedBy;
 
   @override
   ResultCode apply(LevelIntent intent, {Origin origin = Origin.app}) {

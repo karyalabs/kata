@@ -232,8 +232,27 @@ void main() {
     expect(board.state.grabbed, isNull, reason: 'its grant has closed');
   });
 
+  test('should end an agent grab when an observer revokes its grant', () {
+    final board = dashboard();
+    final grant = board.grant(visible: ['weather'], writable: ['weather']);
+    board.transitions.listen((event) {
+      if (event.intent is Nudge) {
+        grant.revoke();
+      }
+    });
+
+    grant
+      ..apply(const Grab('weather'), revision: board.revision)
+      ..apply(const Nudge(dy: 1), revision: board.revision);
+    expect(board.state.grabbed, isNull);
+    expect(board.apply(const Nudge(dx: 1)), ResultCode.unavailable);
+  });
+
   test('should refuse a move too far to add up', () {
-    final board = dashboard()..apply(const Grab('weather'));
+    final board = dashboard();
+    // An agent must not learn from this whether something hidden is held.
+    expect(board.apply(const Nudge(dx: 2000000000)), ResultCode.unavailable);
+    board.apply(const Grab('weather'));
     expect(board.apply(const Nudge(dx: 2000000000)), ResultCode.invalid);
     expect(board.apply(const Resize(dh: 2000000000)), ResultCode.invalid);
   });

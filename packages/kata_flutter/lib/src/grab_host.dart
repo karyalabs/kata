@@ -218,9 +218,7 @@ mixin _GrabHost<W extends StatefulWidget, D extends _Drag> on State<W> {
 
   void startDrag(D drag) {
     this.drag = drag;
-    if (Scrollable.maybeOf(context) case final scrollable?) {
-      _edgeScroll ??= _EdgeScroll(scrollable, onScroll: _onScroll);
-    }
+    _edgeScroll ??= _EdgeScroll(context, onScroll: _onScroll);
   }
 
   void moveDrag(Offset pointer) {

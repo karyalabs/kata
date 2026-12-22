@@ -195,7 +195,14 @@ class _KataLevelControlState extends State<KataLevelControl> {
     setState(() {});
 
     final id = widget.id;
-    if (event.before.grabbed == id && event.after.grabbed != id) {
+    // The end of an agent's grab does not stop a finger: a second finger's
+    // value may be what ended it.
+    final before = event.before;
+    final lost =
+        before.grabbed == id &&
+        before.grabbedBy != Origin.agent &&
+        event.after.grabbed != id;
+    if (lost || !(_item?.enabled ?? false)) {
       _dragStart = null;
     }
     if (event.intent case SetLevel(id: final set)

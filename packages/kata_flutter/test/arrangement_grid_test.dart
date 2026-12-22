@@ -1,4 +1,5 @@
-import 'package:flutter/gestures.dart' show kLongPressTimeout;
+import 'package:flutter/gestures.dart'
+    show PointerDeviceKind, kLongPressTimeout;
 import 'package:flutter/semantics.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter/widgets.dart';
@@ -336,6 +337,62 @@ void main() {
     expect(topOf(tester, 'low grabbed'), low - const Offset(0, 150));
     await gesture.up();
     await tester.pumpAndSettle();
+  });
+
+  testWidgets('should scroll the page around a list that does not scroll', (
+    tester,
+  ) async {
+    final list = listOf(8);
+    addTearDown(list.dispose);
+    await tester.pumpWidget(
+      WidgetsApp(
+        color: const Color(0xffffffff),
+        builder: (_, _) => SingleChildScrollView(
+          child: ListView(
+            shrinkWrap: true,
+            physics: const NeverScrollableScrollPhysics(),
+            children: [
+              KataArrangementGrid(
+                controller: list,
+                rowHeight: 100,
+                tileBuilder: (
+                  _,
+                  tile, {
+                  required focused,
+                  required grabbed,
+                  proposal,
+                }) => Text(tile.label),
+              ),
+            ],
+          ),
+        ),
+      ),
+    );
+
+    final gesture = await longPress(tester, const Offset(10, 10));
+    await gesture.moveTo(const Offset(10, 590));
+    await tester.pumpAndSettle();
+    await gesture.up();
+    expect(list.state.tiles.last.id, '0');
+    await tester.pumpAndSettle();
+  });
+
+  testWidgets('should cancel a mouse drag with Escape', (tester) async {
+    final arrangement = board();
+    addTearDown(arrangement.dispose);
+    await mountBoard(tester, arrangement);
+
+    final mouse = await tester.startGesture(
+      const Offset(210, 10),
+      kind: PointerDeviceKind.mouse,
+    );
+    await tester.pump(kLongPressTimeout + const Duration(milliseconds: 50));
+    await mouse.moveBy(const Offset(0, 100));
+    expect(arrangement.state.grabbed, 'inbox');
+    await tester.sendKeyEvent(LogicalKeyboardKey.escape);
+    await mouse.up();
+    expect(arrangement.state.grabbed, isNull);
+    expect(arrangement.state['inbox']!.placement.row, 0);
   });
 
   testWidgets('should scroll a tile moved by keys into view', (tester) async {

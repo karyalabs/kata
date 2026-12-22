@@ -505,11 +505,7 @@ final class FreeArrangement
   }
 
   @override
-  void _releaseAgentGrab() {
-    if (_state.grabbedBy == Origin.agent) {
-      _applyAsAgent(const Cancel());
-    }
-  }
+  Origin? get _grabbedBy => _state.grabbedBy;
 
   @override
   ResultCode apply(FreeArrangementIntent intent, {Origin origin = Origin.app}) {

@@ -102,6 +102,8 @@ void main() {
               max: math.pi,
               step: math.pi / 12,
             ),
+            // 49 of these fall just short of 1.
+            LevelItem(id: 'part', label: 'Part', value: 0, step: 1 / 49),
             LevelItem(
               id: 'price',
               label: 'Price',
@@ -112,10 +114,12 @@ void main() {
           ])
           ..apply(const StepLevel('tenths', 1))
           ..apply(const SetLevel('angle', -3.1))
-          ..apply(const StepLevel('price', 1));
+          ..apply(const StepLevel('price', 1))
+          ..apply(const StepLevel('part', 49));
     expect(controller.state.valueOf('tenths'), 0.3);
     expect(controller.state.valueOf('angle'), -math.pi);
     expect(controller.state.valueOf('price'), 284479.68);
+    expect(controller.state.valueOf('part'), 1);
 
     controller
       ..apply(const StepLevel('angle', 1))

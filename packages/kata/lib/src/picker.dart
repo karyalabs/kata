@@ -454,6 +454,9 @@ final class PickerController
   ///
   /// [OpenPicker], [DismissPicker], [Search] and [MoveActive] change no
   /// choice. A [Commit] without an ID targets the active choice.
+  ///
+  /// [MoveActive] is left out by default. It steps over hidden choices too,
+  /// so with [Search] it tells an agent how many of them match a query.
   Grant grant({
     required Iterable<String> visible,
     Iterable<String> writable = const [],

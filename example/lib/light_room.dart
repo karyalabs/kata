@@ -134,6 +134,7 @@ class LightRoom {
         final name = item.label.split(' ').first;
         return switch (result.code) {
           ResultCode.denied => '$name is yours, so denied.',
+          ResultCode.unavailable => 'You are holding $name, so it waited.',
           _ => '$name ${light.textFor(item, light.state.valueOf(id)!)}.',
         };
       }

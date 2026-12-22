@@ -89,6 +89,8 @@ final class AgentSession {
     }
     final limit = lifetime;
     if (limit != null && _age.elapsed >= limit) {
+      // Lets go of anything the agent still holds.
+      _revokeGrants();
       return ResultCode.expired;
     }
     return null;
@@ -391,6 +393,10 @@ final class AgentSession {
   void revoke() {
     _revoked = true;
     _age.stop();
+    _revokeGrants();
+  }
+
+  void _revokeGrants() {
     for (final grant in _grants.values) {
       grant.revoke();
     }

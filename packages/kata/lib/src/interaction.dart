@@ -139,22 +139,38 @@ mixin _Transitions<S, I extends KataIntent> {
 
   // Set only while a [Grant] applies an intent it has already scoped.
   bool _agentScoped = false;
+  Grant? _applyingFor;
 
-  ResultCode _applyAsAgent(I intent) {
+  ResultCode _applyAsAgent(I intent, [Grant? grant]) {
     _agentScoped = true;
+    _applyingFor = grant;
     try {
       return apply(intent, origin: Origin.agent);
     } finally {
       _agentScoped = false;
+      _applyingFor = null;
     }
   }
+
+  /// Who holds an item now, for controllers that can be grabbed.
+  Origin? get _grabbedBy => null;
 
   // The grant behind the latest agent grab.
   Grant? _grabbedThrough;
 
-  /// Cancels the current grab if an agent made it. Controllers without a
-  /// grab have nothing to do.
-  void _releaseAgentGrab() {}
+  /// Cancels an agent's grab once the grant it came through has closed. An
+  /// observer cannot write, so a grant it revokes is dealt with as soon as
+  /// the transition has been delivered.
+  void _releaseClosedGrab() {
+    final grant = _grabbedThrough;
+    if (grant == null || !grant.isClosed || _notifying || isDisposed) {
+      return;
+    }
+    _grabbedThrough = null;
+    if (_grabbedBy == Origin.agent) {
+      _applyAsAgent(const Cancel() as I);
+    }
+  }
 
   // Reports an agent request that its grant refused, so the host's log and
   // inspector show every attempt. The state stays as it is.
@@ -202,6 +218,9 @@ mixin _Transitions<S, I extends KataIntent> {
     if (intent == null && result == ResultCode.changed) {
       _closeGrants();
     }
+    if (intent is Grab && result.isAccepted) {
+      _grabbedThrough = _applyingFor;
+    }
     final cause = _delivering;
     final transition = Transition(
       before: before,
@@ -220,6 +239,7 @@ mixin _Transitions<S, I extends KataIntent> {
       _delivering = cause;
       _notifying = false;
     }
+    _releaseClosedGrab();
     return result;
   }
 

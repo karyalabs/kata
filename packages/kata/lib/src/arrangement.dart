@@ -547,11 +547,7 @@ final class Arrangement
   }
 
   @override
-  void _releaseAgentGrab() {
-    if (state.grabbedBy == Origin.agent) {
-      _applyAsAgent(const Cancel());
-    }
-  }
+  Origin? get _grabbedBy => state.grabbedBy;
 
   @override
   ResultCode apply(ArrangementIntent intent, {Origin origin = Origin.app}) {
@@ -562,7 +558,7 @@ final class Arrangement
       Grab(:final id) => _grab(id, origin),
       _ when _heldByPerson(before.grabbedBy, origin) => ResultCode.unavailable,
       Nudge(:final dx, :final dy) || Resize(dw: final dx, dh: final dy)
-          when _isTooFar(dx) || _isTooFar(dy) =>
+          when before.grabbed != null && (_isTooFar(dx) || _isTooFar(dy)) =>
         ResultCode.invalid,
       Nudge(:final dx, :final dy) => _nudge(dx: dx, dy: dy),
       Resize(:final dw, :final dh) => _resize(dw: dw, dh: dh),
