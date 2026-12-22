@@ -1,14 +1,18 @@
 import 'dart:async';
+import 'dart:math' as math;
 
 import 'package:flutter/foundation.dart'
     show TargetPlatform, defaultTargetPlatform, kDebugMode;
 import 'package:flutter/rendering.dart' show RenderOffstage;
+import 'package:flutter/semantics.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter/widgets.dart';
 import 'package:kata/inspection.dart';
 import 'package:kata/kata.dart';
 import 'package:kata/typeahead.dart';
 
+part 'src/arrangement_grid.dart';
+part 'src/command_shortcuts.dart';
 part 'src/debug_inspection.dart';
 part 'src/focus_region.dart';
 part 'src/focus_target.dart';

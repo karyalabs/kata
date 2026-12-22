@@ -47,3 +47,28 @@ itemSemanticLabel: (context, item) => saved.contains(item.id)
     ? strings.savedTitle(item.label)
     : item.label,
 ```
+
+## Arrange tiles
+
+`KataArrangementGrid` lays out an `Arrangement` on its column grid. Each
+tile is a focus stop: Space grabs it, arrows move it, Shift and arrows
+resize it, Space drops and Escape cancels. Long press and drag moves a tile
+by whole cells, and a `KataArrangementResizeHandle` in the tile resizes it.
+Screen readers get one node per tile with Move, Wider, Narrower, Taller,
+Shorter, Pick up, Drop and Cancel actions, and hear the arrangement's own
+announcement after each result.
+
+## Bind command shortcuts
+
+A `Command.shortcut` is display text. `KataCommandShortcuts` binds keys to
+command IDs and skips disabled commands, so their keys reach ancestors:
+
+```dart
+KataCommandShortcuts(
+  commands: commands,
+  bindings: {
+    'tile.refresh': SingleActivator(LogicalKeyboardKey.keyR, control: true),
+  },
+  child: board,
+)
+```
