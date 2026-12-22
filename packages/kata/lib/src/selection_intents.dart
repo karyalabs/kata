@@ -124,7 +124,7 @@ final class SetSelection extends SelectionIntent implements PickerIntent {
 }
 
 /// Set several memberships at once, leaving other rows, the active row and
-/// the range anchor alone. Scoped ports issue this for agents.
+/// the range anchor alone. Only a [Grant] can apply it.
 final class UpdateMembership extends SelectionIntent {
   UpdateMembership(Map<String, bool> values)
     : values = Map.unmodifiable(values);

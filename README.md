@@ -117,7 +117,7 @@ events inside the app. A DevTools extension is planned.
 
 ## Usage
 
-The same experiment works in pure Dart. Give the agent a port limited to
+The same experiment works in pure Dart. Give the agent a grant limited to
 Orbit. When the user selects Atlas, the revision changes and the agent's
 earlier request becomes stale.
 
@@ -129,11 +129,11 @@ void main() {
     Choice('atlas', 'Atlas'),
     Choice('orbit', 'Orbit'),
   ]);
-  final port = SelectionPort(projects, visible: ['orbit'], writable: ['orbit']);
-  final revision = port.snapshot()['revision']! as int;
+  final grant = projects.grant(visible: ['orbit'], writable: ['orbit']);
+  final revision = grant.revision;
 
   projects.apply(const Toggle('atlas'));
-  final result = port.setSelected('orbit', selected: true, revision: revision);
+  final result = grant.apply(const Select('orbit'), revision: revision);
   assert(result == ResultCode.stale);
   assert(projects.state.selected.single == 'atlas');
   projects.dispose();
@@ -143,8 +143,12 @@ void main() {
 Keep the controller and full event stream in trusted app code. Give the
 agent access only to the operations and projects it needs.
 
-For a queued or serialized action, use a [versioned selection session](docs/0004-selection-sessions.md).
-It checks both the session and the revision when applying a request.
+For a queued or serialized action, put grants in an `AgentSession` from
+`package:kata/agent.dart`, as the [lab](example/lib/selection_lab.dart) does.
+It checks the session and the revision of every request, pages large
+views and applies batches. See [agent sessions](docs/0004-agent-sessions.md)
+for trust and retries, and [RFC 0008](docs/0008-interaction-contract.md#agent-grants)
+for the message format.
 
 ### Updating a list
 
@@ -154,8 +158,7 @@ Kata tries the next surviving enabled item in the old order, then the previous
 one, then the first enabled item in the new list. Disabled or missing items
 lose selection. An empty list has no cursor.
 
-A change to order, labels, IDs or eligibility closes existing selection ports
-and their agent sessions. Issue fresh grants after reviewing the new list.
+A change to order, labels, IDs or eligibility closes existing grants. Issue fresh grants after reviewing the new list.
 Equivalent input leaves the revision and grants intact.
 
 ### Moving between Flutter controls
@@ -179,12 +182,29 @@ For irregular layouts, try [spatial focus](docs/0006-spatial-focus.md).
 Open **Spatial** in the Flutter lab. Select flips the board while keeping
 the same title focused. The next arrow follows the new positions.
 
+### Values, placement and playback
+
+The **Light** page of the Flutter lab moves lamps around a room. It is five
+controllers in one [plain Dart file](example/lib/light_room.dart):
+
+- `FreeArrangement` places the lamps, shown by `KataFreeCanvas`. Hold a lamp
+  to move it and pinch to change its reach.
+- `Level` holds how bright each one is, shown by `KataLevelControl`.
+- `Commands` runs a scene from a tap or the keys 1 to 3.
+- `Arrangement.list` orders the scenes, shown by `KataArrangementGrid`.
+- An `AgentSession` lets a scripted agent dim two of the three lamps.
+
+**Play it back** repeats everything you and the agent did in a new room,
+using `package:kata/recording.dart`. [RFC 0008](docs/0008-interaction-contract.md)
+describes each piece.
+
 ## Project layout
 
 | Directory | Responsibility |
 | --- | --- |
-| [kata](packages/kata/lib/kata.dart) | Selection and picker rules, immutable snapshots, events and revocable ports. Pure Dart; its only dependency is the pure Dart [kiso](https://github.com/karyalabs/kiso) base package. |
+| [kata](packages/kata/lib/kata.dart) | Selection and picker rules, immutable snapshots, events and revocable agent grants. Pure Dart; its only dependency is the pure Dart [kiso](https://github.com/karyalabs/kiso) base package. |
 | [inspection](packages/kata/lib/inspection.dart) | Opt-in local diagnostics with bounded history. [Inspect a controller](docs/0003-inspection.md). |
+| [recording](packages/kata/lib/recording.dart) | Record a session across controllers as JSON and [replay it](docs/0008-interaction-contract.md#recording-and-replay) for tests, demos and bug reports. |
 | [kata_flutter](packages/kata_flutter/lib/kata_flutter.dart) | Keyboard, pointer, focus and accessibility bindings. Supply a row builder without importing Material or Cupertino. |
 | [example](example/lib/main.dart) | The interaction lab, its visual design and an inspector showing the last four events. |
 

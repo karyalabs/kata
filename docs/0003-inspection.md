@@ -67,8 +67,9 @@ void main() {
   component-level operation such as search. A permitted operation can
   still be a no-op. The inspector has no action dispatch API.
 - Events run oldest first. Read the outcome alongside the before and after
-  revisions. A rejected attempt can leave both revisions equal. A revoked
-  port stops a request before it reaches a controller, so it emits no event.
+  revisions. A rejected attempt leaves both revisions equal, including one an
+  agent's grant refused. A closed grant stops a request before it reaches a
+  controller, so it emits no event.
 
 ## Keyboard focus
 
@@ -113,8 +114,8 @@ controller separately.
 
 Snapshots omit application IDs, labels, search strings and command payloads.
 Their structure still reveals counts, relative positions and activity,
-including attempts on choices a scoped port cannot see. Keep them local.
-An agent receives only its own authorized port projection.
+including attempts on choices an agent's grant cannot see. Keep them local.
+An agent receives only the view of its own grants.
 
 ## Debug VM service
 

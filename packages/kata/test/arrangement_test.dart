@@ -1,3 +1,5 @@
+import 'dart:convert';
+
 import 'package:kata/kata.dart';
 import 'package:test/test.dart';
 
@@ -32,6 +34,19 @@ const calendar = ArrangementTile(
 
 Arrangement dashboard() =>
     Arrangement.grid(tiles: const [news, weather, stocks, calendar]);
+
+// The same board on a phone, as one list. Calendar is still pinned.
+Arrangement phoneList() => Arrangement.list(const [
+  news,
+  weather,
+  stocks,
+  calendar,
+  Choice('notes', 'Notes'),
+]);
+
+List<String> order(Arrangement list) => [
+  for (final tile in list.state.tiles) tile.id,
+];
 
 GridPlacement placementOf(Arrangement board, String id) =>
     board.state.tiles.firstWhere((tile) => tile.id == id).placement;
@@ -147,6 +162,199 @@ void main() {
     expect(board.state.announcement, 'Weather is no longer available.');
     expect(transitions.single.intent, isNull);
     expect(() => board.replaceTiles(const [news, news]), throwsArgumentError);
+  });
+
+  test('should reorder a list and announce the new position', () {
+    final list = phoneList();
+
+    expect(list.apply(const Grab('weather')), ResultCode.changed);
+    expect(list.state.announcement, 'Weather grabbed at position 2 of 5.');
+    expect(list.apply(const Nudge(dy: 2)), ResultCode.changed);
+    expect(list.state.announcement, 'Weather at position 4 of 5.');
+    expect(order(list), ['news', 'weather', 'stocks', 'calendar', 'notes']);
+
+    expect(list.apply(const Drop()), ResultCode.changed);
+    expect(order(list), ['news', 'stocks', 'calendar', 'weather', 'notes']);
+    expect(
+      list.state.tiles[3].placement,
+      const GridPlacement(column: 0, row: 3),
+    );
+    expect(list.state.announcement, 'Weather moved to position 4 of 5.');
+  });
+
+  test('should take any item as new list data', () {
+    final list = phoneList()
+      ..replaceTiles([
+        ...phoneList().state.tiles,
+        const Choice('todo', 'To do'),
+      ]);
+    expect(placementOf(list, 'todo').row, 5);
+    expect(
+      () => dashboard().replaceTiles([const Choice('todo', 'To do')]),
+      throwsArgumentError,
+    );
+  });
+
+  test('should stop a list item at either end and refuse grid moves', () {
+    final list = phoneList()..apply(const Grab('news'));
+    final revision = list.revision;
+
+    expect(list.apply(const Nudge(dy: -1)), ResultCode.unchanged);
+    expect(list.state.announcement, 'News is at the top.');
+    expect(list.apply(const Nudge(dy: 5)), ResultCode.unchanged);
+    expect(list.state.announcement, 'News is at the bottom.');
+    expect(list.apply(const Nudge(dx: 1)), ResultCode.unavailable);
+    expect(list.apply(const Resize(dw: 1)), ResultCode.unavailable);
+    expect(list.revision, revision);
+  });
+
+  test('should deny an agent a list drop that shifts a read-only item', () {
+    final list = phoneList();
+    final grant = list.grant(
+      visible: order(list),
+      writable: const ['news', 'weather'],
+    );
+
+    ResultCode agent(ArrangementIntent intent) =>
+        grant.apply(intent, revision: list.revision);
+
+    // Moving Weather down past Stocks shifts Stocks up one position.
+    agent(const Grab('weather'));
+    agent(const Nudge(dy: 1));
+    expect(agent(const Drop()), ResultCode.denied);
+
+    agent(const Nudge(dy: -2));
+    expect(agent(const Drop()), ResultCode.changed);
+    expect(order(list).take(2), ['weather', 'news']);
+  });
+
+  test('should hold a one-step move to the rules of the drop it ends in', () {
+    final board = dashboard();
+    ResultCode agent(ArrangementIntent intent, {Set<Type>? intents}) => board
+        .grant(
+          visible: ['news', 'weather'],
+          writable: ['weather'],
+          intents: intents ?? const {Nudge, Resize, Drop},
+        )
+        .apply(intent, revision: board.revision);
+
+    // Weather would land on Stocks and push it down.
+    const down = Nudge(dy: 2, id: 'weather');
+    expect(agent(down), ResultCode.denied);
+    const wider = Resize(dw: 1, id: 'weather');
+    expect(agent(wider, intents: {Resize}), ResultCode.denied);
+    expect(agent(wider), ResultCode.changed);
+    expect(board.revision, 1);
+
+    // A person is not limited, and hears what moved.
+    board.apply(down, origin: Origin.accessibility);
+    expect(board.state.announcement, contains('Moved down: Stocks.'));
+    expect(board.apply(const Nudge(dy: 9, id: 'moon')), ResultCode.unknown);
+  });
+
+  test('should finish what an agent began when a person names the tile', () {
+    final board = dashboard();
+    board.grant(visible: ['weather'], writable: ['weather'])
+      ..apply(const Grab('weather'), revision: 0)
+      ..apply(const Nudge(dy: 4), revision: 1);
+
+    // A step an edge refuses leaves the agent to its work.
+    board.apply(const Resize(dh: -1, id: 'weather'));
+    expect(board.state.grabbedBy, Origin.agent);
+    board.apply(const Nudge(dy: 1, id: 'weather'));
+    expect(board.state.grabbed, isNull);
+    expect(placementOf(board, 'weather').row, 5);
+  });
+
+  test('should let a person take over a tile an agent holds', () {
+    final board = dashboard();
+    final grant = board.grant(visible: ['weather'], writable: ['weather']);
+    ResultCode agent(ArrangementIntent intent) =>
+        grant.apply(intent, revision: board.revision);
+
+    agent(const Grab('weather'));
+    board.apply(const Nudge(dy: 1), origin: Origin.keyboard);
+    expect(board.state.grabbedBy, Origin.keyboard);
+    expect(agent(const Cancel()), ResultCode.unavailable);
+
+    board.apply(const Cancel());
+    agent(const Grab('weather'));
+    board.replaceTiles(board.state.tiles.reversed);
+    expect(board.state.grabbed, isNull, reason: 'its grant has closed');
+  });
+
+  test('should end an agent grab when an observer revokes its grant', () {
+    final board = dashboard();
+    final grant = board.grant(visible: ['weather'], writable: ['weather']);
+    board.transitions.listen((event) {
+      if (event.intent is Nudge) {
+        grant.revoke();
+      }
+    });
+
+    grant
+      ..apply(const Grab('weather'), revision: board.revision)
+      ..apply(const Nudge(dy: 1), revision: board.revision);
+    expect(board.state.grabbed, isNull);
+    expect(board.apply(const Nudge(dx: 1)), ResultCode.unavailable);
+  });
+
+  test('should refuse a move too far to add up', () {
+    final board = dashboard();
+    // An agent must not learn from this whether something hidden is held.
+    expect(board.apply(const Nudge(dx: 2000000000)), ResultCode.unavailable);
+    board.apply(const Grab('weather'));
+    expect(board.apply(const Nudge(dx: 2000000000)), ResultCode.invalid);
+    expect(board.apply(const Resize(dh: 2000000000)), ResultCode.invalid);
+
+    // Even the longest steps leave a board that restores.
+    const far = 999999990;
+    board
+      ..apply(const Cancel())
+      ..apply(const Nudge(dy: far, id: 'weather'));
+    expect(
+      board.apply(const Nudge(dy: far, id: 'weather')),
+      ResultCode.invalid,
+    );
+    board.apply(const Resize(dh: far, id: 'news'));
+    expect(
+      kataArrangementFormat
+          .decode(kataArrangementFormat.encode(board.state.layout))
+          .body
+          .tiles,
+      board.state.tiles,
+    );
+  });
+
+  test('should restore a saved layout without the transient grab', () {
+    final board = dashboard()
+      ..apply(const Grab('weather'))
+      ..apply(const Nudge(dy: 1))
+      ..apply(const Drop())
+      ..apply(const Grab('news'))
+      ..apply(const Nudge(dx: 1));
+
+    final saved = jsonDecode(
+      jsonEncode(kataArrangementFormat.encode(board.state.layout)),
+    );
+    final restored = Arrangement.restore(
+      kataArrangementFormat.decode(saved).body,
+    );
+
+    expect(restored.state.tiles, board.state.tiles);
+    expect(restored.state.columns, 12);
+    expect(restored.state.grabbed, isNull);
+    expect(
+      () => kataArrangementFormat.decode({
+        ...kataArrangementFormat.encode(board.state.layout),
+        'body': {
+          'mode': 'grid',
+          'columns': 2,
+          'tiles': [news.toJson()],
+        },
+      }),
+      throwsA(isA<DecodeException>()),
+    );
   });
 
   test('should round-trip every arrangement intent through JSON', () {

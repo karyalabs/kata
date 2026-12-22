@@ -439,16 +439,56 @@ void main() {
     expect(jsonEncode(snapshot), isNot(contains('private-three')));
   });
 
-  test('a denied request remains local and never expands the port view', () {
-    final port = SelectionPort(list, visible: ['private-one']);
+  test('a denied request is recorded without its target', () {
+    final grant = list.grant(visible: ['private-one']);
     final id = inspector.watchSelection(list);
-    final before = port.snapshot();
-    port.setSelected('private-three', selected: true, revision: 0);
+    grant.apply(const Select('private-three'), revision: 0);
     final frame = inspector.read(id)!;
 
     expect(frame.history.single.origin, Origin.agent);
     expect(frame.history.single.outcome, ResultCode.denied);
     expect(jsonEncode(frame), isNot(contains('private-three')));
-    expect(port.snapshot(), before);
+  });
+
+  test('any interaction records intent types, origins and revisions', () {
+    final board = Arrangement.grid(
+      tiles: const [
+        ArrangementTile(
+          id: 'private-tile',
+          label: 'Confidential',
+          placement: GridPlacement(column: 0, row: 0, width: 2),
+        ),
+      ],
+    );
+    addTearDown(board.dispose);
+    final id = inspector.watch(board, label: 'board');
+    board.apply(const Grab('private-tile'));
+    board.apply(const Grab('missing'));
+    final frame = inspector.read(id)!;
+
+    expect(frame.kind, 'board');
+    expect(frame.revision, board.revision);
+    expect(
+      [for (final event in frame.history) event.toJson()],
+      [
+        {
+          'action': 'arrangement.grab',
+          'origin': 'app',
+          'outcome': 'changed',
+          'target': null,
+          'before': 0,
+          'after': 1,
+        },
+        {
+          'action': 'arrangement.grab',
+          'origin': 'app',
+          'outcome': 'unknown',
+          'target': null,
+          'before': 1,
+          'after': 1,
+        },
+      ],
+    );
+    expect(jsonEncode(frame), isNot(contains('private')));
   });
 }

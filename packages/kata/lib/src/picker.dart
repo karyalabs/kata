@@ -301,7 +301,7 @@ final class PickerController
     implements Interaction<PickerState, PickerIntent> {
   /// Start closed at revision zero, optionally with a saved value.
   /// Invalid initial IDs or a selection incompatible with [mode] throw
-  /// [ArgumentError]. For untrusted values, use [setSelection] after creation.
+  /// [ArgumentError]. For untrusted values, apply a [SetSelection] after creation.
   PickerController(
     Iterable<Choice> choices, {
     this.mode = PickerMode.single,
@@ -454,6 +454,9 @@ final class PickerController
   ///
   /// [OpenPicker], [DismissPicker], [Search] and [MoveActive] change no
   /// choice. A [Commit] without an ID targets the active choice.
+  ///
+  /// [MoveActive] is left out by default. It steps over hidden choices too,
+  /// so with [Search] it tells an agent how many of them match a query.
   Grant grant({
     required Iterable<String> visible,
     Iterable<String> writable = const [],
@@ -462,15 +465,26 @@ final class PickerController
     return _ControllerGrant<PickerState, PickerIntent>(
       this,
       kind: 'picker',
+      itemsKey: 'results',
+      items: (state) => state.items,
       family: _pickerIntentTypes,
       intents: intents,
       visible: visible,
       writable: writable,
       targets: (state, intent) => switch (intent) {
         OpenPicker() || DismissPicker() || Search() || MoveActive() => const [],
-        Commit(:final id) => [?(id ?? state.active)],
+        // A single picker replaces the selection it had.
+        Commit(:final id) => {
+          ?(id ?? state.active),
+          if (mode == PickerMode.single) ...state.selected,
+        },
         RemoveTag(:final id) => [id],
         SetSelection(:final ids) => {...ids, ...state.selected},
+      },
+      // Otherwise Search and Commit together would reveal a hidden label.
+      ifHidden: (state, intent) => switch (intent) {
+        Commit(id: null) => (state.active, ResultCode.unchanged),
+        _ => null,
       },
       view: (state, visible) => {
         'mode': mode.name,
@@ -571,17 +585,33 @@ final class PickerController
         : items;
 
     final filtered = _filterWithCursor(source, query, state.active);
+    final cursor = filtered.activeIndex >= 0
+        ? filtered.activeIndex
+        : filtered.firstEnabled;
     final next = PickerState._open(
       collection: state._collection,
       revision: state.revision + 1,
       selected: state.selected,
       query: query,
       visible: filtered.matches,
-      activeIndex: filtered.activeIndex >= 0
-          ? filtered.activeIndex
-          : filtered.firstEnabled,
+      activeIndex: _reachable(filtered.matches, cursor),
     );
     return _publish(intent, origin, next: next);
+  }
+
+  // An agent's search passes over matches it cannot see. A cursor that
+  // stopped on one would tell it that something hidden matches.
+  int? _reachable(List<Choice> matches, int? cursor) {
+    final seen = _applyingFor?._visible;
+    if (seen == null || cursor == null || seen.contains(matches[cursor].id)) {
+      return cursor;
+    }
+    final index = matches.indexWhere(
+      (item) => item.enabled && seen.contains(item.id),
+    );
+    // With nothing to show the agent, its view has no cursor either way, and
+    // the person keeps theirs.
+    return index < 0 ? cursor : index;
   }
 
   ({List<Choice> matches, int activeIndex, int? firstEnabled})

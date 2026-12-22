@@ -92,8 +92,8 @@ void main() {
     },
   );
 
-  test('invalid and identical input preserve state and port access', () {
-    final port = SelectionPort(list, visible: ['a']);
+  test('invalid and identical input preserve state and open grants', () {
+    final grant = list.grant(visible: ['a']);
     final before = list.state;
     expect(() => list.replaceItems([a, a]), throwsArgumentError);
     expect(
@@ -101,19 +101,7 @@ void main() {
       ResultCode.unchanged,
     );
     expect(list.state, same(before));
-    expect(port.isClosed, isFalse);
-  });
-
-  test('an old grant cannot access a reused ID even at a fresh revision', () {
-    final port = SelectionPort(list, visible: ['b'], writable: ['b']);
-    list.replaceItems([a, c]);
-    list.replaceItems([a, b, c]);
-    expect(port.read, throwsStateError);
-    expect(
-      port.setSelected('b', selected: true, revision: list.state.revision),
-      ResultCode.revoked,
-    );
-    expect(list.state.selected, isEmpty);
+    expect(grant.isClosed, isFalse);
   });
 
   test('an earlier listener can inspect newly inserted choices', () {

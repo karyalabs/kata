@@ -279,7 +279,7 @@ final class BrowserLab {
   void _renderRequest() {
     element('agent-label').textContent = lab.agentLabel;
     final rows = element('agent-items')..textContent = '';
-    for (final item in lab.agentView.items) {
+    for (final item in lab.agentView) {
       final row = HTMLDivElement();
       row.append(document.createElement('dt')..textContent = item.label);
       row.append(document.createElement('dd')..textContent = item.description);

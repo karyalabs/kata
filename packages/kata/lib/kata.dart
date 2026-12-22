@@ -1,29 +1,58 @@
 import 'dart:async';
 import 'dart:collection';
+import 'dart:math' as math;
 
 import 'package:kiso/kiso.dart';
 
 export 'package:kiso/kiso.dart'
-    show DecodeException, Envelope, JsonMap, ResultCode;
+    show DecodeException, Envelope, JsonMap, ObjectSchema, ResultCode, Schema;
 
 part 'src/arrangement.dart';
+part 'src/commands.dart';
 part 'src/focus_graph.dart';
-part 'src/interaction.dart';
 part 'src/focus_order.dart';
+part 'src/free_arrangement.dart';
+part 'src/grab.dart';
 part 'src/grant.dart';
 part 'src/grouped_cursor.dart';
+part 'src/interaction.dart';
+part 'src/level.dart';
 part 'src/picker.dart';
 part 'src/selection_intents.dart';
 part 'src/selection_set.dart';
 part 'src/spatial_focus.dart';
 
-/// A stable identity and its display label. Labels may repeat.
-final class Choice {
-  const Choice(this.id, this.label, {this.enabled = true});
+/// What every collection controller reads from an item: a stable ID, a
+/// display label, availability and an optional description.
+///
+/// [Choice], [Command], [ArrangementTile], [FreeItem] and [LevelItem]
+/// implement it, so every controller agrees on what an item is.
+abstract interface class Item {
+  /// Unique within its collection and stable across updates.
+  String get id;
 
+  /// What people read and screen readers announce. Labels may repeat.
+  String get label;
+
+  /// A disabled item stays in place but cannot be chosen or changed.
+  bool get enabled;
+
+  /// Secondary text, such as a hint under the label.
+  String? get description;
+}
+
+/// A stable identity and its display label. Labels may repeat.
+final class Choice implements Item {
+  const Choice(this.id, this.label, {this.enabled = true, this.description});
+
+  @override
   final String id;
+  @override
   final String label;
+  @override
   final bool enabled;
+  @override
+  final String? description;
 }
 
 Map<String, Choice> _indexChoices(Iterable<Choice> items) {
@@ -90,7 +119,8 @@ bool _sameRows(List<Choice> before, List<Choice> after) {
     final other = after[index];
     if (row.id != other.id ||
         row.label != other.label ||
-        row.enabled != other.enabled) {
+        row.enabled != other.enabled ||
+        row.description != other.description) {
       return false;
     }
   }
@@ -189,7 +219,6 @@ final class SelectionController
     );
   }
 
-  int _generation = 0;
   late KataFocusOrder<String> _order;
   late SelectionState _state;
 
@@ -218,7 +247,7 @@ final class SelectionController
   }
 
   /// Replace the ordered choices in one transition. A real change closes
-  /// existing ports. Equivalent input preserves the revision and permissions.
+  /// existing grants. Equivalent input preserves the revision and permissions.
   ///
   /// Keep enabled selections and anchor. If the active ID disappears, prefer
   /// the next surviving enabled neighbor in the old order, then the previous
@@ -254,8 +283,6 @@ final class SelectionController
     } else {
       _rebuildOrder(indexed);
     }
-    // New labels are new data even when the row identities are unchanged.
-    _generation++;
     return ResultCode.changed;
   }
 
@@ -300,6 +327,10 @@ final class SelectionController
   ///
   /// An intent may change only writable items: [Extend], [SelectAll] and an
   /// extending [MoveActive] count every item they could reach.
+  ///
+  /// Allow [UpdateMembership] for atomic membership edits that leave the
+  /// cursor and range anchor in place: every ID must be writable and
+  /// enabled, or nothing changes.
   Grant grant({
     required Iterable<String> visible,
     Iterable<String> writable = const [],
@@ -308,6 +339,8 @@ final class SelectionController
     return _ControllerGrant<SelectionState, SelectionIntent>(
       this,
       kind: 'selection',
+      itemsKey: 'items',
+      items: (state) => state.items,
       family: _selectionIntentTypes,
       intents: intents,
       visible: visible,
@@ -402,8 +435,17 @@ final class SelectionController
         intent: intent,
         selection: ids,
       ),
+      // Membership edits need a scope: the grant has already checked that
+      // every ID is writable.
+      UpdateMembership(:final values) when _agentScoped => _apply(
+        _SelectionAction.setSelection,
+        null,
+        origin,
+        intent: intent,
+        membership: values,
+      ),
       UpdateMembership() => throw ArgumentError(
-        'Use a scoped SelectionPort to update membership.',
+        'Use a selection grant with UpdateMembership to update membership.',
       ),
     };
   }
@@ -413,7 +455,6 @@ final class SelectionController
     String? target,
     Origin origin, {
     required SelectionIntent? intent,
-    ResultCode? rejection,
     _IndexedChoices? replacement,
     Set<String>? selection,
     Map<String, bool>? membership,
@@ -423,7 +464,6 @@ final class SelectionController
     ResultCode finish(ResultCode result) =>
         _emit(before, intent, origin, result);
 
-    if (rejection != null) return finish(rejection);
     if (action == _SelectionAction.replace) {
       return finish(
         replacement == null ? ResultCode.denied : _replace(replacement),
@@ -555,7 +595,7 @@ final class SelectionController
     return finish(ResultCode.changed);
   }
 
-  // The port already checked the entire grant and revision. Resolve every
+  // The grant already checked every ID and the revision. Resolve every
   // enabled position before writing, even when some values already match.
   ResultCode _updateMembership(Map<String, bool> membership) {
     final before = state;
@@ -591,214 +631,5 @@ final class SelectionController
       return current.toBitSet();
     }
     return _BitSetSelectionSet.empty(_order);
-  }
-}
-
-/// A visible choice and its next absolute write, if authorized.
-typedef PortItem = ({
-  String id,
-  String label,
-  bool selected,
-  TargetedSelectionIntent? action,
-});
-
-/// Host-owned capability. Only explicitly exposed items can be read or written.
-/// Keep this object in trusted code and pass only snapshots to the model.
-final class SelectionPort {
-  SelectionPort(
-    this._controller, {
-    required Iterable<String> visible,
-    Iterable<String> writable = const [],
-  }) : _generation = _controller._generation,
-       _writable = Set.unmodifiable(writable) {
-    final granted = Set<String>.of(visible);
-    final positions = _controller.state._collection.positions;
-    if (!granted.containsAll(_writable) ||
-        !granted.every(positions.containsKey)) {
-      throw ArgumentError('Expected writable ⊆ visible ⊆ known IDs');
-    }
-
-    // A change to the collection closes this port, so the display order
-    // is valid for its entire lifetime. Keep only indices within the grant.
-    _visibleIndices = _resolveVisibleIndices(
-      _controller.state.items,
-      positions,
-      granted,
-    );
-  }
-
-  final SelectionController _controller;
-  final int _generation;
-  late final List<int> _visibleIndices;
-  final Set<String> _writable;
-  bool _revoked = false;
-
-  static List<int> _resolveVisibleIndices(
-    List<Choice> items,
-    Map<String, int> positions,
-    Set<String> granted,
-  ) {
-    if (granted.isEmpty) {
-      return const [];
-    }
-    // Sort sparse grants in O(|visible| log |visible|); scan once dense.
-    if (granted.length * 8 < items.length) {
-      final indices = [for (final id in granted) positions[id]!];
-      if (indices.length > 1) {
-        indices.sort();
-      }
-      return List<int>.unmodifiable(indices);
-    }
-    return List<int>.unmodifiable([
-      for (var i = 0; i < items.length; i++)
-        if (granted.contains(items[i].id)) i,
-    ]);
-  }
-
-  /// A revoked port, replaced collection or disposed owner closes access.
-  bool get isClosed =>
-      _revoked ||
-      _controller.isDisposed ||
-      _generation != _controller._generation;
-
-  void revoke() => _revoked = true;
-
-  /// Read the same projection used by [snapshot] without parsing JSON.
-  ({int revision, List<PortItem> items}) read() {
-    if (isClosed) {
-      throw StateError('Port closed');
-    }
-    final state = _controller.state;
-    return (
-      revision: state.revision,
-      items: _readItems(state, 0, _visibleIndices.length),
-    );
-  }
-
-  /// Read up to [limit] granted rows in display order, starting at [offset].
-  ///
-  /// The offset and total count only visible rows, including disabled ones.
-  /// An offset at or beyond the end yields an empty page. Supply [revision]
-  /// from the first page to return null after any intervening state change.
-  /// Like [read], a closed port throws [StateError].
-  ({int revision, int total, List<PortItem> items})? readPage({
-    required int limit,
-    int offset = 0,
-    int? revision,
-  }) {
-    if (isClosed) {
-      throw StateError('Port closed');
-    }
-    RangeError.checkNotNegative(offset, 'offset');
-    if (limit <= 0) {
-      throw RangeError.value(limit, 'limit', 'Expected a positive page size');
-    }
-    final state = _controller.state;
-    if (revision != null && state.revision != revision) {
-      return null;
-    }
-
-    final total = _visibleIndices.length;
-    // Clamp before adding to avoid overflow for a very large page size.
-    final start = offset.clamp(0, total);
-    final end = start + limit.clamp(0, total - start);
-    return (
-      revision: state.revision,
-      total: total,
-      items: _readItems(state, start, end),
-    );
-  }
-
-  List<PortItem> _readItems(SelectionState state, int start, int end) {
-    final items = <PortItem>[];
-    for (var i = start; i < end; i++) {
-      final item = state.items[_visibleIndices[i]];
-      final selected = state.selected.contains(item.id);
-      TargetedSelectionIntent? action;
-      if (item.enabled && _writable.contains(item.id)) {
-        action = selected ? Deselect(item.id) : Select(item.id);
-      }
-      items.add((
-        id: item.id,
-        label: item.label,
-        selected: selected,
-        action: action,
-      ));
-    }
-    return List<PortItem>.unmodifiable(items);
-  }
-
-  /// The original local snapshot format for callers that own a live port.
-  Map<String, Object> snapshot() {
-    final view = read();
-    return {
-      'revision': view.revision,
-      'items': [
-        for (final item in view.items)
-          {
-            'id': item.id,
-            'label': item.label,
-            'selected': item.selected,
-            'actions': <String>[
-              if (item.action case final action?)
-                action is Select ? 'select' : 'deselect',
-            ],
-          },
-      ],
-    };
-  }
-
-  /// Apply absolute membership values together at [revision].
-  ///
-  /// Every ID must be writable and enabled. A rejection leaves the entire
-  /// selection intact. Omitted rows, highlight and range anchor are preserved.
-  /// An empty map at the current revision is unchanged. A live port emits
-  /// one [UpdateMembership] transition.
-  ResultCode setSelectedBatch(
-    Map<String, bool> values, {
-    required int revision,
-  }) {
-    if (isClosed) {
-      return ResultCode.revoked;
-    }
-    // Finish reading caller-owned data before checking live permissions.
-    final membership = Map<String, bool>.of(values);
-    if (isClosed) {
-      return ResultCode.revoked;
-    }
-    final rejection = !_writable.containsAll(membership.keys)
-        ? ResultCode.denied
-        : revision != _controller.state.revision
-        ? ResultCode.stale
-        : null;
-    return _controller._apply(
-      _SelectionAction.setSelection,
-      null,
-      Origin.agent,
-      intent: UpdateMembership(membership),
-      membership: membership,
-      rejection: rejection,
-    );
-  }
-
-  /// Set membership without moving the user's highlight or range anchor.
-  ResultCode setSelected(
-    String id, {
-    required bool selected,
-    required int revision,
-  }) {
-    if (isClosed) return ResultCode.revoked;
-    final rejection = !_writable.contains(id)
-        ? ResultCode.denied
-        : revision != _controller.state.revision
-        ? ResultCode.stale
-        : null;
-    return _controller._apply(
-      selected ? _SelectionAction.select : _SelectionAction.deselect,
-      id,
-      Origin.agent,
-      intent: selected ? Select(id) : Deselect(id),
-      rejection: rejection,
-    );
   }
 }

@@ -1,19 +1,29 @@
 import 'dart:async';
+import 'dart:math' as math;
 
 import 'package:flutter/foundation.dart'
     show TargetPlatform, defaultTargetPlatform, kDebugMode;
+import 'package:flutter/gestures.dart';
 import 'package:flutter/rendering.dart' show RenderOffstage;
+import 'package:flutter/semantics.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter/widgets.dart';
 import 'package:kata/inspection.dart';
 import 'package:kata/kata.dart';
 import 'package:kata/typeahead.dart';
 
+part 'src/announce.dart';
+part 'src/arrangement_grid.dart';
+part 'src/command_shortcuts.dart';
 part 'src/debug_inspection.dart';
+part 'src/edge_scroll.dart';
 part 'src/focus_region.dart';
 part 'src/focus_target.dart';
+part 'src/free_canvas.dart';
+part 'src/grab_host.dart';
 part 'src/grouped_list.dart';
 part 'src/indexed_viewport.dart';
+part 'src/level_control.dart';
 part 'src/picker.dart';
 
 /// The host draws the item. Kata owns gestures and accessibility for this slot.

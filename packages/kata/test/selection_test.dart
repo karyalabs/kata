@@ -1,4 +1,3 @@
-import 'dart:convert';
 import 'dart:math';
 
 import 'package:kata/kata.dart';
@@ -137,23 +136,6 @@ void main() {
     expect(c.state, same(before));
   });
 
-  test('restoring membership stales old offers but keeps the port open', () {
-    final port = SelectionPort(c, visible: ['a'], writable: ['a']);
-    final revision = port.read().revision;
-
-    c.apply(SetSelection(['d']));
-    expect(
-      port.setSelected('a', selected: true, revision: revision),
-      ResultCode.stale,
-    );
-    expect(port.read().items.single.selected, isFalse);
-    expect(
-      port.setSelected('a', selected: true, revision: port.read().revision),
-      ResultCode.changed,
-    );
-    expect(c.state.selected, {'a', 'd'});
-  });
-
   test('rejects unstable identities but accepts repeated labels', () {
     expect(
       () => SelectionController([items.first, items.first]),
@@ -278,110 +260,15 @@ void main() {
     expect(() => c.state.selected.clear(), throwsUnsupportedError);
     expect(() => c.state.items.clear(), throwsUnsupportedError);
   });
-  test('a stale agent cannot overwrite a newer human edit', () {
-    final port = SelectionPort(c, visible: ['c'], writable: ['c']);
-    final rev = port.snapshot()['revision']! as int;
-    c.apply(const Toggle('d'), origin: Origin.pointer);
-    expect(
-      port.setSelected('c', selected: true, revision: rev),
-      ResultCode.stale,
-    );
-    expect(c.state.selected, {'d'});
-    expect(
-      port.setSelected('c', selected: true, revision: c.state.revision),
-      ResultCode.changed,
-    );
-    expect(c.state.selected, {'c', 'd'});
-    expect(c.state.active, 'd');
-    expect(c.state.anchor, 'd');
-  });
-  test(
-    'projection filters reads and writes, rejects hidden and unknown IDs alike',
-    () {
-      final port = SelectionPort(c, visible: ['a', 'c'], writable: ['c']);
-      expect(jsonEncode(port.snapshot()), isNot(contains('Hidden')));
-      for (final id in ['a', 'b', 'd', 'unknown']) {
-        expect(
-          port.setSelected(id, selected: true, revision: 0),
-          ResultCode.denied,
-        );
-      }
-      expect(
-        SelectionPort(
-          c,
-          visible: ['a'],
-        ).setSelected('a', selected: true, revision: 0),
-        ResultCode.denied,
-      );
-      expect(
-        () => SelectionPort(c, visible: [], writable: ['c']),
-        throwsArgumentError,
-      );
-      expect(
-        () => c.apply(const ClearSelection(), origin: Origin.agent),
-        throwsArgumentError,
-      );
-      port.revoke();
-      expect(port.snapshot, throwsStateError);
-      expect(
-        port.setSelected('c', selected: true, revision: 0),
-        ResultCode.revoked,
-      );
-    },
-  );
-  test(
-    'sparse, duplicate, single-row and empty grants preserve display order',
-    () {
-      final large = SelectionController([
-        for (var i = 0; i < 1000; i++) Choice('$i', 'Row $i'),
-      ]);
-      addTearDown(large.dispose);
-
-      final sparse = SelectionPort(
-        large,
-        visible: const ['999', '0', '999'],
-        writable: const ['999'],
-      );
-      final sparseView = sparse.read();
-      expect(sparseView.items.map((row) => row.id), ['0', '999']);
-      expect(sparseView.items.first.action, isNull);
-      expect(sparseView.items.last.action, isA<Select>());
-
-      final single = SelectionPort(large, visible: const ['500']);
-      expect(single.read().items.map((row) => row.id), ['500']);
-
-      final empty = SelectionPort(large, visible: const []);
-      expect(empty.read().items, isEmpty);
-    },
-  );
-  test('dense grants preserve display order across the sparse threshold', () {
-    final large = SelectionController([
-      for (var i = 0; i < 100; i++) Choice('$i', 'Row $i'),
-    ]);
-    addTearDown(large.dispose);
-
-    // 30 of 100 rows (> 25%) exceeds the sparse threshold (visible * 8 >= total).
-    final expected = [for (var i = 2; i < 100; i += 3) '$i'];
-    final dense = SelectionPort(large, visible: expected.reversed);
-    expect(dense.read().items.map((row) => row.id), expected);
-
-    // Verify exact threshold boundary (2 * 8 == 16) matches display order too.
-    final sixteen = SelectionController([
-      for (var i = 0; i < 16; i++) Choice('$i', 'Row $i'),
-    ]);
-    addTearDown(sixteen.dispose);
-    final boundary = SelectionPort(sixteen, visible: const ['15', '1']);
-    expect(boundary.read().items.map((row) => row.id), ['1', '15']);
-  });
   test(
     'renaming a row keeps range storage and revokes grants before notification',
     () {
       c.apply(const MoveActive(by: 2, extend: true));
       final before = c.state;
-      final port = SelectionPort(c, visible: ['a', 'd']);
+      final grant = c.grant(visible: ['a', 'd']);
       final events = <SelectionTransition>[];
       c.transitions.listen((event) {
-        expect(port.isClosed, isTrue);
+        expect(grant.isClosed, isTrue);
         events.add(event);
       });
 
@@ -435,31 +322,6 @@ void main() {
     },
   );
 
-  test('replaceItems revokes existing ports only when the list changes', () {
-    final port = SelectionPort(
-      c,
-      visible: const ['a', 'c'],
-      writable: const ['a'],
-    );
-    final sameRows = [
-      for (final item in c.state.items)
-        Choice(item.id, item.label, enabled: item.enabled),
-    ];
-    expect(c.replaceItems(sameRows), ResultCode.unchanged);
-    expect(port.isClosed, isFalse);
-    expect(port.read().items.map((row) => row.id), ['a', 'c']);
-
-    expect(
-      c.replaceItems([...c.state.items, const Choice('e', 'Added')]),
-      ResultCode.changed,
-    );
-    expect(port.isClosed, isTrue);
-    expect(port.read, throwsStateError);
-    expect(
-      port.setSelected('a', selected: true, revision: c.state.revision),
-      ResultCode.revoked,
-    );
-  });
   test(
     'observers see accepted and rejected requests in order without reentry',
     () {
@@ -536,6 +398,40 @@ void main() {
       expect(c.state, same(beforeExtend));
     },
   );
+
+  test('membership updates isolate partial words and full chunks', () {
+    final large = SelectionController([
+      for (var i = 0; i < 6200; i++) Choice('$i', 'Row $i'),
+    ]);
+    addTearDown(large.dispose);
+    const ids = ['0', '31', '32', '2047', '2048', '2080', '4095', '6199'];
+    final grant = large.grant(
+      visible: ids,
+      writable: ids,
+      intents: {UpdateMembership},
+    );
+    void update({required bool selected}) => grant.apply(
+      UpdateMembership({for (final id in ids) id: selected}),
+      revision: large.revision,
+    );
+
+    final empty = large.state;
+    update(selected: true);
+    expect(large.state.selected, orderedEquals(ids));
+    expect(empty.selected, isEmpty);
+
+    large.apply(const SelectAll());
+    final full = large.state;
+    update(selected: false);
+    final partial = large.state;
+    expect(partial.selected, hasLength(6200 - ids.length));
+    expect(partial.selected.intersection(ids.toSet()), isEmpty);
+
+    update(selected: true);
+    expect(large.state.selected, orderedEquals(full.selected));
+    expect(partial.selected.contains('31'), isFalse);
+    expect(full.selected.contains('31'), isTrue);
+  });
 
   test('range and bitset chunk boundaries stay exact past 16,384 items', () {
     const count = 20000;

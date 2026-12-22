@@ -6,6 +6,7 @@ import 'package:kata_lab/command_palette.dart';
 import 'package:kata_lab/identity.dart';
 import 'package:kata_lab/lab_button.dart';
 import 'package:kata_lab/lab_inspection.dart';
+import 'package:kata_lab/light_lab.dart';
 import 'package:kata_lab/project_picker.dart';
 import 'package:kata_lab/selection_lab.dart';
 import 'package:kata_lab/spatial_tv.dart';
@@ -51,6 +52,7 @@ class _LabState extends State<Lab> {
     home: const Workbench(),
     routes: {
       '/board': (_) => const TaskBoard(),
+      '/light': (_) => const LightLab(),
       '/tv': (_) => const TvCatalog(),
       '/spatial': (_) => const SpatialTv(),
     },
@@ -213,8 +215,7 @@ class _WorkbenchState extends State<Workbench> {
         rule,
         const SizedBox(height: 22),
         Text(lab.agentLabel, style: heading(21)),
-        for (final item in lab.agentView.items)
-          label(item.label, item.description),
+        for (final item in lab.agentView) label(item.label, item.description),
         const SizedBox(height: 8),
         Semantics(liveRegion: true, child: Text(lab.status, style: muted)),
         const SizedBox(height: 16),
@@ -296,6 +297,12 @@ class _WorkbenchState extends State<Workbench> {
                 onTap: () => Navigator.of(context).pushNamed('/board'),
                 child: const Text('Board'),
               ),
+            LabButton(
+              colors: colors,
+              label: 'Open light lab',
+              onTap: () => Navigator.of(context).pushNamed('/light'),
+              child: const Text('Light'),
+            ),
             LabButton(
               colors: colors,
               label: 'Open TV lab',
