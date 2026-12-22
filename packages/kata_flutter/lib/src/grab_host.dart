@@ -12,13 +12,6 @@ part of '../kata_flutter.dart';
       _ => throw ArgumentError.value(state, 'state', 'Expected an arrangement'),
     };
 
-bool _isDisposed(Interaction<Object?, KataIntent> controller) =>
-    switch (controller) {
-      Arrangement(:final isDisposed) ||
-      FreeArrangement(:final isDisposed) => isDisposed,
-      _ => false,
-    };
-
 /// A drag in progress. Each host adds where its item started.
 class _Drag {
   _Drag(this.id, {required this.pointer, required this.position});
@@ -126,7 +119,7 @@ mixin _GrabHost<W extends StatefulWidget, D extends _Drag> on State<W> {
       return;
     }
     WidgetsBinding.instance.addPostFrameCallback((_) {
-      if (_isDisposed(controller)) {
+      if (controller.isDisposed) {
         return;
       }
       final grab = _grabIn(controller.state);

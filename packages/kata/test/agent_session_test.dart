@@ -275,6 +275,22 @@ void main() {
     expect(heard(), isNull);
   });
 
+  test('should not let an agent search for a hidden label', () {
+    final picker = PickerController(const [
+      Choice('pub', 'Launch'),
+      Choice('hr', 'Layoffs'),
+    ]);
+    final grant = picker.grant(visible: ['pub'], writable: ['pub']);
+    ResultCode search(String text) {
+      grant
+        ..apply(const OpenPicker(), revision: picker.revision)
+        ..apply(Search(text), revision: picker.revision);
+      return grant.apply(const Commit(), revision: picker.revision);
+    }
+
+    expect(search('layoffs'), search('nothing like this'));
+  });
+
   test('should give hidden, unknown and read-only IDs the same denial', () {
     final list = projects();
     final session = connect(list);

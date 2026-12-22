@@ -215,6 +215,29 @@ void main() {
     expect(order(list).take(2), ['weather', 'news']);
   });
 
+  test('should let a person take over a tile an agent holds', () {
+    final board = dashboard();
+    final grant = board.grant(visible: ['weather'], writable: ['weather']);
+    ResultCode agent(ArrangementIntent intent) =>
+        grant.apply(intent, revision: board.revision);
+
+    agent(const Grab('weather'));
+    board.apply(const Nudge(dy: 1), origin: Origin.keyboard);
+    expect(board.state.grabbedBy, Origin.keyboard);
+    expect(agent(const Cancel()), ResultCode.unavailable);
+
+    board.apply(const Cancel());
+    agent(const Grab('weather'));
+    board.replaceTiles(board.state.tiles.reversed);
+    expect(board.state.grabbed, isNull, reason: 'its grant has closed');
+  });
+
+  test('should refuse a move too far to add up', () {
+    final board = dashboard()..apply(const Grab('weather'));
+    expect(board.apply(const Nudge(dx: 2000000000)), ResultCode.invalid);
+    expect(board.apply(const Resize(dh: 2000000000)), ResultCode.invalid);
+  });
+
   test('should restore a saved layout without the transient grab', () {
     final board = dashboard()
       ..apply(const Grab('weather'))

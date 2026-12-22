@@ -99,8 +99,9 @@ final class LevelItem implements Item {
     if (step == null) {
       return value;
     }
-    final below = _onStep(((value - min) / step).floor());
-    final above = math.min(_onStep(((value - min) / step).floor() + 1), max);
+    final steps = ((value - min) / step).floorToDouble();
+    final below = _onStep(steps);
+    final above = _onStep(steps + 1);
     return value - below < above - value ? below : above;
   }
 
@@ -116,39 +117,64 @@ final class LevelItem implements Item {
     if (step == null) {
       return nearest(value + by * (max - min) / 20);
     }
-    // Forgive rounding, so a value on a step counts as on it.
-    const slack = 1e-9;
-    final position = (value - min) / step;
-    final from = by > 0
-        ? (position + slack).floor()
-        : (position - slack).ceil();
-    return nearest(_onStep(from + by));
+    // Dividing is not exact, so ask whether the closest step is this value.
+    final steps = (value - min) / step;
+    final closest = steps.roundToDouble();
+    final from = (_onStep(closest) - value).abs() <= _noise
+        ? closest
+        : by > 0
+        ? steps.floorToDouble()
+        : steps.ceilToDouble();
+    return _onStep(from + by);
   }
 
-  // Adds steps without the 0.30000000000000004 of repeated addition.
-  double _onStep(int count) {
+  /// The value [count] steps above [min], never outside the range. Counts
+  /// are doubles, because a long range can have more steps than an int.
+  double _onStep(double count) {
     final value = min + count * step!;
+    if (value <= min) {
+      return min;
+    }
+    if (value >= max) {
+      return max;
+    }
+    // 3 * 0.1 is 0.30000000000000004. Take the short number if that is all
+    // the difference there is.
     final digits = math.max(_decimals(step!), _decimals(min));
-    return double.parse(value.toStringAsFixed(digits));
+    final short = double.parse(value.toStringAsFixed(digits));
+    return (short - value).abs() <= _noise && short > min && short < max
+        ? short
+        : value;
   }
+
+  // The most a few double operations on this range can be off by.
+  double get _noise => 1e-13 * math.max(min.abs(), max.abs());
 
   String _written(double value) {
-    final range = max - min;
-    final digits = step != null
-        ? [step!, min, max].map(_decimals).reduce(math.max)
-        : range >= 100
-        ? 0
-        : range >= 10
-        ? 1
-        : 2;
-    final text = value.toStringAsFixed(digits);
-    // "9.0 hours" reads worse than "9 hours", and a tiny negative rounds
-    // to "-0".
-    final rounded = double.parse(text);
-    return rounded == rounded.roundToDouble()
-        ? rounded.round().toString()
-        : text;
+    final rounded = double.parse(value.toStringAsFixed(_digits));
+    // "9.0 hours" reads worse than "9 hours", and a tiny negative rounds to
+    // "-0".
+    return rounded == 0
+        ? '0'
+        : rounded == rounded.roundToDouble()
+        ? rounded.toStringAsFixed(0)
+        : rounded.toStringAsFixed(_digits);
   }
+
+  // Enough decimals to write every step, or to tell apart a hundredth of
+  // the range. A step such as a third has no last decimal, and gets enough
+  // to tell it from the next.
+  int get _digits {
+    final step = this.step;
+    if (step == null) {
+      return _magnitude((max - min) / 100);
+    }
+    final digits = [step, min, max].map(_decimals).reduce(math.max);
+    return digits < _mostDecimals ? digits : _magnitude(step / 10);
+  }
+
+  bool _hasRangeOf(LevelItem other) =>
+      min == other.min && max == other.max && step == other.step;
 
   LevelItem _at(double value) => LevelItem(
     id: id,
@@ -197,15 +223,21 @@ final class LevelItem implements Item {
   String toString() => 'LevelItem($id, $text)';
 }
 
-// Digits after the decimal point, up to ten.
+const _mostDecimals = 12;
+
+// Digits after the decimal point, or [_mostDecimals] if there are more.
 int _decimals(double value) {
-  for (var digits = 0; digits < 10; digits++) {
-    if ((value - double.parse(value.toStringAsFixed(digits))).abs() < 1e-10) {
+  for (var digits = 0; digits < _mostDecimals; digits++) {
+    if (double.parse(value.toStringAsFixed(digits)) == value) {
       return digits;
     }
   }
-  return 10;
+  return _mostDecimals;
 }
+
+// How many decimals it takes to write a number of this size.
+int _magnitude(double size) =>
+    (-math.log(size) / math.ln10 - 1e-9).ceil().clamp(0, _mostDecimals);
 
 /// The saved form of a [Level]'s items, `kata.level` version 1. The body is
 /// `{"items": [...]}`, each written by [LevelItem.toJson].
@@ -375,6 +407,7 @@ final class Level
   ///
   /// The default leaves out [Grab], since an agent has no finger to hold an
   /// item with. An agent cannot set the value of an item a person holds.
+  /// When a person sets one that an agent holds, the agent's grab ends.
   Grant grant({
     required Iterable<String> visible,
     Iterable<String> writable = const [],
@@ -393,6 +426,10 @@ final class Level
         Grab(:final id) || SetLevel(:final id) || StepLevel(:final id) => [id],
         Drop() || Cancel() => [?state.grabbed],
       },
+      ifHidden: (state, intent) => switch (intent) {
+        Drop() || Cancel() => (state.grabbed, ResultCode.unavailable),
+        Grab() || SetLevel() || StepLevel() => null,
+      },
       view: (state, visible) {
         final grabbed = _visibleId(state.grabbed, visible);
         final announced = state._announced;
@@ -408,6 +445,13 @@ final class Level
         };
       },
     );
+  }
+
+  @override
+  void _releaseAgentGrab() {
+    if (_state.grabbedBy == Origin.agent) {
+      _applyAsAgent(const Cancel());
+    }
   }
 
   @override
@@ -443,8 +487,9 @@ final class Level
   /// host data, and grants close. To move a value from app code, such as a
   /// running timer, apply [SetLevel] instead.
   ///
-  /// A grab survives if its item is still present and enabled, with its
-  /// proposal moved into the new range. Blank or duplicate IDs throw
+  /// A person's grab survives if its item is still present and enabled,
+  /// with its proposal moved into the new range. An agent's grab ends with
+  /// its grant. Blank or duplicate IDs throw
   /// [ArgumentError].
   ResultCode replaceItems(Iterable<LevelItem> items) {
     _checkWritable();
@@ -454,20 +499,27 @@ final class Level
       return _emit(before, null, Origin.app, ResultCode.unchanged);
     }
 
-    final held = before.grabbed == null
-        ? null
-        : next.where((item) => item.id == before.grabbed).firstOrNull;
-    final lost = before.grabbed != null && !(held?.enabled ?? false);
+    final was = before[before.grabbed ?? ''];
+    final held = next.where((item) => item.id == was?.id).firstOrNull;
+    final lost = was != null && !(held?.enabled ?? false);
+    // Every grant closes now, so no agent can finish its grab.
+    final released = lost || before.grabbedBy == Origin.agent;
     _state = LevelState._(
       items: next,
-      grabbed: lost ? null : before.grabbed,
-      grabbedBy: lost ? null : before.grabbedBy,
-      proposal: lost ? null : held?.nearest(before.proposal!),
+      grabbed: released ? null : before.grabbed,
+      grabbedBy: released ? null : before.grabbedBy,
+      proposal: released || held == null
+          ? null
+          : held._hasRangeOf(was!)
+          ? before.proposal
+          : held.nearest(before.proposal!),
       revision: before.revision + 1,
       announcement: lost
-          ? '${before[before.grabbed!]!.label} is no longer available.'
+          ? '${was.label} is no longer available.'
+          : released
+          ? '${held!.label} returned to ${textFor(held, held.value)}.'
           : before.announcement,
-      announced: lost ? before.grabbed : before._announced,
+      announced: released ? was!.id : before._announced,
     );
     return _emit(before, null, Origin.app, ResultCode.changed);
   }
@@ -484,13 +536,14 @@ final class Level
       return refusal;
     }
 
+    final value = _state.valueOf(id)!;
     _state = LevelState._(
       items: _state.items,
       grabbed: id,
       grabbedBy: origin,
-      proposal: item!.value,
+      proposal: value,
       revision: _state.revision + 1,
-      announcement: '${item.label} grabbed at ${textFor(item, item.value)}.',
+      announcement: '${item!.label} grabbed at ${textFor(item, value)}.',
       announced: id,
     );
     return ResultCode.changed;
@@ -517,12 +570,17 @@ final class Level
 
     final current = held ? _state.proposal! : item.value;
     final value = target(item, current);
+    final words = textFor(item, value);
+    // A person who changes what an agent holds has decided. That ends the
+    // agent's grab, even if the value is where the agent had put it.
+    if (held && _takesOver(_state.grabbedBy, origin)) {
+      return _letGo(item, value, '${item.label} set to $words.');
+    }
     if (value == current && limit == null) {
       return ResultCode.unchanged;
     }
 
     final refused = value == current;
-    final words = textFor(item, value);
     _state = LevelState._(
       items: held || refused ? _state.items : _withValue(item, value),
       grabbed: _state.grabbed,
@@ -549,18 +607,26 @@ final class Level
     final item = _state[id]!;
     final value = commit ? _state.proposal! : item.value;
     final words = textFor(item, value);
+    return _letGo(
+      item,
+      value,
+      !commit
+          ? '${item.label} returned to $words.'
+          : value == item.value
+          ? '${item.label} dropped. No change.'
+          : '${item.label} set to $words.',
+    );
+  }
+
+  ResultCode _letGo(LevelItem item, double value, String announcement) {
     _state = LevelState._(
       items: value == item.value ? _state.items : _withValue(item, value),
       grabbed: null,
       grabbedBy: null,
       proposal: null,
       revision: _state.revision + 1,
-      announcement: !commit
-          ? '${item.label} returned to $words.'
-          : value == item.value
-          ? '${item.label} dropped. No change.'
-          : '${item.label} set to $words.',
-      announced: id,
+      announcement: announcement,
+      announced: item.id,
     );
     return ResultCode.changed;
   }

@@ -38,6 +38,13 @@ final class FreePlacement {
   /// The JSON form: `{"x": 0.0, "y": 0.0, "width": 80.0, "height": 40.0}`.
   JsonMap toJson() => {'x': x, 'y': y, 'width': width, 'height': height};
 
+  // The same place, apart from the rounding of moving there and back.
+  bool _isNear(FreePlacement other) =>
+      (x - other.x).abs() < _slack &&
+      (y - other.y).abs() < _slack &&
+      (width - other.width).abs() < _slack &&
+      (height - other.height).abs() < _slack;
+
   // The same center at [factor] times the size.
   FreePlacement _scaled(double factor) => FreePlacement(
     x: centerX - width * factor / 2,
@@ -61,6 +68,9 @@ final class FreePlacement {
   String toString() =>
       'FreePlacement(x: $x, y: $y, width: $width, height: $height)';
 }
+
+// A distance in canvas units too small to be meant.
+const _slack = 1e-6;
 
 FreePlacement _readFreePlacement(_FieldReader fields) {
   final placement = FreePlacement(
@@ -197,6 +207,19 @@ final class FreeLayout {
     ]);
   }
 
+  // Which ninth of the canvas holds the center.
+  String _region(FreePlacement placement) {
+    int third(double center, double size) =>
+        (center * 3 / size).floor().clamp(0, 2);
+    final column = third(placement.centerX, width);
+    final row = third(placement.centerY, height);
+    if (row == 1 && column == 1) {
+      return 'the center';
+    }
+    return 'the ${const ['upper', 'middle', 'lower'][row]} '
+        '${const ['left', 'center', 'right'][column]}';
+  }
+
   // The nearest placement inside the canvas. An item larger than the
   // canvas shrinks around its center, keeping its proportions.
   FreePlacement _fit(FreePlacement placement) {
@@ -296,8 +319,9 @@ final class FreeArrangementState {
     required this.grabbedBy,
     required this.proposal,
     required this.revision,
-    required this.announcement,
-    required this._announced,
+    required this._sentence,
+    required this._about,
+    this._covered = const [],
   });
 
   /// The committed layout, to save or to draw.
@@ -322,13 +346,41 @@ final class FreeArrangementState {
 
   final int revision;
 
-  /// A sentence for a screen reader describing the last result, such as
-  /// 'Moon moved to the upper left.' Empty at first.
-  final String announcement;
+  /// What a screen reader says about the last result, such as 'Moon moved
+  /// to the upper left. Overlaps Timer.' Empty at first.
+  String get announcement => _announcementFor((_) => true);
 
-  // The items [announcement] names. A grant that hides one of them hides
-  // the sentence too.
-  final Set<String> _announced;
+  // The announcement is kept in parts, so a grant can leave out what it
+  // hides: the result, the item that is about, and the items a drop covered.
+  final String _sentence;
+  final String? _about;
+  final List<FreeItem> _covered;
+
+  // Someone who cannot see the canvas should know what they covered.
+  String _announcementFor(bool Function(String id) isVisible) {
+    final overlaps = switch ([
+      for (final item in _covered)
+        if (isVisible(item.id)) item.label,
+    ]) {
+      [] => '',
+      [final only] => ' Overlaps $only.',
+      [final first, final second] => ' Overlaps $first and $second.',
+      [final first, final second, ...final rest] =>
+        ' Overlaps $first, $second and ${rest.length} more.',
+    };
+    return '$_sentence$overlaps';
+  }
+
+  FreeArrangementState _heldBy(Origin origin) => FreeArrangementState._(
+    layout: layout,
+    grabbed: grabbed,
+    grabbedBy: origin,
+    proposal: proposal,
+    revision: revision,
+    sentence: _sentence,
+    about: _about,
+    covered: _covered,
+  );
 
   /// The item with [id], or null if there is none.
   FreeItem? operator [](String id) {
@@ -390,8 +442,8 @@ final class FreeArrangement
       grabbedBy: null,
       proposal: null,
       revision: 0,
-      announcement: '',
-      announced: const {},
+      sentence: '',
+      about: null,
     );
   }
 
@@ -410,8 +462,8 @@ final class FreeArrangement
   /// Lets an agent see the [visible] items and apply [intents], moving or
   /// scaling only [writable] ones, which must also be visible. See [Grant].
   ///
-  /// A person's grab takes over from an agent's, and an agent cannot move
-  /// what a person holds.
+  /// A person's grab or move takes over from an agent's, and an agent cannot
+  /// move what a person holds.
   Grant grant({
     required Iterable<String> visible,
     Iterable<String> writable = const [],
@@ -430,6 +482,10 @@ final class FreeArrangement
         Grab(:final id) => [id],
         MoveBy() || ScaleBy() || Drop() || Cancel() => [?state.grabbed],
       },
+      ifHidden: (state, intent) => switch (intent) {
+        Grab() => null,
+        _ => (state.grabbed, ResultCode.unavailable),
+      },
       view: (state, visible) {
         final grabbed = _visibleId(state.grabbed, visible);
         return {
@@ -441,11 +497,18 @@ final class FreeArrangement
           ],
           'grabbed': grabbed,
           if (grabbed != null) 'proposal': state.proposal!.toJson(),
-          if (visible.containsAll(state._announced))
-            'announcement': state.announcement,
+          if (state._about == null || visible.contains(state._about))
+            'announcement': state._announcementFor(visible.contains),
         };
       },
     );
+  }
+
+  @override
+  void _releaseAgentGrab() {
+    if (_state.grabbedBy == Origin.agent) {
+      _applyAsAgent(const Cancel());
+    }
   }
 
   @override
@@ -461,6 +524,9 @@ final class FreeArrangement
       Drop() => _drop(),
       Cancel() => _cancel(),
     };
+    if (result == ResultCode.changed && _takesOver(_state.grabbedBy, origin)) {
+      _state = _state._heldBy(origin);
+    }
     return _emit(before, intent, origin, result);
   }
 
@@ -468,8 +534,9 @@ final class FreeArrangement
   /// intent: they are host data, and grants close. Everything is fitted
   /// into the canvas as in the constructor.
   ///
-  /// A grab survives if its item is still present and enabled, with its
-  /// proposal moved inside the canvas.
+  /// A person's grab survives if its item is still present and enabled,
+  /// with its proposal moved inside the canvas. An agent's grab ends with
+  /// its grant.
   ResultCode replaceItems(
     Iterable<FreeItem> items, {
     double? width,
@@ -490,20 +557,24 @@ final class FreeArrangement
       return _emit(before, null, Origin.app, ResultCode.unchanged);
     }
 
-    final held = before.grabbed;
-    final lost =
-        held != null &&
-        !layout.items.any((item) => item.id == held && item.enabled);
+    final was = before[before.grabbed ?? ''];
+    final held = layout.items.where((item) => item.id == was?.id).firstOrNull;
+    final lost = was != null && !(held?.enabled ?? false);
+    // Every grant closes now, so no agent can finish its grab.
+    final released = lost || before.grabbedBy == Origin.agent;
     _state = FreeArrangementState._(
       layout: layout,
-      grabbed: lost ? null : held,
-      grabbedBy: lost ? null : before.grabbedBy,
-      proposal: lost || held == null ? null : layout._fit(before.proposal!),
+      grabbed: released ? null : before.grabbed,
+      grabbedBy: released ? null : before.grabbedBy,
+      proposal: released || held == null ? null : layout._fit(before.proposal!),
       revision: before.revision + 1,
-      announcement: lost
-          ? '${before[held]!.label} is no longer available.'
-          : before.announcement,
-      announced: lost ? {held} : before._announced,
+      sentence: lost
+          ? '${was.label} is no longer available.'
+          : released
+          ? '${held!.label} returned to ${layout._region(held.placement)}.'
+          : before._sentence,
+      about: released ? was!.id : before._about,
+      covered: released ? const [] : before._covered,
     );
     return _emit(before, null, Origin.app, ResultCode.changed);
   }
@@ -526,14 +597,15 @@ final class FreeArrangement
       return refusal;
     }
 
+    final placement = _state.placementOf(id)!;
     _state = FreeArrangementState._(
       layout: _state.layout,
       grabbed: id,
       grabbedBy: origin,
-      proposal: item!.placement,
+      proposal: placement,
       revision: _state.revision + 1,
-      announcement: '${item.label} grabbed at ${_region(item.placement)}.',
-      announced: {id},
+      sentence: '${item!.label} grabbed at ${_region(placement)}.',
+      about: id,
     );
     return ResultCode.changed;
   }
@@ -548,7 +620,7 @@ final class FreeArrangement
     if (!dx.isFinite || !dy.isFinite) {
       return ResultCode.invalid;
     }
-    if (dx == 0 && dy == 0) {
+    if (dx.abs() < _slack && dy.abs() < _slack) {
       return ResultCode.unchanged;
     }
 
@@ -598,7 +670,13 @@ final class FreeArrangement
       _state.height / from.height,
     );
     final longer = math.max(from.width, from.height);
-    final smallest = math.min(1, minExtent / longer);
+    final committed = item.placement;
+    // An item that began smaller than the limit can go back to its size.
+    final floor = math.min(
+      minExtent,
+      math.max(committed.width, committed.height),
+    );
+    final smallest = math.min(1, floor / longer);
     final allowed = factor > 1
         ? math.min(factor, largest)
         : math.max(factor, smallest).toDouble();
@@ -609,7 +687,7 @@ final class FreeArrangement
     }
 
     final to = _state.layout._fit(from._scaled(allowed));
-    final percent = (to.width / item.placement.width * 100).round();
+    final percent = (to.width / committed.width * 100).round();
     return _propose(to, '${item.label} at $percent% of its size.');
   }
 
@@ -622,7 +700,7 @@ final class FreeArrangement
 
     final item = _grabbedItem;
     final from = item.placement;
-    if (proposal == from) {
+    if (proposal._isNear(from)) {
       _release('${item.label} dropped. No change.');
       return ResultCode.changed;
     }
@@ -633,8 +711,8 @@ final class FreeArrangement
     ];
     final percent = (proposal.width / from.width * 100).round();
     final moved =
-        (proposal.centerX - from.centerX).abs() > 1e-6 ||
-        (proposal.centerY - from.centerY).abs() > 1e-6;
+        (proposal.centerX - from.centerX).abs() > _slack ||
+        (proposal.centerY - from.centerY).abs() > _slack;
     final what = [
       if (moved || percent == 100)
         // A short move can stay in the same ninth of the canvas.
@@ -644,7 +722,7 @@ final class FreeArrangement
       if (percent != 100) 'scaled to $percent%',
     ].join(' and ');
     _release(
-      '${item.label} $what.${_overlapSentence(covered)}',
+      '${item.label} $what.',
       layout: FreeLayout(
         width: _state.width,
         height: _state.height,
@@ -653,20 +731,10 @@ final class FreeArrangement
             other.id == item.id ? item._placedAt(proposal) : other,
         ]),
       ),
-      alsoNamed: covered,
+      covered: covered,
     );
     return ResultCode.changed;
   }
-
-  // Someone who cannot see the canvas should know what they covered.
-  static String _overlapSentence(List<FreeItem> covered) => switch (covered) {
-    [] => '',
-    [final only] => ' Overlaps ${only.label}.',
-    [final first, final second] =>
-      ' Overlaps ${first.label} and ${second.label}.',
-    [final first, final second, ...final rest] =>
-      ' Overlaps ${first.label}, ${second.label} and ${rest.length} more.',
-  };
 
   ResultCode _cancel() {
     if (_state.grabbed == null) {
@@ -679,18 +747,7 @@ final class FreeArrangement
 
   FreeItem get _grabbedItem => _state[_state.grabbed!]!;
 
-  // Which ninth of the canvas holds the center.
-  String _region(FreePlacement placement) {
-    int third(double center, double size) =>
-        (center * 3 / size).floor().clamp(0, 2);
-    final column = third(placement.centerX, _state.width);
-    final row = third(placement.centerY, _state.height);
-    if (row == 1 && column == 1) {
-      return 'the center';
-    }
-    return 'the ${const ['upper', 'middle', 'lower'][row]} '
-        '${const ['left', 'center', 'right'][column]}';
-  }
+  String _region(FreePlacement placement) => _state.layout._region(placement);
 
   ResultCode _propose(FreePlacement proposal, String announcement) {
     _state = FreeArrangementState._(
@@ -699,8 +756,8 @@ final class FreeArrangement
       grabbedBy: _state.grabbedBy,
       proposal: proposal,
       revision: _state.revision + 1,
-      announcement: announcement,
-      announced: {?_state.grabbed},
+      sentence: announcement,
+      about: _state.grabbed,
     );
     return ResultCode.changed;
   }
@@ -714,8 +771,8 @@ final class FreeArrangement
       grabbedBy: _state.grabbedBy,
       proposal: _state.proposal,
       revision: _state.revision,
-      announcement: announcement,
-      announced: {?_state.grabbed},
+      sentence: announcement,
+      about: _state.grabbed,
     );
     return ResultCode.unchanged;
   }
@@ -723,7 +780,7 @@ final class FreeArrangement
   void _release(
     String announcement, {
     FreeLayout? layout,
-    List<FreeItem> alsoNamed = const [],
+    List<FreeItem> covered = const [],
   }) {
     _state = FreeArrangementState._(
       layout: layout ?? _state.layout,
@@ -731,8 +788,9 @@ final class FreeArrangement
       grabbedBy: null,
       proposal: null,
       revision: _state.revision + 1,
-      announcement: announcement,
-      announced: {?_state.grabbed, for (final item in alsoNamed) item.id},
+      sentence: announcement,
+      about: _state.grabbed,
+      covered: covered,
     );
   }
 }

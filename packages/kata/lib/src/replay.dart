@@ -47,7 +47,7 @@ final class ReplayedStep {
 
 // A grant refuses before the controller decides. Without that grant the same
 // request could succeed, so a replay leaves it out.
-bool _refusedByGrant(RecordedStep step) =>
+bool _isRefusedByGrant(RecordedStep step) =>
     step.origin == Origin.agent &&
     (step.result == ResultCode.denied || step.result == ResultCode.stale);
 
@@ -69,15 +69,15 @@ final class ReplayReport {
   /// The steps that were not applied, so they prove nothing.
   List<ReplayedStep> get skipped => _withStatus(ReplayStatus.skipped);
 
-  /// Whether every step of the recording was replayed and matched. Agent
-  /// requests that a grant refused changed nothing, so skipping them does
-  /// not count against the match.
+  /// Whether every step of the recording was replayed and matched. Skipping
+  /// an agent request that a grant refused does not count against the
+  /// match, unless something recorded reacted to it.
   bool get isMatch =>
       steps.length == recording.steps.length &&
       steps.every(
         (step) =>
             step.status == ReplayStatus.matched ||
-            _refusedByGrant(step.expected),
+            (_isRefusedByGrant(step.expected) && step.expected.effects.isEmpty),
       );
 
   List<ReplayedStep> _withStatus(ReplayStatus status) =>
@@ -180,14 +180,16 @@ final class KataReplayer {
     }
 
     final perform = _performer(expected);
-    final actual = perform == null ? null : _observe(expected, perform);
+    final attempts = perform == null
+        ? const <RecordedStep>[]
+        : _observe(expected, perform);
     final replayed = ReplayedStep._(
       index: _replayed.length,
       expected: expected,
-      actual: actual,
+      actual: attempts.firstOrNull,
       status: perform == null
           ? ReplayStatus.skipped
-          : actual != null && _sameBehavior(expected, actual)
+          : attempts.length == 1 && _sameBehavior(expected, attempts.single)
           ? ReplayStatus.matched
           : ReplayStatus.diverged,
     );
@@ -204,7 +206,7 @@ final class KataReplayer {
       return onHostChange == null ? null : () => onHostChange(step);
     }
 
-    if (_refusedByGrant(step)) {
+    if (_isRefusedByGrant(step)) {
       return null;
     }
     if (step.origin == Origin.agent || intent is UpdateMembership) {
@@ -213,9 +215,9 @@ final class KataReplayer {
     return () => controller.apply(intent, origin: step.origin);
   }
 
-  /// Only a grant may act as an agent, so make one for this intent and
-  /// close it again. The replay is trusted host code, and the recorded
-  /// grant already allowed the step.
+  /// Only a grant may act as an agent, so make one for this intent. The
+  /// replay is trusted host code, and the recorded grant already allowed
+  /// the step.
   static void _applyThroughGrant(
     Interaction<Object?, KataIntent> controller,
     KataIntent intent,
@@ -254,19 +256,16 @@ final class KataReplayer {
         'Has no grants, so it cannot repeat an agent step',
       ),
     };
-    try {
-      grant.apply(intent, revision: controller.revision);
-    } finally {
-      grant.revoke();
-    }
+    // Not revoked, because that would cancel a grab a later step moves.
+    grant.apply(intent, revision: controller.revision);
   }
 
   static Iterable<String> _ids(Iterable<Item> items) =>
       items.map((item) => item.id);
 
-  /// Runs [perform] and returns the attempt it made on the step's
-  /// controller, with the effects that followed.
-  RecordedStep? _observe(RecordedStep step, void Function() perform) {
+  /// Runs [perform] and returns the attempts it made, each with the effects
+  /// that followed. A step that behaves as recorded makes exactly one.
+  List<RecordedStep> _observe(RecordedStep step, void Function() perform) {
     final family = _Family();
     final subscriptions = _listen(
       _controllers,
@@ -279,10 +278,7 @@ final class KataReplayer {
       _stepping = false;
       _cancel(subscriptions);
     }
-    return family
-        .steps()
-        .where((attempt) => attempt.controller == step.controller)
-        .firstOrNull;
+    return family.steps();
   }
 
   static bool _sameBehavior(RecordedStep expected, RecordedStep actual) {

@@ -49,7 +49,8 @@ abstract final class Grant {
   /// kind of controller, is refused without one.
   ResultCode apply(KataIntent intent, {required int revision});
 
-  /// Closes the grant. Safe to call again.
+  /// Closes the grant and cancels a grab made through it. Safe to call
+  /// again.
   void revoke();
 }
 
@@ -65,6 +66,7 @@ final class _ControllerGrant<S, I extends KataIntent> extends Grant {
     required this._items,
     required this._targets,
     required this._view,
+    this._ifHidden,
   }) : _generation = _controller._generation,
        _visible = Set.unmodifiable(visible),
        _writable = Set.unmodifiable(writable) {
@@ -99,6 +101,12 @@ final class _ControllerGrant<S, I extends KataIntent> extends Grant {
   // The IDs an intent would change, read before applying it.
   final Iterable<String> Function(S state, I intent) _targets;
   final JsonMap Function(S state, Set<String> visible) _view;
+
+  // For an intent that acts on the current item without naming it: that
+  // item, and the result there would be if there were none. An agent gets
+  // the same result when the item is hidden, so it cannot tell them apart.
+  final (String? item, ResultCode otherwise)? Function(S state, I intent)?
+  _ifHidden;
   bool _revoked = false;
 
   @override
@@ -148,6 +156,9 @@ final class _ControllerGrant<S, I extends KataIntent> extends Grant {
       return _controller._rejectAsAgent(intent, rejection);
     }
     final result = _controller._applyAsAgent(intent);
+    if (intent is Grab && result == ResultCode.changed) {
+      _controller._grabbedThrough = this;
+    }
     return result == ResultCode.unknown ? ResultCode.denied : result;
   }
 
@@ -158,12 +169,23 @@ final class _ControllerGrant<S, I extends KataIntent> extends Grant {
     if (revision != _controller.revision) {
       return ResultCode.stale;
     }
+    if (_ifHidden?.call(_controller.state, intent)
+        case (final item?, final otherwise) when !_visible.contains(item)) {
+      return otherwise;
+    }
     final targets = _targets(_controller.state, intent);
     return targets.every(_writable.contains) ? null : ResultCode.denied;
   }
 
   @override
-  void revoke() => _revoked = true;
+  void revoke() {
+    final holds = !isClosed && identical(_controller._grabbedThrough, this);
+    _revoked = true;
+    // An observer cannot write. The next grab then takes over instead.
+    if (holds && !_controller._notifying) {
+      _controller._releaseAgentGrab();
+    }
+  }
 }
 
 JsonMap _choiceJson(Choice item, Set<String> selected) => {

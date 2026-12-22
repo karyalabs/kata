@@ -132,6 +132,24 @@ void main() {
     expect(runs, ['board.edit']);
   });
 
+  test('should repeat an agent grab that a person takes over', () {
+    final original = board();
+    final recorder = KataRecorder({'board': original});
+    final grant = original.grant(visible: ['weather'], writable: ['weather']);
+    void agent(ArrangementIntent intent) =>
+        grant.apply(intent, revision: original.revision);
+    agent(const Grab('weather'));
+    agent(const Nudge(dy: 1));
+    original.apply(const Nudge(dy: 1), origin: Origin.pointer);
+    agent(const Cancel());
+    original.apply(const Drop(), origin: Origin.pointer);
+
+    final fresh = board();
+    expect(replay(recorder.stop(), {'board': fresh}).isMatch, isTrue);
+    expect(fresh.state.tiles, original.state.tiles);
+    expect(fresh.state.announcement, original.state.announcement);
+  });
+
   test('should keep a run as its own step without its palette', () {
     final commands = registry();
     final recorder = KataRecorder({'commands': commands});

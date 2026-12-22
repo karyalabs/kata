@@ -47,6 +47,16 @@ void main() {
     expect(palette.isDisposed, isTrue);
   });
 
+  test('should refuse a replacement from a palette observer whole', () {
+    final palette = commands.palette();
+    palette.transitions.listen((_) {
+      expect(() => commands.replaceCommands(const []), throwsStateError);
+    });
+    palette.apply(const OpenPicker());
+    expect(commands.state.commands, hasLength(3));
+    expect(commands.revision, 0);
+  });
+
   test('should let an agent run only allowed commands', () {
     final grant = commands.grant(allowed: ['tile.refresh']);
     expect(grant.view(), {

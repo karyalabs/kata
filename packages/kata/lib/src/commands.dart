@@ -154,10 +154,14 @@ final class Commands
   }
 
   /// Replace the registry in one transition with no intent, for example to
-  /// change availability. Identical commands keep the revision. Open
-  /// palettes are updated, and grants close.
+  /// change availability. Identical commands keep the revision. Palettes
+  /// are updated, and grants close.
+  ///
+  /// Throws [StateError] from an observer of this registry or of one of its
+  /// palettes, before anything changes. To refresh availability as a palette
+  /// opens, do so before applying [OpenPicker].
   ResultCode replaceCommands(Iterable<Command> commands) {
-    _checkWritable();
+    _checkAllWritable();
     final before = _state;
     final next = _validateCommands(commands);
     if (_sameList(before.commands, next)) {
@@ -235,12 +239,21 @@ final class Commands
     if (isDisposed) {
       return;
     }
+    _checkAllWritable();
     for (final palette in [..._palettes]) {
-      if (!palette.isDisposed) {
-        palette.dispose();
-      }
+      palette.dispose();
     }
     super.dispose();
+  }
+
+  // A change that reaches the palettes must not stop halfway.
+  void _checkAllWritable() {
+    _checkWritable();
+    for (final palette in _palettes) {
+      if (!palette.isDisposed) {
+        palette._checkWritable();
+      }
+    }
   }
 }
 

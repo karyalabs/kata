@@ -69,6 +69,17 @@ void main() {
     expect(controller.state.announcement, 'Moon scaled to 44%.');
   });
 
+  test('there and back is no change', () {
+    final controller = canvas([item('Dot', 10, 10, width: 8, height: 8)])
+      ..apply(const Grab('dot'))
+      ..apply(const ScaleBy(1.5))
+      ..apply(const ScaleBy(1 / 1.5))
+      ..apply(const MoveBy(dx: 84.7, dy: 0.1))
+      ..apply(const MoveBy(dx: -84.7, dy: -0.1))
+      ..apply(const Drop());
+    expect(controller.state.announcement, 'Dot dropped. No change.');
+  });
+
   test('an item already smaller than the limit only grows', () {
     final controller = canvas([item('Dot', 10, 10, width: 8, height: 8)])
       ..apply(const Grab('dot'));
@@ -84,19 +95,22 @@ void main() {
         grant.apply(intent, revision: controller.revision);
 
     expect(agent(const Grab('moon')), ResultCode.changed);
-    controller
-      ..apply(const Grab('moon'), origin: Origin.pointer)
-      ..apply(const MoveBy(dx: 200, dy: 400), origin: Origin.pointer);
+    agent(const MoveBy(dx: 50));
+    controller.apply(const Grab('moon'), origin: Origin.pointer);
+    expect(controller.state.proposal!.x, 50, reason: 'it must not jump');
+    controller.apply(const MoveBy(dx: 100, dy: 400), origin: Origin.pointer);
     expect(agent(const Cancel()), ResultCode.unavailable);
     expect(agent(const MoveBy(dx: 1)), ResultCode.unavailable);
 
     controller.apply(const Drop(), origin: Origin.pointer);
-    expect(controller.state.announcement, contains('Timer'));
-    expect(
-      grant.view(),
-      isNot(contains('announcement')),
-      reason: 'the overlap names an item the agent cannot see',
-    );
+    // The agent hears where Moon landed, and nothing about what it cannot
+    // see.
+    expect(controller.state.announcement, endsWith(' Overlaps Timer.'));
+    expect(grant.view()['announcement'], 'Moon moved to the center.');
+
+    controller.apply(const Grab('timer'));
+    expect(grant.view()['grabbed'], isNull);
+    expect(agent(const Drop()), ResultCode.unavailable);
   });
 
   test('a new canvas size fits items and keeps the grab', () {

@@ -79,18 +79,24 @@ final kataIntentFormat = JsonFormat<KataIntent>(
 ///
 /// [apply] is synchronous. Every attempt, accepted or not, emits exactly
 /// one [Transition] before [apply] returns. An accepted change advances
-/// [revision] once; a rejection or no-op leaves state and revision alone.
-/// Observers are read-only: writing from one throws [StateError]. The owner
-/// calls [dispose].
+/// [revision] once. A rejection or no-op leaves the revision and everything
+/// in the state alone, except that a move refused at an edge may say so in
+/// an announcement. Observers are read-only: writing from one throws
+/// [StateError]. The owner calls [dispose].
 abstract interface class Interaction<S, I extends KataIntent> {
   S get state;
   int get revision;
   Stream<Transition<S, I>> get transitions;
   ResultCode apply(I intent, {Origin origin = Origin.app});
+
+  /// Whether [dispose] was called. [state] can still be read.
+  bool get isDisposed;
+
+  /// Ends [transitions] and closes every grant. Safe to call again.
   void dispose();
 }
 
-/// An attempted change. Rejections and no-ops reuse the old state.
+/// An attempted change. Rejections and no-ops keep the revision.
 final class Transition<S, I extends KataIntent> {
   const Transition({
     required this.before,
@@ -142,6 +148,13 @@ mixin _Transitions<S, I extends KataIntent> {
       _agentScoped = false;
     }
   }
+
+  // The grant behind the latest agent grab.
+  Grant? _grabbedThrough;
+
+  /// Cancels the current grab if an agent made it. Controllers without a
+  /// grab have nothing to do.
+  void _releaseAgentGrab() {}
 
   // Reports an agent request that its grant refused, so the host's log and
   // inspector show every attempt. The state stays as it is.
@@ -211,6 +224,9 @@ mixin _Transitions<S, I extends KataIntent> {
   }
 
   void dispose() {
+    if (isDisposed) {
+      return;
+    }
     _checkWritable();
     unawaited(_transitions.close());
   }
@@ -242,12 +258,14 @@ final class _FieldReader {
   final JsonMap _body;
   final Set<String> _unread;
 
+  // A missing optional field gives [fallback]. One that is null does not:
+  // null has no meaning in these formats, and the schemas reject it too.
   T _read<T>(String key, {T? fallback, bool optional = false}) {
     _unread.remove(key);
-    final value = _body[key];
-    if (value == null && optional) {
+    if (optional && !_body.containsKey(key)) {
       return fallback as T;
     }
+    final value = _body[key];
     if (value is! T) {
       throw DecodeException('Expected $T.', path: '/$key', source: _body);
     }
@@ -265,15 +283,10 @@ final class _FieldReader {
   /// Any string, including blank search text.
   String text(String key) => _read<String>(key);
 
-  String? optionalId([String key = 'id']) {
-    if (_body[key] == null) {
-      _unread.remove(key);
-      return null;
-    }
-    return id(key);
-  }
+  String? optionalId([String key = 'id']) =>
+      _body.containsKey(key) ? id(key) : null;
 
-  String? optionalText(String key) => _read<String?>(key);
+  String? optionalText(String key) => _body.containsKey(key) ? text(key) : null;
 
   /// A finite number, written with or without a decimal point.
   double number(String key, {double? fallback}) {
@@ -292,16 +305,24 @@ final class _FieldReader {
     return value;
   }
 
-  double? optionalNumber(String key) {
-    if (_body[key] == null) {
-      _unread.remove(key);
-      return null;
-    }
-    return number(key);
-  }
+  double? optionalNumber(String key) =>
+      _body.containsKey(key) ? number(key) : null;
 
-  int integer(String key, {int? fallback}) =>
-      _read<int>(key, fallback: fallback, optional: fallback != null);
+  /// A whole number. Like JSON Schema, this accepts 1.0, which is how some
+  /// models write 1.
+  int integer(String key, {int? fallback}) {
+    final value = _read<num>(
+      key,
+      fallback: fallback,
+      optional: fallback != null,
+    );
+    // Past 2^53 a double skips integers, so it may not be what was meant.
+    if (value is double &&
+        (value != value.truncateToDouble() || value.abs() > 9007199254740992)) {
+      throw DecodeException('Expected int.', path: '/$key', source: _body);
+    }
+    return value.toInt();
+  }
 
   bool flag(String key, {bool fallback = false}) =>
       _read<bool>(key, fallback: fallback, optional: true);

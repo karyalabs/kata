@@ -478,6 +478,11 @@ final class PickerController
         RemoveTag(:final id) => [id],
         SetSelection(:final ids) => {...ids, ...state.selected},
       },
+      // Otherwise Search and Commit together would reveal a hidden label.
+      ifHidden: (state, intent) => switch (intent) {
+        Commit(id: null) => (state.active, ResultCode.unchanged),
+        _ => null,
+      },
       view: (state, visible) => {
         'mode': mode.name,
         'open': state.isOpen,

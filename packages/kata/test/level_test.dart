@@ -1,4 +1,5 @@
 import 'dart:convert';
+import 'dart:math' as math;
 
 import 'package:kata/kata.dart';
 import 'package:test/test.dart';
@@ -85,6 +86,65 @@ void main() {
 
     controller.replaceItems(const []);
     expect(controller.state.grabbed, isNull);
+  });
+
+  test('steps stay exact where doubles do not', () {
+    final controller =
+        Level([
+            // Three steps of 0.1 add up to 0.30000000000000004.
+            LevelItem(id: 'tenths', label: 'Tenths', value: 0.2, step: 0.1),
+            // The ends of a dial in radians have no last decimal.
+            LevelItem(
+              id: 'angle',
+              label: 'Angle',
+              value: 0,
+              min: -math.pi,
+              max: math.pi,
+              step: math.pi / 12,
+            ),
+            LevelItem(
+              id: 'price',
+              label: 'Price',
+              value: 284479.67,
+              max: 1000000,
+              step: 0.01,
+            ),
+          ])
+          ..apply(const StepLevel('tenths', 1))
+          ..apply(const SetLevel('angle', -3.1))
+          ..apply(const StepLevel('price', 1));
+    expect(controller.state.valueOf('tenths'), 0.3);
+    expect(controller.state.valueOf('angle'), -math.pi);
+    expect(controller.state.valueOf('price'), 284479.68);
+
+    controller
+      ..apply(const StepLevel('angle', 1))
+      ..apply(const StepLevel('angle', -1));
+    expect(controller.state.valueOf('angle'), -math.pi);
+    expect(controller.state.announcement, 'Angle set to -3.14.');
+  });
+
+  test('a person overrides an agent grab, which ends with its grant', () {
+    final controller = level();
+    final grant = controller.grant(
+      visible: ['sleep'],
+      writable: ['sleep'],
+      intents: {Grab, SetLevel, Drop, Cancel},
+    );
+    ResultCode agent(LevelIntent intent) =>
+        grant.apply(intent, revision: controller.revision);
+
+    agent(const Grab('sleep'));
+    agent(const SetLevel('sleep', 2));
+    controller.apply(const StepLevel('sleep', 1), origin: Origin.keyboard);
+    expect(controller.state['sleep']!.value, 2.5);
+    expect(agent(const Cancel()), ResultCode.unavailable);
+
+    agent(const Grab('sleep'));
+    agent(const SetLevel('sleep', 9));
+    grant.revoke();
+    expect(controller.state.grabbed, isNull);
+    expect(controller.state.valueOf('sleep'), 2.5);
   });
 
   test('levels save and restore, and bad JSON names the item', () {

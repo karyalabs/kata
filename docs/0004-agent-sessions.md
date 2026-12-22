@@ -110,4 +110,5 @@ for data requiring independent activity boundaries.
 The host does see everything. Each attempt on an open grant, including a
 stale or denied one, is a transition with `Origin.agent`, so a log or the
 [inspector](0003-inspection.md) can show what an agent tried. A malformed
-request, a wrong session or a closed grant never reaches the controller.
+request, a wrong session, a closed grant or an intent for another kind of
+controller never reaches the controller.

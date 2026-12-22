@@ -49,12 +49,21 @@ void main() {
     });
   });
 
+  test('a whole number may be written as a double', () {
+    expect(
+      KataIntent.fromJson({'type': 'arrangement.nudge', 'dx': 1.0}),
+      const Nudge(dx: 1),
+    );
+  });
+
   test('decoding rejects unknown types, extra fields and blank IDs', () {
     for (final body in [
       {'type': 'selection.teleport', 'id': 'a'},
       {'type': 'selection.toggle', 'id': 'a', 'extra': 1},
       {'type': 'selection.toggle', 'id': ' '},
       {'type': 'focus.move', 'direction': 'sideways'},
+      {'type': 'picker.commit', 'id': null},
+      {'type': 'arrangement.nudge', 'dx': 1.5},
     ]) {
       expect(() => KataIntent.fromJson(body), throwsA(isA<DecodeException>()));
     }

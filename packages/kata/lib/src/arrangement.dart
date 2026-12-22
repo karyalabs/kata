@@ -84,6 +84,7 @@ final class ArrangementTile implements Item {
     required this.label,
     required this.placement,
     this.enabled = true,
+    this.description,
   });
 
   /// Decodes the object [toJson] writes. Strict like
@@ -94,6 +95,7 @@ final class ArrangementTile implements Item {
       ArrangementTile(
         id: fields.id(),
         label: fields.text('label'),
+        description: fields.optionalText('description'),
         enabled: fields.flag('enabled', fallback: true),
         placement: _readPlacement(fields),
       ),
@@ -109,13 +111,15 @@ final class ArrangementTile implements Item {
   final bool enabled;
 
   @override
-  String? get description => null;
+  final String? description;
 
-  /// The JSON form: the id, the label, `"enabled": false` for a disabled
-  /// tile, and the placement's fields inline.
+  /// The JSON form: the id, the label, a description if there is one,
+  /// `"enabled": false` for a disabled tile, and the placement's fields
+  /// inline.
   JsonMap toJson() => {
     'id': id,
     'label': label,
+    'description': ?description,
     if (!enabled) 'enabled': false,
     ...placement.toJson(),
   };
@@ -125,6 +129,7 @@ final class ArrangementTile implements Item {
     label: label,
     placement: placement,
     enabled: enabled,
+    description: description,
   );
 
   @override
@@ -133,10 +138,11 @@ final class ArrangementTile implements Item {
       other.id == id &&
       other.label == label &&
       other.placement == placement &&
-      other.enabled == enabled;
+      other.enabled == enabled &&
+      other.description == description;
 
   @override
-  int get hashCode => Object.hash(id, label, placement, enabled);
+  int get hashCode => Object.hash(id, label, placement, enabled, description);
 
   @override
   String toString() => 'ArrangementTile($id, $placement)';
@@ -390,6 +396,15 @@ final class ArrangementState {
   // the sentence too.
   final Set<String> _announced;
 
+  /// The tile with [id], or null if there is none.
+  ArrangementTile? operator [](String id) => _tileIn(tiles, id);
+
+  /// Where [id] is now: the proposal while it is grabbed, and its committed
+  /// placement otherwise. Null for an unknown ID. To draw the tiles a drop
+  /// would push away as well, use [preview].
+  GridPlacement? placementOf(String id) =>
+      id == grabbed ? proposal : this[id]?.placement;
+
   ArrangementState _copyWith({
     List<ArrangementTile>? tiles,
     required String? grabbed,
@@ -498,6 +513,10 @@ final class Arrangement
         Nudge() || Resize() || Cancel() => [?state.grabbed],
         Drop() => _dropTargets(),
       },
+      ifHidden: (state, intent) => switch (intent) {
+        Grab() => null,
+        _ => (state.grabbed, ResultCode.unavailable),
+      },
       view: (state, visible) {
         final grabbed = _visibleId(state.grabbed, visible);
         return {
@@ -528,6 +547,13 @@ final class Arrangement
   }
 
   @override
+  void _releaseAgentGrab() {
+    if (state.grabbedBy == Origin.agent) {
+      _applyAsAgent(const Cancel());
+    }
+  }
+
+  @override
   ResultCode apply(ArrangementIntent intent, {Origin origin = Origin.app}) {
     _checkWritable();
     _checkOrigin(origin);
@@ -535,11 +561,22 @@ final class Arrangement
     final result = switch (intent) {
       Grab(:final id) => _grab(id, origin),
       _ when _heldByPerson(before.grabbedBy, origin) => ResultCode.unavailable,
+      Nudge(:final dx, :final dy) || Resize(dw: final dx, dh: final dy)
+          when _isTooFar(dx) || _isTooFar(dy) =>
+        ResultCode.invalid,
       Nudge(:final dx, :final dy) => _nudge(dx: dx, dy: dy),
       Resize(:final dw, :final dh) => _resize(dw: dw, dh: dh),
       Drop() => _drop(),
       Cancel() => _cancel(),
     };
+    if (result == ResultCode.changed && _takesOver(state.grabbedBy, origin)) {
+      _state = state._copyWith(
+        grabbed: state.grabbed,
+        grabbedBy: origin,
+        proposal: state.proposal,
+        revision: state.revision,
+      );
+    }
     return _emit(before, intent, origin, result);
   }
 
@@ -548,8 +585,9 @@ final class Arrangement
   /// list mode the order of [tiles] is their position and their placements
   /// are ignored.
   ///
-  /// A grab survives if its tile is still present and enabled, keeping its
-  /// proposal. Otherwise the grab is cancelled. Blank or duplicate IDs and
+  /// A person's grab survives if its tile is still present and enabled,
+  /// keeping its proposal. Otherwise the grab is cancelled, as is an
+  /// agent's, whose grant closes. Blank or duplicate IDs and
   /// placements outside the grid throw [ArgumentError].
   ResultCode replaceTiles(Iterable<ArrangementTile> tiles) {
     _checkWritable();
@@ -573,6 +611,14 @@ final class Arrangement
           text:
               '${_tileIn(before.tiles, grabbed)!.label} '
               'is no longer available.',
+          names: {grabbed},
+        );
+        grabbed = null;
+        proposal = null;
+      } else if (before.grabbedBy == Origin.agent) {
+        // Every grant closes now, so no agent can finish its grab.
+        announcement = (
+          text: '${tile.label} returned to ${_where(tile.placement)}',
           names: {grabbed},
         );
         grabbed = null;
@@ -606,11 +652,12 @@ final class Arrangement
       return refusal;
     }
 
+    final placement = state.placementOf(id)!;
     _write(
       grabbed: id,
       grabbedBy: origin,
-      proposal: tile!.placement,
-      announcement: '${tile.label} grabbed at ${_where(tile.placement)}',
+      proposal: placement,
+      announcement: '${tile!.label} grabbed at ${_where(placement)}',
     );
     return ResultCode.changed;
   }
@@ -837,6 +884,10 @@ bool _sameTiles(List<ArrangementTile> before, List<ArrangementTile> after) {
   return true;
 }
 
+// Far past any real board, and small enough that sums of cells stay exact on
+// every platform.
+bool _isTooFar(int cells) => cells.abs() > 1000000000;
+
 GridPlacement _listPlacement(int position) =>
     GridPlacement(column: 0, row: position);
 
@@ -848,6 +899,7 @@ List<ArrangementTile> _inListOrder(Iterable<Item> items) => [
       label: item.label,
       placement: _listPlacement(index),
       enabled: item.enabled,
+      description: item.description,
     ),
 ];
 
@@ -871,7 +923,9 @@ List<ArrangementTile> _validateTiles(
         placement.row < 0 ||
         placement.width < 1 ||
         placement.height < 1 ||
-        placement.end > columns) {
+        _isTooFar(placement.row) ||
+        _isTooFar(placement.height) ||
+        placement.column > columns - placement.width) {
       throw ArgumentError.value(
         placement,
         'tiles',

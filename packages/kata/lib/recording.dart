@@ -15,7 +15,7 @@ import 'dart:async';
 import 'dart:collection';
 
 import 'package:kata/kata.dart';
-import 'package:kiso/kiso.dart' show JsonFormat;
+import 'package:kiso/kiso.dart' show JsonFormat, isJson;
 
 part 'src/replay.dart';
 
@@ -132,7 +132,13 @@ final class KataRecording {
     required Iterable<RecordedStep> steps,
     this.dropped = 0,
   }) : controllers = Set.unmodifiable(controllers),
-       steps = List.unmodifiable(steps);
+       steps = List.unmodifiable(steps) {
+    for (final step in this.steps) {
+      if (!_isOn(this.controllers, step)) {
+        throw ArgumentError.value(step, 'steps', 'On an unlisted controller');
+      }
+    }
+  }
 
   /// Decodes the body [toJson] writes. Strict: a missing, extra or mistyped
   /// field, or a step on a controller that is not listed, throws
@@ -208,9 +214,9 @@ final kataRecordingFormat = JsonFormat<KataRecording>(
 /// [stop].
 ///
 /// The recorder only observes: it never writes to a controller or disposes
-/// one. It sees what the controllers' transitions show, so requests that a
-/// [Grant] refuses, and settings such as `FocusGraph.rightToLeft`, are not
-/// recorded. Save what the controllers started from alongside the
+/// one. It sees what the controllers' transitions show, so settings such as
+/// `FocusGraph.rightToLeft` are not recorded, and neither is an invalid
+/// intent that JSON cannot hold, such as a move by [double.nan]. Save what the controllers started from alongside the
 /// recording, because [replay] needs controllers in that same state.
 final class KataRecorder {
   /// Starts recording [controllers]. Blank names, or one controller under
@@ -275,6 +281,9 @@ final class KataRecorder {
   }
 
   void _record(String controller, _Event event) {
+    if (event.intent case final intent? when !isJson(intent.toJson())) {
+      return;
+    }
     if (!_family.includes(event)) {
       _finished.addAll(_family.steps());
       _family = _Family();

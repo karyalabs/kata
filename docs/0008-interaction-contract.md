@@ -20,8 +20,8 @@ abstract interface class Interaction<S, I extends KataIntent> {
 
 - `apply` is synchronous. Every attempt emits exactly one `Transition`
   (before, after, intent, origin, result) before it returns.
-- An accepted change advances `revision` once. A rejection or no-op reuses
-  the old state. Observers are read-only, and writing from one throws.
+- An accepted change advances `revision` once. A rejection or no-op keeps
+  it, and at most says why in an announcement. Observers are read-only, and writing from one throws.
 - Host data changes (`replaceItems`, `FocusGraph.replace`,
   `Arrangement.replaceTiles`) are methods, not intents. Their transitions
   carry a null intent.
@@ -29,8 +29,8 @@ abstract interface class Interaction<S, I extends KataIntent> {
   names it in `Transition.cause`.
 - Results are kiso's `ResultCode`s, shared with tagflow and seisei.
 
-`SelectionController`, `PickerController`, `GroupedCursor`, `FocusGraph` and
-`Arrangement` implement it. `MoveActive` and `SetSelection` are shared, so a
+`SelectionController`, `PickerController`, `GroupedCursor`, `FocusGraph`,
+`Arrangement`, `FreeArrangement`, `Level` and `Commands` implement it. `MoveActive` and `SetSelection` are shared, so a
 picker and a list accept the same move and selection intents.
 
 ## Typed intents
@@ -105,10 +105,15 @@ grid cell is a whole number and its tiles push each other away; here nothing
 else ever moves. Someone who cannot see the canvas hears a region and what
 they covered: "Moon moved to the upper left. Overlaps Timer."
 
-`Grab`, `Drop` and `Cancel` are shared by all three. A person always wins: a
-grab from any origin but `Origin.agent` takes over from an agent's grab, and
-an agent's request to change, drop or cancel what a person holds returns
-`unavailable`.
+`Grab`, `Drop` and `Cancel` are shared by all three, and a person always
+wins over an agent:
+
+- A person who grabs or moves what an agent holds takes it over, from where
+  the agent had moved it. Setting a `Level` that an agent holds ends the
+  agent's grab and commits the person's value.
+- An agent's request to change, drop or cancel what a person holds returns
+  `unavailable`.
+- An agent's grab blocks nobody, and is cancelled when its grant closes.
 
 The committed state saves as `kata.level` and `kata.free_arrangement`,
 version 1.
@@ -120,8 +125,10 @@ scoped view of its state plus the intent types an agent may apply. An intent
 may change only writable IDs, and the grant counts every ID it would touch,
 so a `Drop` that would push a read-only tile, or shift a read-only list
 item to a new position, is denied. Hidden IDs read as
-`denied`, never `unknown`, so an agent cannot probe for them. An announcement
-that names a hidden tile is left out of the view. `writable` lists only
+`denied`, never `unknown`, so an agent cannot probe for them. A request
+about the current item, such as `Drop` or `Commit` without an ID, answers as
+if there were none when that item is hidden. An announcement
+that names a hidden item is left out of the view, or left without that name. `writable` lists only
 enabled items, and an ID the controller does not have is an `ArgumentError`
 for the host. A grant closes when the host replaces the controller's data or
 disposes it, and a closed grant can no longer be read.
@@ -149,7 +156,8 @@ An agent in the same isolate can pass a typed intent to
 instead. [RFC 0004](0004-agent-sessions.md) covers trust, retries and what
 each result means.
 
-Selection, picker, arrangement and commands offer grants today.
+Every controller except `FocusGraph` and `GroupedCursor` offers grants
+today.
 
 **Paging.** Every grant names the key of its item list in its view
 (`itemsKey`: `items`, `results`, `tiles` or `commands`). The host calls
@@ -260,11 +268,11 @@ demo reads `next`, waits as long as it likes and steps.
 - *Host changes* have a null intent, and the new data is not in the
   recording. The host repeats them in `onHostChange`; without it they are
   skipped, and the report is not a match.
-- *Agent steps* run through a grant that replay makes for that one intent
-  and closes again, so they keep `Origin.agent` and a person's grab still
-  wins. Requests that the original grant refused as `denied` or `stale` never
-  changed anything. They are recorded, skipped, and do not count against
-  `isMatch`.
+- *Agent steps* run through a grant that replay makes for that one intent,
+  so they keep `Origin.agent` and a person's grab still wins. Requests that
+  the original grant refused as `denied` or `stale` never changed anything.
+  They are recorded and skipped, which does not count
+  against `isMatch` unless something recorded reacted to one.
 - *The starting state* is the host's to save, for example with
   `kataArrangementFormat`.
 
