@@ -31,6 +31,10 @@ void main() {
       const Resize(dw: 2),
       const Drop(),
       const Cancel(),
+      const MoveBy(dx: 12.5, dy: -4),
+      const ScaleBy(1.25),
+      const SetLevel('sleep', 7.5),
+      const StepLevel('sleep', -2),
     ];
     for (final intent in intents) {
       final json = kataIntentFormat.encode(intent);

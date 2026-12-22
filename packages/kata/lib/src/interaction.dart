@@ -227,6 +227,8 @@ final _intentDecoders = <String, _IntentDecoder>{
   ..._groupedIntentDecoders,
   ..._arrangementIntentDecoders,
   ..._commandsIntentDecoders,
+  ..._freeArrangementIntentDecoders,
+  ..._levelIntentDecoders,
 };
 
 /// Strict field access for one JSON object, such as an intent body or a
@@ -271,6 +273,33 @@ final class _FieldReader {
     return id(key);
   }
 
+  String? optionalText(String key) => _read<String?>(key);
+
+  /// A finite number, written with or without a decimal point.
+  double number(String key, {double? fallback}) {
+    final value = _read<num>(
+      key,
+      fallback: fallback,
+      optional: fallback != null,
+    ).toDouble();
+    if (!value.isFinite) {
+      throw DecodeException(
+        'Expected a finite number.',
+        path: '/$key',
+        source: _body,
+      );
+    }
+    return value;
+  }
+
+  double? optionalNumber(String key) {
+    if (_body[key] == null) {
+      _unread.remove(key);
+      return null;
+    }
+    return number(key);
+  }
+
   int integer(String key, {int? fallback}) =>
       _read<int>(key, fallback: fallback, optional: fallback != null);
 
@@ -278,6 +307,19 @@ final class _FieldReader {
       _read<bool>(key, fallback: fallback, optional: true);
 
   List<Object?> list(String key) => _read<List<Object?>>(key);
+
+  /// A list with each entry decoded by [decode]. A failure names the entry.
+  List<T> decoded<T>(String key, T Function(Object? json) decode) {
+    final result = <T>[];
+    for (final (index, value) in list(key).indexed) {
+      try {
+        result.add(decode(value));
+      } on DecodeException catch (error) {
+        throw error.under('/$key/$index', source: _body);
+      }
+    }
+    return result;
+  }
 
   List<String> ids(String key) {
     final values = _read<List<Object?>>(key);
@@ -335,6 +377,38 @@ final class _FieldReader {
   }
 }
 
+// Constructors reject bad values with ArgumentError. While decoding, the
+// same rules report the JSON instead.
+T _decodeChecked<T>(Object? json, T Function() build) {
+  try {
+    return build();
+  } on ArgumentError catch (error) {
+    final name = error.name;
+    throw DecodeException(
+      '${error.message}',
+      path: name == null ? '' : '/$name',
+      source: json,
+    );
+  }
+}
+
+/// Copies [items], checking that every ID is nonblank and unique.
+List<T> _uniqueItems<T extends Item>(Iterable<T> items) {
+  final ids = <String>{};
+  final result = <T>[];
+  for (final item in items) {
+    if (item.id.trim().isEmpty || !ids.add(item.id)) {
+      throw ArgumentError.value(
+        item.id,
+        'items',
+        'Expected a unique nonempty ID',
+      );
+    }
+    result.add(item);
+  }
+  return List.unmodifiable(result);
+}
+
 bool _jsonEquals(Object? a, Object? b) {
   if (a is Map && b is Map) {
     return a.length == b.length &&
@@ -358,6 +432,9 @@ bool _jsonEquals(Object? a, Object? b) {
 
 const _idSchema = StringSchema(pattern: r'\S', description: 'An item ID');
 const _stepSchema = IntegerSchema(description: 'Signed number of steps');
+const _distanceSchema = NumberSchema(
+  description: 'Signed distance in canvas units',
+);
 
 ObjectSchema _intent(
   String name, {
@@ -439,5 +516,25 @@ final _intentSchemas = <String, ObjectSchema>{
   ),
   'arrangement.drop': _intent('Drop'),
   'arrangement.cancel': _intent('Cancel'),
+  'arrangement.move_by': _intent(
+    'MoveBy',
+    optional: {'dx': _distanceSchema, 'dy': _distanceSchema},
+  ),
+  'arrangement.scale_by': _intent(
+    'ScaleBy',
+    required: {
+      'factor': const NumberSchema(
+        description: 'Above 1 grows the item, below 1 shrinks it',
+      ),
+    },
+  ),
+  'level.set': _intent(
+    'SetLevel',
+    required: {'id': _idSchema, 'value': const NumberSchema()},
+  ),
+  'level.step': _intent(
+    'StepLevel',
+    required: {'id': _idSchema, 'by': _stepSchema},
+  ),
   'commands.run': _intent('RunCommand', required: {'id': _idSchema}),
 };

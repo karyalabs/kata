@@ -202,20 +202,16 @@ void main() {
       writable: const ['news', 'weather'],
     );
 
-    // Moving Weather down past Stocks shifts Stocks up one position.
-    list
-      ..apply(const Grab('weather'))
-      ..apply(const Nudge(dy: 1));
-    expect(
-      grant.apply(const Drop(), revision: list.revision),
-      ResultCode.denied,
-    );
+    ResultCode agent(ArrangementIntent intent) =>
+        grant.apply(intent, revision: list.revision);
 
-    list.apply(const Nudge(dy: -2));
-    expect(
-      grant.apply(const Drop(), revision: list.revision),
-      ResultCode.changed,
-    );
+    // Moving Weather down past Stocks shifts Stocks up one position.
+    agent(const Grab('weather'));
+    agent(const Nudge(dy: 1));
+    expect(agent(const Drop()), ResultCode.denied);
+
+    agent(const Nudge(dy: -2));
+    expect(agent(const Drop()), ResultCode.changed);
     expect(order(list).take(2), ['weather', 'news']);
   });
 

@@ -1,0 +1,110 @@
+import 'dart:convert';
+
+import 'package:kata/kata.dart';
+import 'package:test/test.dart';
+
+void main() {
+  Level level({String Function(LevelItem, double)? describe}) => Level([
+    LevelItem(
+      id: 'sleep',
+      label: 'Sleep',
+      value: 7.5,
+      max: 9,
+      step: 0.5,
+      unit: ' hours',
+    ),
+    LevelItem(id: 'mood', label: 'Mood', value: 0.2),
+    LevelItem(id: 'locked', label: 'Locked', value: 0, enabled: false),
+  ], describe: describe);
+
+  test('a value sets and steps, and stops at its ends with a reason', () {
+    final controller = level();
+    expect(controller.apply(const SetLevel('sleep', 6.2)), ResultCode.changed);
+    expect(controller.state.valueOf('sleep'), 6);
+    expect(controller.apply(const SetLevel('sleep', 40)), ResultCode.changed);
+    expect(controller.state.valueOf('sleep'), 9);
+
+    final revision = controller.revision;
+    expect(controller.apply(const StepLevel('sleep', 1)), ResultCode.unchanged);
+    expect(controller.revision, revision);
+    expect(controller.state.announcement, 'Sleep is at its maximum, 9 hours.');
+    expect(
+      controller.apply(const SetLevel('sleep', double.nan)),
+      ResultCode.invalid,
+    );
+    expect(controller.apply(const SetLevel('locked', 1)), ResultCode.disabled);
+    expect(controller.apply(const StepLevel('gone', 0)), ResultCode.unknown);
+  });
+
+  test('a drag previews until it is dropped or cancelled', () {
+    final controller = level()..apply(const Grab('sleep'));
+    controller.apply(const SetLevel('sleep', 3));
+    expect(controller.state.valueOf('sleep'), 3);
+    expect(controller.state['sleep']!.value, 7.5);
+
+    controller.apply(const Cancel());
+    expect(controller.state.valueOf('sleep'), 7.5);
+    expect(controller.state.announcement, 'Sleep returned to 7.5 hours.');
+
+    controller
+      ..apply(const Grab('sleep'))
+      ..apply(const SetLevel('sleep', 3))
+      ..apply(const Drop());
+    expect(controller.state['sleep']!.value, 3);
+    expect(controller.state.grabbed, isNull);
+  });
+
+  test('announcements use the words of the host', () {
+    final controller = level(
+      describe: (item, value) => '${value.round()} of ${item.max.round()}',
+    )..apply(const SetLevel('sleep', 8));
+    expect(controller.state.announcement, 'Sleep set to 8 of 9.');
+  });
+
+  test('an agent cannot change a value a person holds', () {
+    final controller = level();
+    final grant = controller.grant(visible: ['sleep'], writable: ['sleep']);
+    controller.apply(const Grab('sleep'), origin: Origin.pointer);
+    expect(
+      grant.apply(const SetLevel('sleep', 1), revision: controller.revision),
+      ResultCode.unavailable,
+    );
+    expect(controller.state.valueOf('sleep'), 7.5);
+    expect(jsonEncode(grant.view()), isNot(contains('Mood')));
+  });
+
+  test('new host data keeps the grab and its proposal in range', () {
+    final controller = level()
+      ..apply(const Grab('sleep'))
+      ..apply(const SetLevel('sleep', 8))
+      ..replaceItems([
+        LevelItem(id: 'sleep', label: 'Sleep', value: 1, max: 5),
+      ]);
+    expect(controller.state.grabbed, 'sleep');
+    expect(controller.state.valueOf('sleep'), 5);
+
+    controller.replaceItems(const []);
+    expect(controller.state.grabbed, isNull);
+  });
+
+  test('levels save and restore, and bad JSON names the item', () {
+    final items = level().state.items;
+    final saved = jsonEncode(kataLevelFormat.encode(items));
+    expect(kataLevelFormat.decode(jsonDecode(saved)).body, items);
+
+    final json = jsonDecode(saved);
+    // A range that ends before it starts.
+    // ignore: avoid_dynamic_calls, the JSON is untyped here
+    json['body']['items'][1]['max'] = -1;
+    expect(
+      () => kataLevelFormat.decode(json),
+      throwsA(
+        isA<DecodeException>().having(
+          (error) => error.path,
+          'path',
+          contains('/items/1'),
+        ),
+      ),
+    );
+  });
+}

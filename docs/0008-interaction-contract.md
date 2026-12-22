@@ -75,6 +75,44 @@ a `kata.arrangement` version 1 envelope and comes back through
    "label": "Weather", "column": 0, "row": 0, "width": 1, "height": 1}]}}
 ```
 
+## Values and free placement
+
+`Level` holds numeric values: a slider, a dial, or a drawn shape that fills.
+`SetLevel(id, value)` moves to the nearest allowed value and
+`StepLevel(id, by)` moves by whole steps, for keys and screen reader
+actions. Both commit at once. Between `Grab` and `Drop` they change only the
+proposal, so a finger can preview and `Cancel` can restore. Kata says a value
+as its number and unit. An app that knows more passes `describe`, and
+`level.textFor` gives a binding the same words for its semantics value:
+
+```dart
+import 'package:kata/kata.dart';
+
+void main() {
+  final level = Level(
+    [LevelItem(id: 'sleep', label: 'Sleep', value: 6, max: 12, step: 0.5)],
+    describe: (item, value) => '$value of 9 hours',
+  )..apply(const SetLevel('sleep', 7.5));
+  print(level.state.announcement); // Sleep set to 7.5 of 9 hours.
+}
+```
+
+`FreeArrangement` places items anywhere on a canvas, in the host's units.
+`MoveBy(dx:, dy:)` and `ScaleBy(factor)` change the grabbed item's proposal.
+Items may overlap, stay inside the canvas, keep their proportions, and are
+painted in list order. It is a separate class from `Arrangement` because a
+grid cell is a whole number and its tiles push each other away; here nothing
+else ever moves. Someone who cannot see the canvas hears a region and what
+they covered: "Moon moved to the upper left. Overlaps Timer."
+
+`Grab`, `Drop` and `Cancel` are shared by all three. A person always wins: a
+grab from any origin but `Origin.agent` takes over from an agent's grab, and
+an agent's request to change, drop or cancel what a person holds returns
+`unavailable`.
+
+The committed state saves as `kata.level` and `kata.free_arrangement`,
+version 1.
+
 ## Agent grants
 
 A controller's `grant(visible:, writable:, intents:)` returns a `Grant`: a
@@ -222,11 +260,11 @@ demo reads `next`, waits as long as it likes and steps.
 - *Host changes* have a null intent, and the new data is not in the
   recording. The host repeats them in `onHostChange`; without it they are
   skipped, and the report is not a match.
-- *Agent steps* run as `Origin.app`, shown by `ReplayedStep.ranAsApp`. The
-  replay is trusted host code without the agent's grant, and `Origin.agent`
-  outside a grant still throws. `UpdateMembership` exists only in a grant,
-  so replay makes one for exactly its IDs and closes it. Requests that a
-  grant refused never reached a controller and are not recorded.
+- *Agent steps* run through a grant that replay makes for that one intent
+  and closes again, so they keep `Origin.agent` and a person's grab still
+  wins. Requests that the original grant refused as `denied` or `stale` never
+  changed anything. They are recorded, skipped, and do not count against
+  `isMatch`.
 - *The starting state* is the host's to save, for example with
   `kataArrangementFormat`.
 

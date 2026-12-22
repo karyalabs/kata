@@ -69,7 +69,7 @@ void main() {
     }, onHostChange: (_) => fresh.replaceItems(const [Choice('pay', 'Pay')]));
     expect(report.divergences, isEmpty);
     expect(report.isMatch, isTrue);
-    expect(report.steps[2].ranAsApp, isTrue);
+    expect(report.steps[2].actual!.origin, Origin.agent);
     expect(fresh.state.selected, {'pay'});
 
     final withoutHost = replay(recording, {'board': board(), 'tasks': tasks()});

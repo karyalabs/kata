@@ -1,0 +1,138 @@
+import 'dart:convert';
+
+import 'package:kata/kata.dart';
+import 'package:test/test.dart';
+
+FreeItem item(
+  String label,
+  double x,
+  double y, {
+  double width = 100,
+  double height = 50,
+  bool enabled = true,
+}) => FreeItem(
+  id: label.toLowerCase(),
+  label: label,
+  placement: FreePlacement(x: x, y: y, width: width, height: height),
+  enabled: enabled,
+);
+
+void main() {
+  FreeArrangement canvas([List<FreeItem>? items]) => FreeArrangement(
+    width: 400,
+    height: 800,
+    items: items ?? [item('Moon', 0, 0), item('Timer', 200, 400)],
+  );
+
+  test('an item moves freely, stays on the canvas and lands on drop', () {
+    final controller = canvas()..apply(const Grab('moon'));
+    expect(
+      controller.apply(const MoveBy(dx: -5)),
+      ResultCode.unchanged,
+      reason: 'it is already at the left edge',
+    );
+    expect(controller.state.announcement, 'Moon is at the left edge.');
+
+    controller.apply(const MoveBy(dx: 150, dy: 9000));
+    expect(controller.state.placementOf('moon')!.x, 150);
+    expect(controller.state.placementOf('moon')!.bottom, 800);
+    expect(controller.state['moon']!.placement.x, 0);
+
+    controller
+      ..apply(const MoveBy(dy: -360))
+      ..apply(const Drop());
+    expect(
+      controller.state.announcement,
+      'Moon moved to the center. Overlaps Timer.',
+    );
+    expect(controller.state['moon']!.placement.y, 390);
+  });
+
+  test('scaling keeps the center and the proportions, within limits', () {
+    final controller = canvas([item('Moon', 150, 375)])
+      ..apply(const Grab('moon'))
+      ..apply(const ScaleBy(2));
+    final doubled = controller.state.proposal!;
+    expect((doubled.width, doubled.height), (200, 100));
+    expect((doubled.centerX, doubled.centerY), (200, 400));
+
+    controller.apply(const ScaleBy(100));
+    expect(controller.state.proposal!.width, closeTo(400, 1e-6));
+    expect(controller.apply(const ScaleBy(2)), ResultCode.unchanged);
+    expect(controller.state.announcement, 'Moon is as large as it can be.');
+
+    controller.apply(const ScaleBy(0.001));
+    expect(controller.state.proposal!.width, closeTo(44, 1e-6));
+    expect(controller.apply(const ScaleBy(0)), ResultCode.invalid);
+
+    controller.apply(const Drop());
+    expect(controller.state.announcement, 'Moon scaled to 44%.');
+  });
+
+  test('an item already smaller than the limit only grows', () {
+    final controller = canvas([item('Dot', 10, 10, width: 8, height: 8)])
+      ..apply(const Grab('dot'));
+    expect(controller.apply(const ScaleBy(0.5)), ResultCode.unchanged);
+    expect(controller.apply(const ScaleBy(1.5)), ResultCode.changed);
+    expect(controller.state.proposal!.width, closeTo(12, 1e-9));
+  });
+
+  test('a person takes over an agent grab, never the other way', () {
+    final controller = canvas();
+    final grant = controller.grant(visible: ['moon'], writable: ['moon']);
+    ResultCode agent(FreeArrangementIntent intent) =>
+        grant.apply(intent, revision: controller.revision);
+
+    expect(agent(const Grab('moon')), ResultCode.changed);
+    controller
+      ..apply(const Grab('moon'), origin: Origin.pointer)
+      ..apply(const MoveBy(dx: 200, dy: 400), origin: Origin.pointer);
+    expect(agent(const Cancel()), ResultCode.unavailable);
+    expect(agent(const MoveBy(dx: 1)), ResultCode.unavailable);
+
+    controller.apply(const Drop(), origin: Origin.pointer);
+    expect(controller.state.announcement, contains('Timer'));
+    expect(
+      grant.view(),
+      isNot(contains('announcement')),
+      reason: 'the overlap names an item the agent cannot see',
+    );
+  });
+
+  test('a new canvas size fits items and keeps the grab', () {
+    final controller = canvas()
+      ..apply(const Grab('timer'))
+      ..apply(const MoveBy(dx: 100));
+    controller.replaceItems(controller.state.items, width: 200, height: 40);
+    final placement = controller.state.placementOf('timer')!;
+    expect(controller.state.grabbed, 'timer');
+    expect(placement.right, lessThanOrEqualTo(200));
+    expect(placement.height, 40);
+    expect(placement.width, closeTo(80, 1e-9));
+  });
+
+  test('a layout saves and restores', () {
+    final layout =
+        (canvas()
+              ..apply(const Grab('moon'))
+              ..apply(const MoveBy(dx: 30, dy: 12.5))
+              ..apply(const Drop()))
+            .state
+            .layout;
+    final json = jsonDecode(
+      jsonEncode(kataFreeArrangementFormat.encode(layout)),
+    );
+    final restored = FreeArrangement.restore(
+      kataFreeArrangementFormat.decode(json).body,
+    );
+    expect(restored.state.items, layout.items);
+    expect(
+      () => FreeLayout.fromJson({
+        'width': 10,
+        'height': 10,
+        'items': [layout.items.first.toJson(), layout.items.first.toJson()],
+      }),
+      throwsA(isA<DecodeException>()),
+    );
+  });
+}

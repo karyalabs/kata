@@ -32,15 +32,8 @@ final class ReplayedStep {
   /// [RecordedStep.elapsed] repeats the recorded time.
   final RecordedStep? actual;
 
-  /// How the two compare. Origins are not compared; see [ranAsApp].
+  /// How the two compare.
   final ReplayStatus status;
-
-  /// Whether an agent's step was replayed as [Origin.app].
-  ///
-  /// Replaying is trusted host code without the agent's [Grant], and only a
-  /// grant may act as [Origin.agent].
-  bool get ranAsApp =>
-      expected.origin == Origin.agent && actual?.origin == Origin.app;
 
   @override
   String toString() => switch (status) {
@@ -214,34 +207,62 @@ final class KataReplayer {
     if (_refusedByGrant(step)) {
       return null;
     }
-    if (controller is SelectionController && intent is UpdateMembership) {
-      return () => _updateMembership(controller, intent);
+    if (step.origin == Origin.agent || intent is UpdateMembership) {
+      return () => _applyThroughGrant(controller, intent);
     }
-    final origin = step.origin == Origin.agent ? Origin.app : step.origin;
-    return () => controller.apply(intent, origin: origin);
+    return () => controller.apply(intent, origin: step.origin);
   }
 
-  /// Membership edits exist only inside a grant, so make one for exactly
-  /// these items and close it again.
-  static void _updateMembership(
-    SelectionController controller,
-    UpdateMembership intent,
+  /// Only a grant may act as an agent, so make one for this intent and
+  /// close it again. The replay is trusted host code, and the recorded
+  /// grant already allowed the step.
+  static void _applyThroughGrant(
+    Interaction<Object?, KataIntent> controller,
+    KataIntent intent,
   ) {
-    final ids = {
-      for (final item in controller.state.items)
-        if (intent.values.containsKey(item.id)) item.id,
+    final intents = {intent.runtimeType};
+    final grant = switch (controller) {
+      SelectionController() => controller.grant(
+        visible: _ids(controller.state.items),
+        writable: _ids(controller.state.items),
+        intents: intents,
+      ),
+      PickerController() => controller.grant(
+        visible: _ids(controller.state.items),
+        writable: _ids(controller.state.items),
+        intents: intents,
+      ),
+      Arrangement() => controller.grant(
+        visible: _ids(controller.state.tiles),
+        writable: _ids(controller.state.tiles),
+        intents: intents,
+      ),
+      FreeArrangement() => controller.grant(
+        visible: _ids(controller.state.items),
+        writable: _ids(controller.state.items),
+        intents: intents,
+      ),
+      Level() => controller.grant(
+        visible: _ids(controller.state.items),
+        writable: _ids(controller.state.items),
+        intents: intents,
+      ),
+      Commands() => controller.grant(allowed: _ids(controller.state.commands)),
+      _ => throw ArgumentError.value(
+        controller,
+        'controllers',
+        'Has no grants, so it cannot repeat an agent step',
+      ),
     };
-    final grant = controller.grant(
-      visible: ids,
-      writable: ids,
-      intents: const {UpdateMembership},
-    );
     try {
       grant.apply(intent, revision: controller.revision);
     } finally {
       grant.revoke();
     }
   }
+
+  static Iterable<String> _ids(Iterable<Item> items) =>
+      items.map((item) => item.id);
 
   /// Runs [perform] and returns the attempt it made on the step's
   /// controller, with the effects that followed.

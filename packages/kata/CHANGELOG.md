@@ -65,7 +65,17 @@ Unreleased development snapshot.
   such as the palette commit behind a `RunCommand`. A palette updated by
   `Commands.replaceCommands` now names the registry's change as its cause,
   and its observers can no longer write to the registry during that change.
+- Add `Level`: numeric values on a continuous or stepped range, set with
+  `SetLevel` and `StepLevel`, or previewed between `Grab` and `Drop`.
+  `describe` puts announcements in the host's words, such as "7.5 of 9
+  hours", and `kataLevelFormat` (`kata.level` version 1) saves the items.
+- Add `FreeArrangement`: items placed anywhere on a canvas, moved with
+  `MoveBy` and scaled with `ScaleBy` between `Grab` and `Drop`. Saved as
+  `kata.free_arrangement` version 1 with `kataFreeArrangementFormat`.
+- A person's `Grab` now takes over from an agent's, and an agent can no
+  longer move, drop or cancel what a person holds. `ArrangementState` gains
+  `grabbedBy`.
 
 Earlier checkouts with exhaustive switches on `SelectionAction` need a
 `replace` case. Use `replaceItems` for collection updates and review scope
-before issuing fresh ports after a change.
+before issuing a new grant after a change.

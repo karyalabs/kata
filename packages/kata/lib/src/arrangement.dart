@@ -200,22 +200,11 @@ final class ArrangementLayout {
     final fields = _objectFields(json, 'a layout');
     final mode = fields.value('mode', ArrangementMode.values);
     final columns = fields.integer('columns');
-    final tiles = <ArrangementTile>[];
-    for (final (index, tile) in fields.list('tiles').indexed) {
-      try {
-        tiles.add(ArrangementTile.fromJson(tile));
-      } on DecodeException catch (error) {
-        throw error.under('/tiles/$index', source: json);
-      }
-    }
+    final tiles = fields.decoded('tiles', ArrangementTile.fromJson);
     final layout = fields.done(
       ArrangementLayout(mode: mode, columns: columns, tiles: tiles),
     );
-    try {
-      layout._check();
-    } on ArgumentError catch (error) {
-      throw DecodeException('${error.message}', source: json);
-    }
+    _decodeChecked(json, layout._check);
     return layout;
   }
 
@@ -271,19 +260,6 @@ sealed class ArrangementIntent extends KataIntent {
   const ArrangementIntent();
 }
 
-/// Pick up a tile, so later intents change its proposed placement.
-final class Grab extends ArrangementIntent {
-  const Grab(this.id);
-
-  final String id;
-
-  @override
-  String get type => 'arrangement.grab';
-
-  @override
-  JsonMap get _fields => {'id': id};
-}
-
 /// Move the proposed placement by whole cells. Positive [dy] moves down.
 ///
 /// In list mode [dy] moves by positions and a nonzero [dx] is
@@ -316,22 +292,6 @@ final class Resize extends ArrangementIntent {
 
   @override
   JsonMap get _fields => {'dw': dw, 'dh': dh};
-}
-
-/// Commit the proposed placement and release the grab.
-final class Drop extends ArrangementIntent {
-  const Drop();
-
-  @override
-  String get type => 'arrangement.drop';
-}
-
-/// Release the grab and keep the committed layout.
-final class Cancel extends ArrangementIntent {
-  const Cancel();
-
-  @override
-  String get type => 'arrangement.cancel';
 }
 
 const _arrangementIntentTypes = <Type, String>{
@@ -367,6 +327,7 @@ final class ArrangementState {
     required this.columns,
     required this.tiles,
     required this.grabbed,
+    required this.grabbedBy,
     required this.proposal,
     required this.revision,
     required this.announcement,
@@ -389,6 +350,9 @@ final class ArrangementState {
   /// The grabbed tile, or null when nothing is grabbed.
   final String? grabbed;
 
+  /// Who grabbed it. A person's grab takes over from [Origin.agent].
+  final Origin? grabbedBy;
+
   /// Where the grabbed tile would land on [Drop]. It may overlap other
   /// tiles until the drop resolves the collision. In list mode its row is
   /// the target position. Null when nothing is grabbed.
@@ -410,6 +374,7 @@ final class ArrangementState {
   ArrangementState _copyWith({
     List<ArrangementTile>? tiles,
     required String? grabbed,
+    required Origin? grabbedBy,
     required GridPlacement? proposal,
     ({String text, Set<String> names})? announcement,
     required int revision,
@@ -419,6 +384,7 @@ final class ArrangementState {
       columns: columns,
       tiles: tiles ?? this.tiles,
       grabbed: grabbed,
+      grabbedBy: grabbedBy,
       proposal: proposal,
       revision: revision,
       announcement: announcement?.text ?? this.announcement,
@@ -472,6 +438,7 @@ final class Arrangement
       columns: layout.columns,
       tiles: layout._check(),
       grabbed: null,
+      grabbedBy: null,
       proposal: null,
       revision: 0,
       announcement: '',
@@ -551,7 +518,8 @@ final class Arrangement
     _checkOrigin(origin);
     final before = state;
     final result = switch (intent) {
-      Grab(:final id) => _grab(id),
+      Grab(:final id) => _grab(id, origin),
+      _ when _heldByPerson(before.grabbedBy, origin) => ResultCode.unavailable,
       Nudge(:final dx, :final dy) => _nudge(dx: dx, dy: dy),
       Resize(:final dw, :final dh) => _resize(dw: dw, dh: dh),
       Drop() => _drop(),
@@ -603,6 +571,7 @@ final class Arrangement
     _state = before._copyWith(
       tiles: next,
       grabbed: grabbed,
+      grabbedBy: grabbed == null ? null : before.grabbedBy,
       proposal: proposal,
       announcement: announcement,
       revision: before.revision + 1,
@@ -610,21 +579,22 @@ final class Arrangement
     return _emit(before, null, Origin.app, ResultCode.changed);
   }
 
-  ResultCode _grab(String id) {
+  ResultCode _grab(String id, Origin origin) {
     final tile = _tileIn(state.tiles, id);
-    if (tile == null) {
-      return ResultCode.unknown;
-    }
-    if (!tile.enabled) {
-      return ResultCode.disabled;
-    }
-    if (state.grabbed != null) {
-      return state.grabbed == id ? ResultCode.unchanged : ResultCode.denied;
+    final refusal = _grabRefusal(
+      tile,
+      held: state.grabbed,
+      holder: state.grabbedBy,
+      origin: origin,
+    );
+    if (refusal != null) {
+      return refusal;
     }
 
     _write(
       grabbed: id,
-      proposal: tile.placement,
+      grabbedBy: origin,
+      proposal: tile!.placement,
       announcement: '${tile.label} grabbed at ${_where(tile.placement)}',
     );
     return ResultCode.changed;
@@ -865,6 +835,7 @@ final class Arrangement
   void _write({
     List<ArrangementTile>? tiles,
     required String? grabbed,
+    Origin? grabbedBy,
     required GridPlacement? proposal,
     required String announcement,
     List<String> pushed = const [],
@@ -872,6 +843,7 @@ final class Arrangement
     _state = state._copyWith(
       tiles: tiles,
       grabbed: grabbed,
+      grabbedBy: grabbed == null ? null : grabbedBy ?? state.grabbedBy,
       proposal: proposal,
       announcement: (
         text: announcement,
@@ -886,6 +858,7 @@ final class Arrangement
   void _announce(String announcement) {
     _state = state._copyWith(
       grabbed: state.grabbed,
+      grabbedBy: state.grabbedBy,
       proposal: state.proposal,
       announcement: (text: announcement, names: {?state.grabbed}),
       revision: state.revision,

@@ -1,0 +1,734 @@
+part of '../kata.dart';
+
+/// Where an item sits on a [FreeArrangement]'s canvas, in canvas units from
+/// the top-left corner.
+final class FreePlacement {
+  const FreePlacement({
+    required this.x,
+    required this.y,
+    required this.width,
+    required this.height,
+  });
+
+  /// Decodes the object [toJson] writes. Strict: a missing, extra or
+  /// mistyped field, or a size that is not positive, throws
+  /// [DecodeException].
+  factory FreePlacement.fromJson(Object? json) {
+    final fields = _objectFields(json, 'a placement');
+    return fields.done(_readFreePlacement(fields));
+  }
+
+  final double x;
+  final double y;
+  final double width;
+  final double height;
+
+  double get right => x + width;
+  double get bottom => y + height;
+  double get centerX => x + width / 2;
+  double get centerY => y + height / 2;
+
+  /// Whether the two placements share any area. Touching edges do not.
+  bool overlaps(FreePlacement other) =>
+      x < other.right &&
+      other.x < right &&
+      y < other.bottom &&
+      other.y < bottom;
+
+  /// The JSON form: `{"x": 0.0, "y": 0.0, "width": 80.0, "height": 40.0}`.
+  JsonMap toJson() => {'x': x, 'y': y, 'width': width, 'height': height};
+
+  // The same center at [factor] times the size.
+  FreePlacement _scaled(double factor) => FreePlacement(
+    x: centerX - width * factor / 2,
+    y: centerY - height * factor / 2,
+    width: width * factor,
+    height: height * factor,
+  );
+
+  @override
+  bool operator ==(Object other) =>
+      other is FreePlacement &&
+      other.x == x &&
+      other.y == y &&
+      other.width == width &&
+      other.height == height;
+
+  @override
+  int get hashCode => Object.hash(x, y, width, height);
+
+  @override
+  String toString() =>
+      'FreePlacement(x: $x, y: $y, width: $width, height: $height)';
+}
+
+FreePlacement _readFreePlacement(_FieldReader fields) {
+  final placement = FreePlacement(
+    x: fields.number('x'),
+    y: fields.number('y'),
+    width: fields.number('width'),
+    height: fields.number('height'),
+  );
+  if (placement.width <= 0 || placement.height <= 0) {
+    throw DecodeException('Expected a positive size.', source: fields._body);
+  }
+  return placement;
+}
+
+/// One item on a [FreeArrangement]. The [label] names it in announcements.
+/// A disabled item keeps its place and cannot be grabbed.
+final class FreeItem implements Item {
+  const FreeItem({
+    required this.id,
+    required this.label,
+    required this.placement,
+    this.enabled = true,
+    this.description,
+  });
+
+  /// Decodes the object [toJson] writes. Strict like
+  /// [FreePlacement.fromJson]; a blank [id] also throws [DecodeException].
+  factory FreeItem.fromJson(Object? json) {
+    final fields = _objectFields(json, 'an item');
+    return fields.done(
+      FreeItem(
+        id: fields.id(),
+        label: fields.text('label'),
+        description: fields.optionalText('description'),
+        enabled: fields.flag('enabled', fallback: true),
+        placement: _readFreePlacement(fields),
+      ),
+    );
+  }
+
+  @override
+  final String id;
+  @override
+  final String label;
+  final FreePlacement placement;
+  @override
+  final bool enabled;
+  @override
+  final String? description;
+
+  FreeItem _placedAt(FreePlacement placement) => FreeItem(
+    id: id,
+    label: label,
+    placement: placement,
+    enabled: enabled,
+    description: description,
+  );
+
+  /// The JSON form: the id, the label, a description if there is one,
+  /// `"enabled": false` for a disabled item, and the placement's fields
+  /// inline.
+  JsonMap toJson() => {
+    'id': id,
+    'label': label,
+    'description': ?description,
+    if (!enabled) 'enabled': false,
+    ...placement.toJson(),
+  };
+
+  @override
+  bool operator ==(Object other) =>
+      other is FreeItem &&
+      other.id == id &&
+      other.label == label &&
+      other.placement == placement &&
+      other.enabled == enabled &&
+      other.description == description;
+
+  @override
+  int get hashCode => Object.hash(id, label, placement, enabled, description);
+
+  @override
+  String toString() => 'FreeItem($id, $placement)';
+}
+
+/// The committed part of a [FreeArrangement], for saving and restoring.
+final class FreeLayout {
+  const FreeLayout({
+    required this.width,
+    required this.height,
+    required this.items,
+  });
+
+  /// Decodes the object [toJson] writes. Strict like [FreeItem.fromJson],
+  /// and duplicate IDs or a canvas without a size also throw
+  /// [DecodeException].
+  factory FreeLayout.fromJson(Object? json) {
+    final fields = _objectFields(json, 'a layout');
+    final layout = fields.done(
+      FreeLayout(
+        width: fields.number('width'),
+        height: fields.number('height'),
+        items: fields.decoded('items', FreeItem.fromJson),
+      ),
+    );
+    _decodeChecked(json, layout._fitted);
+    return layout;
+  }
+
+  /// The canvas size, in the units placements use.
+  final double width;
+  final double height;
+
+  /// In paint order: a later item covers an earlier one.
+  final List<FreeItem> items;
+
+  /// The JSON body: `{"width": 390.0, "height": 844.0, "items": [...]}`.
+  JsonMap toJson() => {
+    'width': width,
+    'height': height,
+    'items': [for (final item in items) item.toJson()],
+  };
+
+  // The items, checked and moved inside the canvas.
+  List<FreeItem> _fitted() {
+    for (final (name, size) in [('width', width), ('height', height)]) {
+      if (!size.isFinite || size <= 0) {
+        throw ArgumentError.value(size, name, 'Expected a positive size');
+      }
+    }
+    return List.unmodifiable([
+      for (final item in _uniqueItems(items))
+        item._placedAt(_fit(item.placement)),
+    ]);
+  }
+
+  // The nearest placement inside the canvas. An item larger than the
+  // canvas shrinks around its center, keeping its proportions.
+  FreePlacement _fit(FreePlacement placement) {
+    final numbers = [
+      placement.x,
+      placement.y,
+      placement.width,
+      placement.height,
+    ];
+    if (!numbers.every((number) => number.isFinite) ||
+        placement.width <= 0 ||
+        placement.height <= 0) {
+      throw ArgumentError.value(placement, 'items', 'Expected a finite size');
+    }
+
+    final shrink = math.min(width / placement.width, height / placement.height);
+    final sized = shrink < 1 ? placement._scaled(shrink) : placement;
+    // Rounding can leave a shrunken side a hair over the canvas.
+    final fittedWidth = math.min(sized.width, width);
+    final fittedHeight = math.min(sized.height, height);
+    return FreePlacement(
+      x: sized.x.clamp(0, width - fittedWidth).toDouble(),
+      y: sized.y.clamp(0, height - fittedHeight).toDouble(),
+      width: fittedWidth,
+      height: fittedHeight,
+    );
+  }
+}
+
+/// The saved form of a [FreeLayout], `kata.free_arrangement` version 1.
+final kataFreeArrangementFormat = JsonFormat<FreeLayout>(
+  'kata.free_arrangement',
+  version: 1,
+  decode: FreeLayout.fromJson,
+  encode: (layout) => layout.toJson(),
+);
+
+/// A request to move or scale an item on a [FreeArrangement]. [Grab],
+/// [Drop] and [Cancel] are shared with [Arrangement].
+sealed class FreeArrangementIntent extends KataIntent {
+  const FreeArrangementIntent();
+}
+
+/// Moves the grabbed item's proposal by a distance in canvas units.
+/// Positive [dy] moves down. The item stops at the edges of the canvas.
+final class MoveBy extends FreeArrangementIntent {
+  const MoveBy({this.dx = 0, this.dy = 0});
+
+  final double dx;
+  final double dy;
+
+  @override
+  String get type => 'arrangement.move_by';
+
+  @override
+  JsonMap get _fields => {'dx': dx, 'dy': dy};
+}
+
+/// Scales the grabbed item's proposal around its center, keeping its
+/// proportions. A [factor] above 1 grows it. The item stops at the size of
+/// the canvas and at [FreeArrangement.minExtent].
+final class ScaleBy extends FreeArrangementIntent {
+  const ScaleBy(this.factor);
+
+  final double factor;
+
+  @override
+  String get type => 'arrangement.scale_by';
+
+  @override
+  JsonMap get _fields => {'factor': factor};
+}
+
+const _freeArrangementIntentTypes = <Type, String>{
+  Grab: 'arrangement.grab',
+  MoveBy: 'arrangement.move_by',
+  ScaleBy: 'arrangement.scale_by',
+  Drop: 'arrangement.drop',
+  Cancel: 'arrangement.cancel',
+};
+
+final _freeArrangementIntentDecoders = <String, _IntentDecoder>{
+  'arrangement.move_by': (body) => body.done(
+    MoveBy(
+      dx: body.number('dx', fallback: 0),
+      dy: body.number('dy', fallback: 0),
+    ),
+  ),
+  'arrangement.scale_by': (body) => body.done(ScaleBy(body.number('factor'))),
+};
+
+/// One revision of a [FreeArrangement].
+final class FreeArrangementState {
+  const FreeArrangementState._({
+    required this.layout,
+    required this.grabbed,
+    required this.grabbedBy,
+    required this.proposal,
+    required this.revision,
+    required this.announcement,
+    required this._announced,
+  });
+
+  /// The committed layout, to save or to draw.
+  final FreeLayout layout;
+
+  /// The committed items in paint order: a later item covers an earlier
+  /// one.
+  List<FreeItem> get items => layout.items;
+
+  /// The canvas size.
+  double get width => layout.width;
+  double get height => layout.height;
+
+  /// The grabbed item, or null when nothing is grabbed.
+  final String? grabbed;
+
+  /// Who grabbed it. A person's grab takes over from [Origin.agent].
+  final Origin? grabbedBy;
+
+  /// Where the grabbed item would land on [Drop].
+  final FreePlacement? proposal;
+
+  final int revision;
+
+  /// A sentence for a screen reader describing the last result, such as
+  /// 'Moon moved to the upper left.' Empty at first.
+  final String announcement;
+
+  // The items [announcement] names. A grant that hides one of them hides
+  // the sentence too.
+  final Set<String> _announced;
+
+  /// The item with [id], or null if there is none.
+  FreeItem? operator [](String id) {
+    for (final item in items) {
+      if (item.id == id) {
+        return item;
+      }
+    }
+    return null;
+  }
+
+  /// Where to draw [id] now: the proposal while it is grabbed, and its
+  /// committed placement otherwise. Null for an unknown ID.
+  FreePlacement? placementOf(String id) =>
+      id == grabbed ? proposal : this[id]?.placement;
+}
+
+/// Items placed anywhere on a canvas, moved and scaled without a grid.
+///
+/// Grab an item, [MoveBy] and [ScaleBy] its proposal, then [Drop] to commit
+/// or [Cancel] to restore. Only one item is grabbed at a time. Items may
+/// overlap, and always stay inside the canvas. For tiles that make room for
+/// each other, use [Arrangement].
+///
+/// The revision advances when the layout, the grab or the proposal changes.
+/// A move refused at an edge changes only the announcement, so it keeps
+/// the revision and returns [ResultCode.unchanged]. The owner calls
+/// [dispose].
+final class FreeArrangement
+    with _Transitions<FreeArrangementState, FreeArrangementIntent>
+    implements Interaction<FreeArrangementState, FreeArrangementIntent> {
+  /// A canvas of [width] by [height] in the host's units, such as logical
+  /// pixels. Items outside it are moved in, and larger ones shrink to fit.
+  /// Blank or duplicate IDs, or sizes that are not positive, throw
+  /// [ArgumentError].
+  FreeArrangement({
+    required double width,
+    required double height,
+    required Iterable<FreeItem> items,
+    double minExtent = 44,
+  }) : this.restore(
+         FreeLayout(width: width, height: height, items: [...items]),
+         minExtent: minExtent,
+       );
+
+  /// Starts from a saved [layout], such as one decoded with
+  /// [kataFreeArrangementFormat].
+  FreeArrangement.restore(FreeLayout layout, {this.minExtent = 44}) {
+    if (!minExtent.isFinite || minExtent <= 0) {
+      throw ArgumentError.value(
+        minExtent,
+        'minExtent',
+        'Expected a positive size',
+      );
+    }
+    _state = FreeArrangementState._(
+      layout: _fittedLayout(layout),
+      grabbed: null,
+      grabbedBy: null,
+      proposal: null,
+      revision: 0,
+      announcement: '',
+      announced: const {},
+    );
+  }
+
+  /// [ScaleBy] stops shrinking when an item's longer side reaches this, so
+  /// it stays large enough to touch. A smaller item keeps its size.
+  final double minExtent;
+
+  late FreeArrangementState _state;
+
+  @override
+  FreeArrangementState get state => _state;
+
+  @override
+  int get revision => _state.revision;
+
+  /// Lets an agent see the [visible] items and apply [intents], moving or
+  /// scaling only [writable] ones, which must also be visible. See [Grant].
+  ///
+  /// A person's grab takes over from an agent's, and an agent cannot move
+  /// what a person holds.
+  Grant grant({
+    required Iterable<String> visible,
+    Iterable<String> writable = const [],
+    Set<Type> intents = const {Grab, MoveBy, ScaleBy, Drop, Cancel},
+  }) {
+    return _ControllerGrant<FreeArrangementState, FreeArrangementIntent>(
+      this,
+      kind: 'free_arrangement',
+      itemsKey: 'items',
+      items: (state) => state.items,
+      family: _freeArrangementIntentTypes,
+      intents: intents,
+      visible: visible,
+      writable: writable,
+      targets: (state, intent) => switch (intent) {
+        Grab(:final id) => [id],
+        MoveBy() || ScaleBy() || Drop() || Cancel() => [?state.grabbed],
+      },
+      view: (state, visible) {
+        final grabbed = _visibleId(state.grabbed, visible);
+        return {
+          'width': state.width,
+          'height': state.height,
+          'items': [
+            for (final item in state.items)
+              if (visible.contains(item.id)) item.toJson(),
+          ],
+          'grabbed': grabbed,
+          if (grabbed != null) 'proposal': state.proposal!.toJson(),
+          if (visible.containsAll(state._announced))
+            'announcement': state.announcement,
+        };
+      },
+    );
+  }
+
+  @override
+  ResultCode apply(FreeArrangementIntent intent, {Origin origin = Origin.app}) {
+    _checkWritable();
+    _checkOrigin(origin);
+    final before = _state;
+    final result = switch (intent) {
+      Grab(:final id) => _grab(id, origin),
+      _ when _heldByPerson(before.grabbedBy, origin) => ResultCode.unavailable,
+      MoveBy(:final dx, :final dy) => _move(dx, dy),
+      ScaleBy(:final factor) => _scale(factor),
+      Drop() => _drop(),
+      Cancel() => _cancel(),
+    };
+    return _emit(before, intent, origin, result);
+  }
+
+  /// Replaces the items, the canvas size or both in one transition with no
+  /// intent: they are host data, and grants close. Everything is fitted
+  /// into the canvas as in the constructor.
+  ///
+  /// A grab survives if its item is still present and enabled, with its
+  /// proposal moved inside the canvas.
+  ResultCode replaceItems(
+    Iterable<FreeItem> items, {
+    double? width,
+    double? height,
+  }) {
+    _checkWritable();
+    final before = _state;
+    final layout = _fittedLayout(
+      FreeLayout(
+        width: width ?? before.width,
+        height: height ?? before.height,
+        items: [...items],
+      ),
+    );
+    if (layout.width == before.width &&
+        layout.height == before.height &&
+        _sameList(before.items, layout.items)) {
+      return _emit(before, null, Origin.app, ResultCode.unchanged);
+    }
+
+    final held = before.grabbed;
+    final lost =
+        held != null &&
+        !layout.items.any((item) => item.id == held && item.enabled);
+    _state = FreeArrangementState._(
+      layout: layout,
+      grabbed: lost ? null : held,
+      grabbedBy: lost ? null : before.grabbedBy,
+      proposal: lost || held == null ? null : layout._fit(before.proposal!),
+      revision: before.revision + 1,
+      announcement: lost
+          ? '${before[held]!.label} is no longer available.'
+          : before.announcement,
+      announced: lost ? {held} : before._announced,
+    );
+    return _emit(before, null, Origin.app, ResultCode.changed);
+  }
+
+  static FreeLayout _fittedLayout(FreeLayout layout) => FreeLayout(
+    width: layout.width,
+    height: layout.height,
+    items: layout._fitted(),
+  );
+
+  ResultCode _grab(String id, Origin origin) {
+    final item = _state[id];
+    final refusal = _grabRefusal(
+      item,
+      held: _state.grabbed,
+      holder: _state.grabbedBy,
+      origin: origin,
+    );
+    if (refusal != null) {
+      return refusal;
+    }
+
+    _state = FreeArrangementState._(
+      layout: _state.layout,
+      grabbed: id,
+      grabbedBy: origin,
+      proposal: item!.placement,
+      revision: _state.revision + 1,
+      announcement: '${item.label} grabbed at ${_region(item.placement)}.',
+      announced: {id},
+    );
+    return ResultCode.changed;
+  }
+
+  /// An item slides along an edge it touches. When it cannot move at all,
+  /// the announcement names the edge.
+  ResultCode _move(double dx, double dy) {
+    final from = _state.proposal;
+    if (from == null) {
+      return ResultCode.unavailable;
+    }
+    if (!dx.isFinite || !dy.isFinite) {
+      return ResultCode.invalid;
+    }
+    if (dx == 0 && dy == 0) {
+      return ResultCode.unchanged;
+    }
+
+    final label = _grabbedItem.label;
+    final to = _state.layout._fit(
+      FreePlacement(
+        x: from.x + dx,
+        y: from.y + dy,
+        width: from.width,
+        height: from.height,
+      ),
+    );
+    if (to == from) {
+      final edge = dx.abs() >= dy.abs()
+          ? (dx < 0 ? 'left' : 'right')
+          : (dy < 0 ? 'top' : 'bottom');
+      return _refuse('$label is at the $edge edge.');
+    }
+
+    final across = (to.centerX / _state.width * 100).round();
+    final down = (to.centerY / _state.height * 100).round();
+    return _propose(
+      to,
+      '$label at ${_region(to)}, $across% across, $down% down.',
+    );
+  }
+
+  /// Announces the size next to the committed one, so 200% is twice as big
+  /// as before the grab.
+  ResultCode _scale(double factor) {
+    final from = _state.proposal;
+    if (from == null) {
+      return ResultCode.unavailable;
+    }
+    if (!factor.isFinite || factor <= 0) {
+      return ResultCode.invalid;
+    }
+    // Pinches report factors a rounding error away from 1.
+    const slack = 1e-9;
+    if ((factor - 1).abs() < slack) {
+      return ResultCode.unchanged;
+    }
+
+    final item = _grabbedItem;
+    final largest = math.min(
+      _state.width / from.width,
+      _state.height / from.height,
+    );
+    final longer = math.max(from.width, from.height);
+    final smallest = math.min(1, minExtent / longer);
+    final allowed = factor > 1
+        ? math.min(factor, largest)
+        : math.max(factor, smallest).toDouble();
+    if ((allowed - 1).abs() < slack) {
+      return _refuse(
+        '${item.label} is as ${factor > 1 ? 'large' : 'small'} as it can be.',
+      );
+    }
+
+    final to = _state.layout._fit(from._scaled(allowed));
+    final percent = (to.width / item.placement.width * 100).round();
+    return _propose(to, '${item.label} at $percent% of its size.');
+  }
+
+  /// With no net change the layout stays, but letting go is still a change.
+  ResultCode _drop() {
+    final proposal = _state.proposal;
+    if (proposal == null) {
+      return ResultCode.unavailable;
+    }
+
+    final item = _grabbedItem;
+    final from = item.placement;
+    if (proposal == from) {
+      _release('${item.label} dropped. No change.');
+      return ResultCode.changed;
+    }
+
+    final covered = [
+      for (final other in _state.items)
+        if (other.id != item.id && other.placement.overlaps(proposal)) other,
+    ];
+    final percent = (proposal.width / from.width * 100).round();
+    final moved =
+        (proposal.centerX - from.centerX).abs() > 1e-6 ||
+        (proposal.centerY - from.centerY).abs() > 1e-6;
+    final what = [
+      if (moved || percent == 100) 'moved to ${_region(proposal)}',
+      if (percent != 100) 'scaled to $percent%',
+    ].join(' and ');
+    _release(
+      '${item.label} $what.${_overlapSentence(covered)}',
+      layout: FreeLayout(
+        width: _state.width,
+        height: _state.height,
+        items: List.unmodifiable([
+          for (final other in _state.items)
+            other.id == item.id ? item._placedAt(proposal) : other,
+        ]),
+      ),
+      alsoNamed: covered,
+    );
+    return ResultCode.changed;
+  }
+
+  // Someone who cannot see the canvas should know what they covered.
+  static String _overlapSentence(List<FreeItem> covered) => switch (covered) {
+    [] => '',
+    [final only] => ' Overlaps ${only.label}.',
+    [final first, final second] =>
+      ' Overlaps ${first.label} and ${second.label}.',
+    [final first, final second, ...final rest] =>
+      ' Overlaps ${first.label}, ${second.label} and ${rest.length} more.',
+  };
+
+  ResultCode _cancel() {
+    if (_state.grabbed == null) {
+      return ResultCode.unavailable;
+    }
+    final item = _grabbedItem;
+    _release('${item.label} returned to ${_region(item.placement)}.');
+    return ResultCode.changed;
+  }
+
+  FreeItem get _grabbedItem => _state[_state.grabbed!]!;
+
+  // Which ninth of the canvas holds the center.
+  String _region(FreePlacement placement) {
+    int third(double center, double size) =>
+        (center * 3 / size).floor().clamp(0, 2);
+    final column = third(placement.centerX, _state.width);
+    final row = third(placement.centerY, _state.height);
+    if (row == 1 && column == 1) {
+      return 'the center';
+    }
+    return 'the ${const ['upper', 'middle', 'lower'][row]} '
+        '${const ['left', 'center', 'right'][column]}';
+  }
+
+  ResultCode _propose(FreePlacement proposal, String announcement) {
+    _state = FreeArrangementState._(
+      layout: _state.layout,
+      grabbed: _state.grabbed,
+      grabbedBy: _state.grabbedBy,
+      proposal: proposal,
+      revision: _state.revision + 1,
+      announcement: announcement,
+      announced: {?_state.grabbed},
+    );
+    return ResultCode.changed;
+  }
+
+  // A refusal at an edge still tells the person why. Only the announcement
+  // changes, so the revision stays.
+  ResultCode _refuse(String announcement) {
+    _state = FreeArrangementState._(
+      layout: _state.layout,
+      grabbed: _state.grabbed,
+      grabbedBy: _state.grabbedBy,
+      proposal: _state.proposal,
+      revision: _state.revision,
+      announcement: announcement,
+      announced: {?_state.grabbed},
+    );
+    return ResultCode.unchanged;
+  }
+
+  void _release(
+    String announcement, {
+    FreeLayout? layout,
+    List<FreeItem> alsoNamed = const [],
+  }) {
+    _state = FreeArrangementState._(
+      layout: layout ?? _state.layout,
+      grabbed: null,
+      grabbedBy: null,
+      proposal: null,
+      revision: _state.revision + 1,
+      announcement: announcement,
+      announced: {?_state.grabbed, for (final item in alsoNamed) item.id},
+    );
+  }
+}

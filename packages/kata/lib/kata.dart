@@ -1,5 +1,6 @@
 import 'dart:async';
 import 'dart:collection';
+import 'dart:math' as math;
 
 import 'package:kiso/kiso.dart';
 
@@ -9,10 +10,13 @@ export 'package:kiso/kiso.dart'
 part 'src/arrangement.dart';
 part 'src/commands.dart';
 part 'src/focus_graph.dart';
-part 'src/interaction.dart';
 part 'src/focus_order.dart';
+part 'src/free_arrangement.dart';
+part 'src/grab.dart';
 part 'src/grant.dart';
 part 'src/grouped_cursor.dart';
+part 'src/interaction.dart';
+part 'src/level.dart';
 part 'src/picker.dart';
 part 'src/selection_intents.dart';
 part 'src/selection_set.dart';
@@ -21,8 +25,8 @@ part 'src/spatial_focus.dart';
 /// What every collection controller reads from an item: a stable ID, a
 /// display label, availability and an optional description.
 ///
-/// [Choice], [Command] and [ArrangementTile] implement it, so typeahead,
-/// pickers, selection and arrangement agree on what an item is.
+/// [Choice], [Command], [ArrangementTile], [FreeItem] and [LevelItem]
+/// implement it, so every controller agrees on what an item is.
 abstract interface class Item {
   /// Unique within its collection and stable across updates.
   String get id;
