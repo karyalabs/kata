@@ -5,8 +5,8 @@ part of '../kata_flutter.dart';
 ///
 /// Scrollables can be nested, such as a page of sections that each scroll,
 /// or a list that never scrolls inside a page that does. All of them are
-/// followed. Each direction is scrolled by the nearest one a person could
-/// scroll that way.
+/// followed. Each direction is scrolled by the nearest one that has further
+/// to go and an edge under the pointer.
 ///
 /// Lives as long as one drag. Call [stop] when the drag ends.
 class _EdgeScroll {
@@ -29,8 +29,11 @@ class _EdgeScroll {
   void update(Offset pointer, Rect bounds) {
     final served = <Axis>{};
     for (final view in _views) {
-      if (view.canScroll && served.add(view.axis)) {
+      if (view.canScroll && !served.contains(view.axis)) {
         view.update(pointer, bounds);
+        if (view.scroller.scrolling) {
+          served.add(view.axis);
+        }
       } else {
         view.scroller.stopAutoScroll();
       }
@@ -57,16 +60,22 @@ class _ScrollView {
   static const _reach = 40.0;
 
   final ScrollableState _scrollable;
-  final ScrollPosition _position;
+  ScrollPosition _position;
   final ValueChanged<Offset> _onScroll;
   final EdgeDraggingAutoScroller scroller;
   Offset _scrolled;
 
   Axis get axis => _position.axis;
 
-  bool get canScroll =>
-      _position.minScrollExtent < _position.maxScrollExtent &&
-      _position.physics.shouldAcceptUserOffset(_position);
+  bool get canScroll {
+    // New physics or a new controller bring a new position.
+    if (_scrollable.position != _position) {
+      _position.removeListener(_reportScroll);
+      _position = _scrollable.position..addListener(_reportScroll);
+    }
+    return _position.minScrollExtent < _position.maxScrollExtent &&
+        _position.physics.shouldAcceptUserOffset(_position);
+  }
 
   RenderBox get _box => _scrollable.context.findRenderObject()! as RenderBox;
 

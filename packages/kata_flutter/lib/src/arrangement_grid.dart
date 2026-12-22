@@ -90,8 +90,10 @@ final class ArrangementActionLabels {
 ///   puts it back. A [KataArrangementResizeHandle] in a tile resizes it by
 ///   whole cells.
 /// - **Screen readers.** Each tile is one semantics node, labelled by
-///   [tileSemanticLabel], with the tile content excluded. Custom actions
-///   move, resize, pick up, drop and cancel. While nothing is grabbed a
+///   [tileSemanticLabel]. While [editable] the tile content is excluded;
+///   otherwise it is read after the label and its controls can be used.
+///   Custom actions move, resize, pick up, drop and cancel, or in a list only
+///   move up and down, pick up, drop and cancel. While nothing is grabbed a
 ///   move or resize action is one step: it grabs, applies the step and
 ///   drops, so it lands as a single change.
 ///
@@ -125,6 +127,7 @@ class KataArrangementGrid extends StatefulWidget {
     this.moveCurve = Curves.easeOutCubic,
     this.tileSemanticLabel,
     this.tileSemanticActions,
+    this.onActivate,
     this.labels = const ArrangementActionLabels(),
     this.editable = true,
     this.announce = true,
@@ -149,14 +152,17 @@ class KataArrangementGrid extends StatefulWidget {
   /// The easing of that slide.
   final Curve moveCurve;
 
-  /// The height of one row in logical pixels, without the gap.
+  /// The height of one row in logical pixels, without the gap. Rows do not
+  /// grow with their content, so scale it with the text, for example with
+  /// `MediaQuery.textScalerOf(context).scale(56)`.
   final double rowHeight;
 
   /// The space between neighbouring columns and rows.
   final double gap;
 
   /// The spoken label of a tile. Defaults to [ArrangementTile.label]. Use
-  /// it to add the tile's summary, since tile content is not read.
+  /// it to add the tile's summary, since tile content is not read while
+  /// [editable].
   final String Function(BuildContext context, ArrangementTile tile)?
   tileSemanticLabel;
 
@@ -167,6 +173,11 @@ class KataArrangementGrid extends StatefulWidget {
     ArrangementTile tile,
   )?
   tileSemanticActions;
+
+  /// Opens or uses an enabled tile: a tap, Enter, or a screen reader's double
+  /// tap. Space still grabs, and while a tile is grabbed Enter drops it.
+  /// Works when not [editable] too, where Space also activates.
+  final ValueChanged<ArrangementTile>? onActivate;
 
   /// Names of the arrangement actions. English by default.
   final ArrangementActionLabels labels;
@@ -247,6 +258,12 @@ class _KataArrangementGridState extends State<KataArrangementGrid>
 
   @override
   bool announceOf(KataArrangementGrid widget) => widget.announce;
+
+  @override
+  VoidCallback? activationOf(Item item) => switch (widget.onActivate) {
+    final onActivate? => () => onActivate(item as ArrangementTile),
+    null => null,
+  };
 
   @override
   void dispose() {
@@ -463,7 +480,7 @@ class _KataArrangementGridState extends State<KataArrangementGrid>
             : widget.moveDuration;
         _pitch = pitch;
 
-        return SizedBox(
+        return _GrabGroup(
           width: _width,
           height: math.max(0, _rows * pitch.height - gap),
           child: FocusTraversalGroup(
@@ -565,6 +582,7 @@ class _KataArrangementGridState extends State<KataArrangementGrid>
           onPointerCancel: (_) => _endMove(id, const Cancel()),
           child: GestureDetector(
             behavior: HitTestBehavior.opaque,
+            excludeFromSemantics: true,
             onLongPressStart: movable
                 ? (details) => _startDrag(id, details.globalPosition)
                 : null,

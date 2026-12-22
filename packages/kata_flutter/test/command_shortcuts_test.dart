@@ -30,7 +30,9 @@ void main() {
           ),
           'tile.remove': SingleActivator(LogicalKeyboardKey.delete),
         },
-        child: const Focus(autofocus: true, child: SizedBox()),
+        // Nothing on the page asks for focus.
+        autofocus: true,
+        child: const SizedBox(),
       ),
     );
 

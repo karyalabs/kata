@@ -78,7 +78,8 @@ final class FreeCanvasActionLabels {
 ///   one unit, plus and minus scale it by a tenth, Space or Enter drops and
 ///   Escape cancels. Other keys reach ancestors.
 /// - **Screen readers.** Each item is one node, labelled by
-///   [itemSemanticLabel], and its content is not read. Actions pick up,
+///   [itemSemanticLabel]. While [editable] its content is not read; otherwise
+///   it is read after the label and its controls can be used. Actions pick up,
 ///   move, scale, drop and cancel. While nothing is grabbed, a move or
 ///   scale action is a whole change: it grabs, moves and drops, and one
 ///   sentence says where the item landed.
@@ -106,6 +107,7 @@ class KataFreeCanvas extends StatefulWidget {
     required this.itemBuilder,
     this.itemSemanticLabel,
     this.itemSemanticActions,
+    this.onActivate,
     this.labels = const FreeCanvasActionLabels(),
     this.keyStep = 8,
     this.actionStep = 40,
@@ -122,7 +124,8 @@ class KataFreeCanvas extends StatefulWidget {
   final FreeItemBuilder itemBuilder;
 
   /// The spoken label of an item. Defaults to [FreeItem.label]. Use it to
-  /// add what the item shows, since item content is not read.
+  /// add what the item shows, since item content is not read while
+  /// [editable].
   final String Function(BuildContext context, FreeItem item)? itemSemanticLabel;
 
   /// Host actions for an item's semantics node, such as Remove, offered
@@ -132,6 +135,11 @@ class KataFreeCanvas extends StatefulWidget {
     FreeItem item,
   )?
   itemSemanticActions;
+
+  /// Opens or uses an enabled item: a tap, Enter, or a screen reader's double
+  /// tap. Space still grabs, and while an item is grabbed Enter drops it.
+  /// Works when not [editable] too, where Space also activates.
+  final ValueChanged<FreeItem>? onActivate;
 
   /// Names of the canvas's own actions. English by default.
   final FreeCanvasActionLabels labels;
@@ -200,6 +208,12 @@ class _KataFreeCanvasState extends State<KataFreeCanvas>
 
   @override
   bool announceOf(KataFreeCanvas widget) => widget.announce;
+
+  @override
+  VoidCallback? activationOf(Item item) => switch (widget.onActivate) {
+    final onActivate? => () => onActivate(item as FreeItem),
+    null => null,
+  };
 
   @override
   FreeArrangementIntent? stepFor(
@@ -355,7 +369,7 @@ class _KataFreeCanvasState extends State<KataFreeCanvas>
       });
     final turns = {for (final (turn, item) in reading.indexed) item.id: turn};
 
-    return SizedBox(
+    return _GrabGroup(
       width: _state.width,
       height: _state.height,
       child: FocusTraversalGroup(
@@ -447,7 +461,10 @@ class _FreeDragRecognizer extends ScaleGestureRecognizer {
       onCancel?.call();
     }
     if (event is PointerMoveEvent && !_started) {
-      final slop = computeHitSlop(event.kind, gestureSettings);
+      final slop = immediate
+          ? computeHitSlop(event.kind, gestureSettings)
+          // A hand holding a mouse still moves more than a mouse's slop.
+          : math.max(kTouchSlop, computeHitSlop(event.kind, gestureSettings));
       if ((event.position - _down).distance > slop) {
         immediate ? _start() : _hold?.cancel();
       }

@@ -242,7 +242,7 @@ class _KataLevelControlState extends State<KataLevelControl> {
       Origin.pointer =>
         intent is Drop ||
             intent is Cancel ||
-            (intent is SetLevel && _dragStart == null),
+            ((intent is SetLevel || intent is StepLevel) && _dragStart == null),
       Origin.app => intent == null && event.after.grabbed == null,
     };
   }

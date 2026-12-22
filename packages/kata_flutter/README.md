@@ -48,13 +48,79 @@ itemSemanticLabel: (context, item) => saved.contains(item.id)
     : item.label,
 ```
 
+## Redraw when a controller changes
+
+The widgets here rebuild themselves. For a widget of your own, listen to
+`transitions`, which every controller has, and read `state`:
+
+```dart
+Widget total(SelectionController list) => StreamBuilder(
+  stream: list.transitions,
+  builder: (context, _) => Text('${list.state.selected.length} selected'),
+);
+```
+
+## Search in a picker
+
+`KataPicker` connects a `PickerController` to a trigger, a text field and a
+list of results. You draw each part and place them in `builder`:
+
+```dart
+KataPicker(
+  controller: picker,
+  label: 'Add things',
+  triggerBuilder: (context, {required focused}) => const Text('Add things'),
+  inputBuilder: (context, text, focus, onEditingComplete) => TextField(
+    controller: text,
+    focusNode: focus,
+    onEditingComplete: onEditingComplete,
+  ),
+  itemBuilder: (context, item, {required active, required selected}) =>
+      Text(item.label),
+  builder: (context, parts) => Column(
+    children: [
+      parts.trigger,
+      ?parts.input,
+      if (parts.options case final options?)
+        SizedBox(height: 240, child: options),
+      // The words for the highlighted choice are yours to give.
+      Semantics(
+        liveRegion: true,
+        label: parts.state.activeChoice?.label,
+        child: const SizedBox.square(dimension: 1),
+      ),
+    ],
+  ),
+)
+```
+
 ## Arrange tiles
 
-`KataArrangementGrid` lays out an `Arrangement` on its column grid. Each
-tile is a focus stop: Space grabs it, arrows move it, Shift and arrows
-resize it, Space drops and Escape cancels. After a long
-press the tile follows the finger, the others make room for it, and it lands
-on whole cells. Near the edge of a scroll view the page scrolls along.
+`KataArrangementGrid` shows an `Arrangement`: tiles on a grid of columns, or
+one list whose rows can be reordered.
+
+```dart
+final bags = Arrangement.list(const [
+  Choice('backpack', 'Backpack'),
+  Choice('cooler', 'Cooler'),
+]);
+
+Widget rows() => KataArrangementGrid(
+  controller: bags,
+  rowHeight: 56,
+  onActivate: (tile) => open(tile.id),
+  tileBuilder: (_, tile, {required focused, required grabbed, proposal}) =>
+      Text(tile.label),
+);
+```
+
+`onActivate` opens a tile by tap, Enter or a screen reader's double tap. To
+add or remove rows, call `replaceTiles`. To save the order, encode
+`bags.state.layout` with `kataArrangementFormat`.
+
+Each tile is a focus stop: Space grabs it, arrows move it, Shift and arrows
+resize it, Space drops and Escape cancels. After a long press the tile follows
+the finger, the others make room for it, and it lands on whole cells. Near the edge of a scroll view the page scrolls along.
 Screen readers get one node per tile with Move, Wider, Narrower, Taller,
 Shorter, Pick up, Drop and Cancel actions, and hear the arrangement's own
 announcement after each step. A drag says only when it grabs and where it
@@ -63,7 +129,8 @@ ends.
 A `KataArrangementResizeHandle` in the tile resizes it. Show it while your
 app is in its edit mode, not only while the tile is grabbed: a long press
 ends in a drop, so one finger could never reach it. Pass `editable: false`
-outside edit mode, and tiles take no long presses.
+outside edit mode. Tiles then take no long presses, and a screen reader can
+use the buttons and sliders inside them.
 
 ## Adjust a value
 
@@ -141,7 +208,8 @@ scrolls to keep a moving item in view.
 
 A `Command.shortcut` is display text. `KataCommandShortcuts` binds keys to
 command IDs and skips disabled commands, so their keys reach ancestors.
-Nested ones each run commands from their own registry:
+Nested ones each run commands from their own registry. They work while focus
+is inside them, so set `autofocus` on the ones around a whole page:
 
 ```dart
 KataCommandShortcuts(
@@ -149,6 +217,7 @@ KataCommandShortcuts(
   bindings: {
     'tile.refresh': SingleActivator(LogicalKeyboardKey.keyR, control: true),
   },
+  autofocus: true,
   child: board,
 )
 ```

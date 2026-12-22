@@ -1,6 +1,7 @@
 import 'dart:async';
 import 'dart:ui' show SemanticsAction;
 
+import 'package:flutter/semantics.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter/widgets.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -727,6 +728,14 @@ void main() {
     final orbit = tester.getSemantics(find.bySemanticsLabel('Orbit'));
     orbit.owner!.performAction(orbit.id, SemanticsAction.tap);
     await tester.pumpAndSettle();
+    expect(
+      find.semantics.descendant(
+        of: find.semantics.byFlag(SemanticsFlag.isButton),
+        matching: find.semantics.byFlag(SemanticsFlag.isTextField),
+      ),
+      findsNothing,
+      reason: 'the editor is beside the trigger, not in it',
+    );
 
     expect(origins, [Origin.pointer, Origin.accessibility]);
     expect(picker.state.selected, {'atlas', 'orbit'});

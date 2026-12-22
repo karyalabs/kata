@@ -21,8 +21,14 @@ Unreleased development snapshot.
   page when a drag nears its edge or a key moves an item out of view, also
   from inside a list that does not scroll itself, and a
   drag announces only its grab and its end.
+- `onActivate` on the grid and the canvas opens an item by tap, Enter or a
+  screen reader. Outside edit mode a screen reader can use the controls inside
+  a tile.
 - Add `KataCommandShortcuts`, which runs `Commands` from host-bound keys and
-  can open a command palette. Nested ones each keep to their own registry.
+  can open a command palette. Nested ones each keep to their own registry, and
+  `autofocus` makes them work before anything on the page has focus.
+- An open `KataPicker` no longer makes its text field part of the trigger's
+  button for screen readers.
 
 Upgrade earlier checkouts to Flutter 3.50.0 or newer. Existing variable-size
 lists can keep `KataList`. Use `KataList.lazy` with a bounded viewport and

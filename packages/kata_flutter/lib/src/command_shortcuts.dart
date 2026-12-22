@@ -2,6 +2,9 @@ part of '../kata_flutter.dart';
 
 /// Runs [Commands] from the keyboard while focus is inside [child].
 ///
+/// A page often starts with nothing focused, and then its keys reach no one.
+/// Set [autofocus] on the shortcuts of a whole page so they work at once.
+///
 /// A [Command.shortcut] is only display text, so the host binds keys
 /// explicitly: [bindings] maps a command ID to the activator that runs it,
 /// with [Origin.keyboard]. Give each activator to one command. A disabled,
@@ -30,6 +33,7 @@ class KataCommandShortcuts extends StatelessWidget {
     required this.bindings,
     this.paletteActivator,
     this.onOpenPalette,
+    this.autofocus = false,
     required this.child,
   }) : assert(
          (paletteActivator == null) == (onOpenPalette == null),
@@ -49,6 +53,10 @@ class KataCommandShortcuts extends StatelessWidget {
   /// Opens the host's command palette.
   final VoidCallback? onOpenPalette;
 
+  /// Whether the shortcuts take focus when nothing else in their scope has
+  /// it. They are never a focus stop of their own.
+  final bool autofocus;
+
   /// The subtree in which the shortcuts apply.
   final Widget child;
 
@@ -67,7 +75,13 @@ class KataCommandShortcuts extends StatelessWidget {
           onInvoke: (intent) => intent.open(),
         ),
       },
-      child: child,
+      child: Focus(
+        autofocus: autofocus,
+        canRequestFocus: autofocus,
+        skipTraversal: true,
+        includeSemantics: false,
+        child: child,
+      ),
     ),
   );
 }

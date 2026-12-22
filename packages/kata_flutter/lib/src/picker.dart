@@ -52,6 +52,17 @@ final class PickerParts {
 /// The host chooses the layout and draws the trigger and rows. Their contents
 /// must be presentational. Keep the trigger mounted to receive focus on Escape.
 ///
+/// The highlighted choice is not announced as arrow keys move it, because
+/// the words are the host's. Keep one live region mounted in [builder]:
+///
+/// ```dart
+/// Semantics(
+///   liveRegion: true,
+///   label: parts.state.activeChoice?.label ?? 'No matches',
+///   child: const SizedBox.square(dimension: 1),
+/// )
+/// ```
+///
 /// Page Up and Page Down move through results while editing. A page uses
 /// the options viewport and [itemExtent], or the active row's height when
 /// rows have variable heights.
@@ -83,11 +94,25 @@ class KataPicker extends StatefulWidget {
   /// Expose removal buttons through [PickerParts.tags] in multi-select mode.
   final PickerTags? tags;
 
+  /// The picker to show. The caller owns it.
   final PickerController controller;
+
+  /// Lays out the [PickerParts]: always the trigger, and while the picker is
+  /// open its input and options.
   final Widget Function(BuildContext, PickerParts) builder;
+
+  /// Draws the closed picker, which opens it. Its content is not read;
+  /// [label] is.
   final Widget Function(BuildContext, {required bool focused}) triggerBuilder;
+
+  /// What a screen reader calls both the trigger and the text field, such as
+  /// `Add things`. Add the current choice if the trigger shows it.
   final String label;
+
+  /// Builds the text field for searching.
   final PickerInputBuilder inputBuilder;
+
+  /// Draws one choice.
   final ChoiceBuilder itemBuilder;
 
   /// Dismiss when focus or a tap leaves the inline picker. Set this to false
@@ -372,6 +397,8 @@ class _KataPickerState extends State<KataPicker> with _Inspected<KataPicker> {
           focusNode: _trigger,
           onFocusChange: (_) => setState(() {}),
           child: Semantics(
+            // Otherwise the open editor beside it becomes part of the button.
+            container: true,
             button: true,
             label: widget.label,
             expanded: _picker.state.isOpen,

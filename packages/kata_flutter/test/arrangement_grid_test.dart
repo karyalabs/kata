@@ -84,6 +84,26 @@ Future<void> mountBoard(
 Arrangement listOf(int count) =>
     Arrangement.list([for (var i = 0; i < count; i++) Choice('$i', 'Item $i')]);
 
+// A list in rows of 100 pixels, for tests that build their own page.
+Widget rowsOf(
+  Arrangement list, {
+  Key? key,
+  bool editable = true,
+  ValueChanged<ArrangementTile>? onActivate,
+  String? label,
+  Widget? child,
+}) => KataArrangementGrid(
+  key: key,
+  controller: list,
+  rowHeight: 100,
+  gap: 0,
+  editable: editable,
+  onActivate: onActivate,
+  tileSemanticLabel: label == null ? null : (_, _) => label,
+  tileBuilder: (_, tile, {required focused, required grabbed, proposal}) =>
+      child ?? Text(tile.label),
+);
+
 Future<TestGesture> longPress(WidgetTester tester, Offset position) async {
   final gesture = await tester.startGesture(position);
   await tester.pump(kLongPressTimeout + const Duration(milliseconds: 50));
@@ -351,19 +371,7 @@ void main() {
           child: ListView(
             shrinkWrap: true,
             physics: const NeverScrollableScrollPhysics(),
-            children: [
-              KataArrangementGrid(
-                controller: list,
-                rowHeight: 100,
-                tileBuilder: (
-                  _,
-                  tile, {
-                  required focused,
-                  required grabbed,
-                  proposal,
-                }) => Text(tile.label),
-              ),
-            ],
+            children: [rowsOf(list)],
           ),
         ),
       ),
@@ -375,6 +383,147 @@ void main() {
     await gesture.up();
     expect(list.state.tiles.last.id, '0');
     await tester.pumpAndSettle();
+  });
+
+  testWidgets('should scroll the page when the inner edge is off screen', (
+    tester,
+  ) async {
+    final list = listOf(12);
+    addTearDown(list.dispose);
+    await tester.pumpWidget(
+      WidgetsApp(
+        color: const Color(0xffffffff),
+        builder: (_, _) => SingleChildScrollView(
+          child: Padding(
+            padding: const EdgeInsets.only(top: 100),
+            child: SizedBox(
+              height: 700,
+              child: SingleChildScrollView(child: rowsOf(list)),
+            ),
+          ),
+        ),
+      ),
+    );
+
+    final gesture = await longPress(tester, const Offset(10, 110));
+    await gesture.moveTo(const Offset(10, 595));
+    await tester.pumpAndSettle();
+    await gesture.up();
+    expect(list.state.tiles.last.id, '0');
+    await tester.pumpAndSettle();
+  });
+
+  testWidgets('should keep a drag when the grid moves to another page', (
+    tester,
+  ) async {
+    final list = listOf(12);
+    addTearDown(list.dispose);
+    final key = GlobalKey();
+    Widget page(String name) => WidgetsApp(
+      color: const Color(0xffffffff),
+      builder: (_, _) => ListView(
+        key: ValueKey(name),
+        children: [rowsOf(list, key: key)],
+      ),
+    );
+    await tester.pumpWidget(page('portrait'));
+    final gesture = await longPress(tester, const Offset(10, 10));
+    await tester.pumpWidget(page('landscape'));
+    await gesture.moveTo(const Offset(10, 595));
+    await tester.pumpAndSettle();
+    await gesture.up();
+    expect(list.state.tiles.last.id, '0');
+    await tester.pumpAndSettle();
+  });
+
+  testWidgets('should open a tile by tap, Enter and screen reader', (
+    tester,
+  ) async {
+    final list = listOf(2);
+    addTearDown(list.dispose);
+    final opened = <String>[];
+    Widget page({required bool editable}) => WidgetsApp(
+      color: const Color(0xffffffff),
+      builder: (_, _) => FocusScope(
+        autofocus: true,
+        child: rowsOf(
+          list,
+          editable: editable,
+          onActivate: (tile) => opened.add(tile.id),
+        ),
+      ),
+    );
+    await tester.pumpWidget(page(editable: true));
+
+    await tester.tap(find.text('Item 1'));
+    tester.semantics.tap(find.semantics.byLabel('Item 1'));
+    await tester.sendKeyEvent(LogicalKeyboardKey.tab);
+    await tester.sendKeyEvent(LogicalKeyboardKey.enter);
+    expect(opened, ['1', '1', '0']);
+
+    // Space still picks it up, and Enter then puts it down.
+    await tester.sendKeyEvent(LogicalKeyboardKey.space);
+    expect(list.state.grabbed, '0');
+    await tester.sendKeyEvent(LogicalKeyboardKey.enter);
+    expect(list.state.grabbed, isNull);
+
+    await tester.pumpWidget(page(editable: false));
+    await tester.sendKeyEvent(LogicalKeyboardKey.space);
+    expect(opened, ['1', '1', '0', '0']);
+  });
+
+  testWidgets('should let a screen reader use controls when not editable', (
+    tester,
+  ) async {
+    final level = Level([LevelItem(id: 'light', label: 'Light', value: 0.5)]);
+    final lists = [listOf(1), listOf(1)];
+    addTearDown(level.dispose);
+    for (final list in lists) {
+      addTearDown(list.dispose);
+    }
+    final light = KataLevelControl(
+      controller: level,
+      id: 'light',
+      builder: (_, _, _, {required focused, required grabbed}) =>
+          const SizedBox.expand(),
+    );
+    Widget page({required bool editable}) => WidgetsApp(
+      color: const Color(0xffffffff),
+      builder: (_, _) => Column(
+        children: [
+          for (final (index, list) in lists.indexed)
+            rowsOf(
+              list,
+              editable: editable,
+              label: 'Board $index',
+              child: index == 0 ? light : const SizedBox(),
+            ),
+        ],
+      ),
+    );
+    await tester.pumpWidget(page(editable: true));
+    expect(find.semantics.byAction(SemanticsAction.increase), findsNothing);
+
+    await tester.pumpWidget(page(editable: false));
+    expect(find.semantics.byAction(SemanticsAction.increase), findsOne);
+    // Each board is read to its end before the next one.
+    expect(
+      [
+        for (final node in tester.semantics.simulatedAccessibilityTraversal())
+          node.label,
+      ],
+      ['Board 0', 'Light', 'Board 1'],
+    );
+  });
+
+  testWidgets('should announce a move made by a button', (tester) async {
+    final list = listOf(3);
+    addTearDown(list.dispose);
+    await mountBoard(tester, list);
+    list.apply(const Nudge(dy: 1, id: '0'), origin: Origin.pointer);
+    expect(tester.takeAnnouncements().map((said) => said.message), [
+      'Item 0 moved to position 2 of 3.',
+    ]);
   });
 
   testWidgets('should cancel a mouse drag with Escape', (tester) async {

@@ -37,6 +37,9 @@ mixin _GrabHost<W extends StatefulWidget, D extends _Drag> on State<W> {
   bool editableOf(W widget);
   bool announceOf(W widget);
 
+  /// What a tap on [item] does, or null.
+  VoidCallback? activationOf(Item item);
+
   /// The change [key] makes to the held item, or null for other keys.
   KataIntent? stepFor(LogicalKeyboardKey key, {required bool shift});
 
@@ -98,6 +101,14 @@ mixin _GrabHost<W extends StatefulWidget, D extends _Drag> on State<W> {
     }
   }
 
+  // A new place in the tree has other scrollables. The next move finds them.
+  @override
+  void deactivate() {
+    _edgeScroll?.stop();
+    _edgeScroll = null;
+    super.deactivate();
+  }
+
   @override
   void dispose() {
     _abandon(_controller);
@@ -152,7 +163,8 @@ mixin _GrabHost<W extends StatefulWidget, D extends _Drag> on State<W> {
       null => newWords,
       Grab() || Drop() || Cancel() => true,
       // A drag moves many times a second. Its grab and drop say enough.
-      _ when event.origin == Origin.pointer => false,
+      // A button that moves an item in one step holds nothing.
+      _ when event.origin == Origin.pointer => _grabIn(event.after).id == null,
       // A key held down at an edge says once that it is there.
       _ => newWords || !_repeating,
     };
@@ -214,8 +226,11 @@ mixin _GrabHost<W extends StatefulWidget, D extends _Drag> on State<W> {
 
   void startDrag(D drag) {
     this.drag = drag;
-    _edgeScroll ??= _EdgeScroll(context, onScroll: _onScroll);
+    _watchScrolling();
   }
+
+  _EdgeScroll _watchScrolling() =>
+      _edgeScroll ??= _EdgeScroll(context, onScroll: _onScroll);
 
   void moveDrag(Offset pointer) {
     if (drag case final drag?) {
@@ -239,7 +254,10 @@ mixin _GrabHost<W extends StatefulWidget, D extends _Drag> on State<W> {
   void _follow(D drag, Offset position) {
     drag.position = position;
     followDrag(drag);
-    _edgeScroll?.update(drag.pointer, _onScreen(_box, boundsOf(drag)));
+    // Following can end the drag, when an observer takes the item away.
+    if (this.drag == drag) {
+      _watchScrolling().update(drag.pointer, _onScreen(_box, boundsOf(drag)));
+    }
   }
 
   // The finger stays while the page moves under it. Until the next layout a
@@ -257,10 +275,9 @@ mixin _GrabHost<W extends StatefulWidget, D extends _Drag> on State<W> {
     });
   }
 
-  KeyEventResult onKey(String id, FocusNode node, KeyEvent event) {
+  KeyEventResult onKey(Item item, FocusNode node, KeyEvent event) {
     final keyboard = HardwareKeyboard.instance;
-    if (!editableOf(widget) ||
-        event is KeyUpEvent ||
+    if (event is KeyUpEvent ||
         keyboard.isControlPressed ||
         keyboard.isAltPressed ||
         keyboard.isMetaPressed) {
@@ -270,18 +287,30 @@ mixin _GrabHost<W extends StatefulWidget, D extends _Drag> on State<W> {
     final key = event.logicalKey;
     final repeats = event is KeyRepeatEvent;
     final held = heldByPerson;
-    if (key == LogicalKeyboardKey.space ||
-        key == LogicalKeyboardKey.enter ||
-        key == LogicalKeyboardKey.numpadEnter) {
+    final editable = editableOf(widget);
+    if (_activationKeys.contains(key)) {
+      final activate = activationOf(item);
+      final opens =
+          held == null &&
+          activate != null &&
+          (key != LogicalKeyboardKey.space || !editable);
       // A control inside the item keeps its own keys.
-      if (held == null && !node.hasPrimaryFocus) {
+      if ((held == null && !node.hasPrimaryFocus) || (!editable && !opens)) {
         return KeyEventResult.ignored;
       }
       // A key held down must not toggle between grab and drop.
       if (!repeats) {
-        apply(held == null ? Grab(id) : const Drop(), Origin.keyboard);
+        opens
+            ? activate()
+            : apply(
+                held == null ? Grab(item.id) : const Drop(),
+                Origin.keyboard,
+              );
       }
       return KeyEventResult.handled;
+    }
+    if (!editable) {
+      return KeyEventResult.ignored;
     }
     // An Escape held down after it cancelled must not also close a dialog.
     if (key == LogicalKeyboardKey.escape && repeats) {
@@ -335,8 +364,30 @@ mixin _GrabHost<W extends StatefulWidget, D extends _Drag> on State<W> {
   }
 }
 
-/// One item of a [_GrabHost]: a focus stop and a semantics node whose
-/// content is not read. A disabled item is neither focusable nor movable.
+/// A [_GrabHost]'s area. Its items have an order of their own, so without a
+/// node around them a screen reader would mix them with what is beside it.
+class _GrabGroup extends StatelessWidget {
+  const _GrabGroup({
+    required this.width,
+    required this.height,
+    required this.child,
+  });
+
+  final double width;
+  final double height;
+  final Widget child;
+
+  @override
+  Widget build(BuildContext context) => Semantics(
+    container: true,
+    explicitChildNodes: true,
+    child: SizedBox(width: width, height: height, child: child),
+  );
+}
+
+/// One item of a [_GrabHost]: a focus stop and a semantics node. Its content
+/// is not read while the host is editable. A disabled item is neither
+/// focusable nor movable.
 class _GrabItem extends StatefulWidget {
   const _GrabItem({
     required this.host,
@@ -387,12 +438,16 @@ class _GrabItemState extends State<_GrabItem> {
     final _GrabItem(:host, :item, :label, :actions) = widget;
     final turn = widget.turn.toDouble();
     final canFocus = _focus.canRequestFocus;
+    final activate = item.enabled ? host.activationOf(item) : null;
+    final content = widget.builder(context, _focus);
     return FocusTraversalOrder(
       order: NumericFocusOrder(turn),
       child: Semantics(
         sortKey: OrdinalSortKey(turn),
         container: true,
-        excludeSemantics: true,
+        excludeSemantics: host.editableOf(host.widget),
+        button: activate == null ? null : true,
+        onTap: activate,
         label: label,
         enabled: item.enabled,
         focusable: canFocus,
@@ -402,9 +457,16 @@ class _GrabItemState extends State<_GrabItem> {
         child: Focus(
           focusNode: _focus,
           includeSemantics: false,
-          onKeyEvent: (node, event) => host.onKey(item.id, node, event),
+          onKeyEvent: (node, event) => host.onKey(item, node, event),
           onFocusChange: (_) => setState(() {}),
-          child: widget.builder(context, _focus),
+          child: activate == null
+              ? content
+              : GestureDetector(
+                  behavior: HitTestBehavior.opaque,
+                  excludeFromSemantics: true,
+                  onTap: activate,
+                  child: content,
+                ),
         ),
       ),
     );

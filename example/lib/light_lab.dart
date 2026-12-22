@@ -324,52 +324,48 @@ class _LightLabState extends State<LightLab> {
         },
       },
       // The number keys work at once, before anything on the page has focus.
-      child: Focus(
-        autofocus: true,
-        skipTraversal: true,
-        includeSemantics: false,
-        child: ColoredBox(
-          color: colors.paper,
-          child: SafeArea(
-            child: DefaultTextStyle(
-              style: TextStyle(
-                fontFamily: 'Geist',
-                fontSize: 16,
-                height: _lineHeight,
-                color: colors.ink,
-              ),
-              child: SingleChildScrollView(
-                padding: const EdgeInsets.all(16),
-                child: Center(
-                  child: ConstrainedBox(
-                    constraints: const BoxConstraints(maxWidth: 1080),
-                    child: LayoutBuilder(
-                      builder: (context, box) {
-                        final plan = Column(
-                          crossAxisAlignment: CrossAxisAlignment.stretch,
-                          children: [_plan(colors), status],
-                        );
-                        return Column(
-                          crossAxisAlignment: CrossAxisAlignment.stretch,
-                          children: [
-                            _header(context, colors),
-                            const SizedBox(height: 12),
-                            if (box.maxWidth < 740) ...[
-                              plan,
-                              controls,
-                            ] else
-                              Row(
-                                crossAxisAlignment: CrossAxisAlignment.start,
-                                children: [
-                                  Expanded(flex: 3, child: plan),
-                                  const SizedBox(width: 32),
-                                  Expanded(flex: 2, child: controls),
-                                ],
-                              ),
-                          ],
-                        );
-                      },
-                    ),
+      autofocus: true,
+      child: ColoredBox(
+        color: colors.paper,
+        child: SafeArea(
+          child: DefaultTextStyle(
+            style: TextStyle(
+              fontFamily: 'Geist',
+              fontSize: 16,
+              height: _lineHeight,
+              color: colors.ink,
+            ),
+            child: SingleChildScrollView(
+              padding: const EdgeInsets.all(16),
+              child: Center(
+                child: ConstrainedBox(
+                  constraints: const BoxConstraints(maxWidth: 1080),
+                  child: LayoutBuilder(
+                    builder: (context, box) {
+                      final plan = Column(
+                        crossAxisAlignment: CrossAxisAlignment.stretch,
+                        children: [_plan(colors), status],
+                      );
+                      return Column(
+                        crossAxisAlignment: CrossAxisAlignment.stretch,
+                        children: [
+                          _header(context, colors),
+                          const SizedBox(height: 12),
+                          if (box.maxWidth < 740) ...[
+                            plan,
+                            controls,
+                          ] else
+                            Row(
+                              crossAxisAlignment: CrossAxisAlignment.start,
+                              children: [
+                                Expanded(flex: 3, child: plan),
+                                const SizedBox(width: 32),
+                                Expanded(flex: 2, child: controls),
+                              ],
+                            ),
+                        ],
+                      );
+                    },
                   ),
                 ),
               ),
